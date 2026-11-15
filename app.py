@@ -141,3 +141,43 @@ if st.button("Load Nifty 200 Stocks"):
 
     except Exception as e:
         st.error(f"Unable to load stock list: {e}")
+st.divider()
+st.subheader("Multi-Stock Zerodha Data Test")
+
+if st.button("Test Multiple Stocks", key="multi_stock_test"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        stocks = get_nifty200_stocks()[:3]
+        results = []
+
+        for symbol in stocks:
+            try:
+                token = get_instrument_token(kite, symbol)
+
+                if token:
+                    candles = get_historical_data(
+                        kite, token, interval="day", days=30
+                    )
+
+                    results.append({
+                        "Stock": symbol,
+                        "Candles": len(candles),
+                        "Status": "Success"
+                    })
+                else:
+                    results.append({
+                        "Stock": symbol,
+                        "Candles": 0,
+                        "Status": "Token not found"
+                    })
+
+            except Exception as e:
+                results.append({
+                    "Stock": symbol,
+                    "Candles": 0,
+                    "Status": str(e)
+                })
+
+        st.dataframe(pd.DataFrame(results))
