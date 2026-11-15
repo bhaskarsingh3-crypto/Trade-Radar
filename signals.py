@@ -78,4 +78,30 @@ def check_weekly_trend(weekly):
 
     return all(conditions.values()), reasons + [
         "Failed: " + name for name in failed
+
+        def check_daily_ema20_distance(daily):
+    if len(daily) < 1:
+        return "AVOID", "Insufficient daily data"
+
+    d = daily.iloc[-1]
+
+    price = float(d["close"])
+    ema20 = float(d["EMA20"])
+
+    if pd.isna(price) or pd.isna(ema20) or ema20 <= 0:
+        return "AVOID", "Invalid price or EMA20"
+
+    distance = ((price - ema20) / ema20) * 100
+
+    if distance < 0:
+        return "WAIT", f"Price is {abs(distance):.2f}% below EMA20"
+
+    elif distance <= 3:
+        return "PREFERRED", f"Price is {distance:.2f}% above EMA20"
+
+    elif distance <= 5:
+        return "ACCEPTABLE", f"Price is {distance:.2f}% above EMA20"
+
+    else:
+        return "AVOID", f"Price is {distance:.2f}% above EMA20"
     ]
