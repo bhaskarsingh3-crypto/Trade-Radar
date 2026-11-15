@@ -56,22 +56,17 @@ def check_weekly_trend(weekly):
     w = weekly.iloc[-1]
 
     conditions = {
-        "Weekly EMA20 above EMA50": w["EMA20"] > w["EMA50"],
-        "Weekly Supertrend bullish": bool(w["ST_Bullish"]),
-        "Weekly RSI between 55 and 75": 55 <= w["RSI"] <= 75
+        "EMA20 > EMA50": w["EMA20"] > w["EMA50"],
+        "Supertrend bullish": bool(w["ST_Bullish"]),
+        "RSI between 55 and 75": 55 <= w["RSI"] <= 75
     }
 
-    failed = [
-        name for name, passed in conditions.items()
-        if not passed
-    ]
+    reasons = []
 
-    reasons = [
-        name for name, passed in conditions.items()
-        if passed
-    ]
-
-    reasons += ["Failed: " + name for name in failed]
+    for name, passed in conditions.items():
+        reasons.append(
+            f"{name}: {'PASS' if passed else 'FAIL'}"
+        )
 
     return all(conditions.values()), reasons
 
