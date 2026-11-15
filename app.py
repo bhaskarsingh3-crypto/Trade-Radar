@@ -469,6 +469,38 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 use_container_width=True,
                 hide_index=True
             )
+            
+            st.subheader("🎯 Entry-Ready Top 10")
+
+            entry_ready_df = results_df[
+                results_df["Signal"].isin(["BUY", "STRONG WATCH"])
+            ].copy()
+
+            if not entry_ready_df.empty:
+                entry_columns = [
+                    "Stock",
+                    "Signal",
+                    "Rank Score",
+                    "Price",
+                    "Entry Trigger",
+                    "Stop-Loss",
+                    "Target (2:1)",
+                    "Quantity",
+                    "Resistance Upside %"
+                ]
+
+                entry_ready_df = entry_ready_df[
+                    [c for c in entry_columns if c in entry_ready_df.columns]
+                ]
+
+                st.dataframe(
+                    entry_ready_df.head(10),
+                    use_container_width=True,
+                    hide_index=True
+                )
+            else:
+                st.info("No BUY or STRONG WATCH stocks currently.")
+
 
             st.divider()
 
