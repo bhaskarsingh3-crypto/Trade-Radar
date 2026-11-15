@@ -37,23 +37,27 @@ st.caption("Version 1.0 – Private scanner. No automatic order placement.")
 from kiteconnect import KiteConnect
 
 st.divider()
+
 st.subheader("Zerodha Connection")
 
 api_key = st.secrets["ZERODHA_API_KEY"]
 api_secret = st.secrets["ZERODHA_API_SECRET"]
+access_token = st.secrets.get("ZERODHA_ACCESS_TOKEN", "")
 
 kite = KiteConnect(api_key=api_key)
 
-st.write("Connect your Zerodha account to Trade Radar.")
-
-st.link_button(
-    "Login with Zerodha",
-    kite.login_url()
-)
-
 request_token = st.query_params.get("request_token")
 
-if request_token:
+
+def show_login_button():
+    st.write("Connect your Zerodha account to Trade Radar.")
+    st.link_button(
+        "Login with Zerodha",
+        kite.login_url()
+    )
+
+
+def process_login():
     try:
         data = kite.generate_session(
             request_token,
@@ -66,8 +70,30 @@ if request_token:
 
         st.info(
             "Copy this token into ZERODHA_ACCESS_TOKEN "
-            "in Streamlit Secrets."
+            "in Streamlit Secrets, then save."
         )
 
     except Exception as e:
         st.error(f"Login failed: {e}")
+        show_login_button()
+
+
+if access_token:
+    try:
+        kite.set_access_token(access_token)
+        kite.profile()
+        st.success("Zerodha Connected!")
+
+    except Exception:
+        st.warning("Your saved access token is invalid or expired.")
+
+        if request_token:
+            process_login()
+        else:
+            show_login_button()
+
+else:
+    if request_token:
+        process_login()
+    else:
+        show_login_button()
