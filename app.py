@@ -339,3 +339,35 @@ if st.button("Test HINDALCO Weekly Trend"):
 
         except Exception as e:
             st.error(f"Weekly trend test failed: {e}")
+
+from signals import check_daily_ema20_distance
+
+st.divider()
+st.subheader("Daily EMA20 Distance Test")
+
+if st.button("Test HINDALCO Daily EMA20"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        try:
+            token = get_instrument_token(kite, "HINDALCO")
+
+            if token:
+                candles = get_historical_data(
+                    kite, token, interval="day", days=180
+                )
+
+                df = pd.DataFrame(candles)
+                df = calculate_indicators(df)
+                df = calculate_supertrend(df, 10, 2)
+
+                status, message = check_daily_ema20_distance(df)
+
+                st.write("**Price:**", round(float(df.iloc[-1]["close"]), 2))
+                st.write("**Daily EMA20:**", round(float(df.iloc[-1]["EMA20"]), 2))
+                st.write("**Result:**", status)
+                st.info(message)
+
+        except Exception as e:
+            st.error(f"Daily EMA20 test failed: {e}")
