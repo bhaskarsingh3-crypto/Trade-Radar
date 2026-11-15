@@ -333,12 +333,6 @@ st.divider()
 
 
 st.divider()
-                        
-       
-st.divider()
-
-
-st.divider()
 st.subheader("Combined 10-Stock Scanner")
 
 if st.button("Run Combined Scanner", key="combined_scanner"):
@@ -408,29 +402,38 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     (price - daily_ema20) / daily_ema20
                 ) * 100
 
-                # Calculate ranking score
+                # Ranking score and explanation
                 rank_score = 0
+                rank_reasons = []
 
                 if weekly_pass:
                     rank_score += 40
+                    rank_reasons.append("Weekly trend passed +40")
                 elif near_qualifier:
                     rank_score += 20
+                    rank_reasons.append("Near weekly qualification +20")
 
                 if ema_status == "PREFERRED":
                     rank_score += 25
+                    rank_reasons.append("Daily EMA20 preferred +25")
                 elif ema_status == "ACCEPTABLE":
                     rank_score += 15
+                    rank_reasons.append("Daily EMA20 acceptable +15")
                 elif ema_status == "WAIT":
                     rank_score += 5
+                    rank_reasons.append("Waiting for EMA20 recovery +5")
 
                 if stoch_ok:
                     rank_score += 15
+                    rank_reasons.append("Stoch RSI positive +15")
 
                 if weekly_latest["EMA20"] > weekly_latest["EMA50"]:
                     rank_score += 10
+                    rank_reasons.append("Weekly EMA structure bullish +10")
 
                 if weekly_latest["ST_Bullish"]:
                     rank_score += 10
+                    rank_reasons.append("Weekly Supertrend bullish +10")
 
                 # Determine final signal
                 if weekly_pass:
@@ -457,6 +460,11 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     "Rank Score": rank_score,
                     "Stock": symbol,
                     "Signal": final_signal,
+                    "Rank Explanation": (
+                        "; ".join(rank_reasons)
+                        if rank_reasons
+                        else "Few conditions currently satisfied"
+                    ),
                     "Weekly": "PASS" if weekly_pass else "FAIL",
                     "Weekly EMA20": round(
                         float(weekly_latest["EMA20"]), 2
@@ -485,6 +493,7 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     "Rank Score": 0,
                     "Stock": symbol,
                     "Signal": "ERROR",
+                    "Rank Explanation": "Scan failed",
                     "Weekly": "-",
                     "Weekly EMA20": "-",
                     "Weekly EMA50": "-",
@@ -512,5 +521,6 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
             pd.DataFrame(results),
             use_container_width=True
         )
+
 
                     
