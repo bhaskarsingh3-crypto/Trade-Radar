@@ -72,3 +72,22 @@ def calculate_indicators(df):
     df["Volume_Avg20"] = df["volume"].rolling(20).mean()
 
     return df
+
+def convert_daily_to_weekly(df):
+    df = df.copy()
+
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date")
+    df = df.set_index("date")
+
+    weekly = df.resample("W-FRI").agg({
+        "open": "first",
+        "high": "max",
+        "low": "min",
+        "close": "last",
+        "volume": "sum"
+    })
+
+    weekly = weekly.dropna().reset_index()
+
+    return weekly
