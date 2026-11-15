@@ -1,23 +1,18 @@
+import pandas as pd
+
 
 def generate_signal(daily, weekly):
-    """
-    daily and weekly must contain calculated indicators.
-    Uses the latest completed candles only.
-    """
-
     d = daily.iloc[-1]
     w = weekly.iloc[-1]
 
     reasons = []
 
-    # Weekly trend filter
     weekly_trend = (
         w["EMA20"] > w["EMA50"]
         and w["ST_Bullish"]
         and 55 <= w["RSI"] <= 75
     )
 
-    # Daily trend conditions
     daily_trend = (
         d["close"] > d["EMA20"]
         and d["EMA20"] > d["EMA50"]
@@ -25,10 +20,7 @@ def generate_signal(daily, weekly):
         and d["RSI"] > 55
     )
 
-    # Stochastic RSI confirmation
-    momentum = (
-        d["Stoch_K"] > d["Stoch_D"]
-    )
+    momentum = d["Stoch_K"] > d["Stoch_D"]
 
     if weekly_trend:
         reasons.append("Weekly trend is bullish")
@@ -56,6 +48,8 @@ def generate_signal(daily, weekly):
         "ema50": round(float(d["EMA50"]), 2),
         "reasons": reasons
     }
+
+
 def check_weekly_trend(weekly):
     if len(weekly) < 1:
         return False, ["Insufficient weekly data"]
@@ -68,18 +62,22 @@ def check_weekly_trend(weekly):
         "Weekly RSI between 55 and 75": 55 <= w["RSI"] <= 75
     }
 
-    reasons = [
-        name for name, passed in conditions.items() if passed
-    ]
-
     failed = [
-        name for name, passed in conditions.items() if not passed
+        name for name, passed in conditions.items()
+        if not passed
     ]
 
-    return all(conditions.values()), reasons + [
-        "Failed: " + name for name in failed
+    reasons = [
+        name for name, passed in conditions.items()
+        if passed
+    ]
 
-        def check_daily_ema20_distance(daily):
+    reasons += ["Failed: " + name for name in failed]
+
+    return all(conditions.values()), reasons
+
+
+def check_daily_ema20_distance(daily):
     if len(daily) < 1:
         return "AVOID", "Insufficient daily data"
 
@@ -104,4 +102,3 @@ def check_weekly_trend(weekly):
 
     else:
         return "AVOID", f"Price is {distance:.2f}% above EMA20"
-    ]
