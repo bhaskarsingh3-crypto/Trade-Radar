@@ -333,6 +333,8 @@ st.divider()
 
 
 st.divider()
+
+
 st.subheader("Combined 10-Stock Scanner")
 
 if st.button("Run Combined Scanner", key="combined_scanner"):
@@ -363,46 +365,75 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
 
                 daily_df = pd.DataFrame(candles)
                 daily_df = daily_df.sort_values("date")
-
                 daily_df = calculate_indicators(daily_df)
-                daily_df = calculate_supertrend(daily_df, 10, 2)
+                daily_df = calculate_supertrend(
+                    daily_df, 10, 2
+                )
 
                 weekly_df = convert_daily_to_weekly(daily_df)
                 weekly_df = calculate_indicators(weekly_df)
-                weekly_df = calculate_supertrend(weekly_df, 10, 2)
+                weekly_df = calculate_supertrend(
+                    weekly_df, 10, 2
+                )
 
                 if len(daily_df) < 60 or len(weekly_df) < 30:
                     raise ValueError("Insufficient historical data")
+
+                latest = daily_df.iloc[-1]
+                previous = daily_df.iloc[-2]
+                five_days_ago = daily_df.iloc[-6]
+                weekly_latest = weekly_df.iloc[-1]
 
                 weekly_pass, weekly_reasons = (
                     signals.check_weekly_trend(weekly_df)
                 )
 
-                ema_status, ema_message = (
-                    signals.check_daily_ema20_distance(daily_df)
-                )
-
-                latest = daily_df.iloc[-1]
-                weekly_latest = weekly_df.iloc[-1]
-
-                near_qualifier = (
-                    weekly_latest["EMA20"] > weekly_latest["EMA50"]
-                    and bool(weekly_latest["ST_Bullish"])
-                    and 50 <= weekly_latest["RSI"] < 55
-                )
-
-                stoch_ok = (
-                    latest["Stoch_K"] > latest["Stoch_D"]
-                )
-
                 price = float(latest["close"])
                 daily_ema20 = float(latest["EMA20"])
+                daily_ema50 = float(latest["EMA50"])
+
+                weekly_ema20 = float(weekly_latest["EMA20"])
+                weekly_ema50 = float(weekly_latest["EMA50"])
 
                 distance = (
                     (price - daily_ema20) / daily_ema20
                 ) * 100
 
-                # Ranking score and explanation
+                daily_trend = daily_ema20 > daily_ema50
+                price_above_ema20 = price > daily_ema20
+
+                ema50_rising = (
+                    latest["EMA50"] > five_days_ago["EMA50"]
+                )
+
+                daily_st_bullish = bool(latest["ST_Bullish"])
+                weekly_st_bullish = bool(
+                    weekly_latest["ST_Bullish"]
+                )
+
+                # Stoch RSI bullish crossover
+                stoch_cross = (
+                    previous["Stoch_K"] <= previous["Stoch_D"]
+                    and latest["Stoch_K"] > latest["Stoch_D"]
+                )
+
+                stoch_value = float(latest["Stoch_K"])
+
+                stoch_below_50 = stoch_value < 50
+                stoch_overbought = stoch_value > 80
+
+                # Volume confirmation
+                volume_ok = (
+                    latest["volume"] > latest["Volume_Avg20"]
+                )
+
+                near_qualifier = (
+                    weekly_ema20 > weekly_ema50
+                    and weekly_st_bullish
+                    and 50 <= float(weekly_latest["RSI"]) < 55
+                )
+
+                # Ranking score
                 rank_score = 0
                 rank_reasons = []
 
@@ -413,48 +444,68 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     rank_score += 20
                     rank_reasons.append("Near weekly qualification +20")
 
-                if ema_status == "PREFERRED":
-                    rank_score += 25
-                    rank_reasons.append("Daily EMA20 preferred +25")
-                elif ema_status == "ACCEPTABLE":
+                if daily_trend:
                     rank_score += 15
-                    rank_reasons.append("Daily EMA20 acceptable +15")
-                elif ema_status == "WAIT":
+                    rank_reasons.append("Daily EMA20 above EMA50 +15")
+
+                if price_above_ema20:
                     rank_score += 5
-                    rank_reasons.append("Waiting for EMA20 recovery +5")
+                    rank_reasons.append("Price above Daily EMA20 +5")
 
-                if stoch_ok:
+                if 0 <= distance <= 3:
+                    rank_score += 10
+                    rank_reasons.append("Preferred EMA20 entry zone +10")
+                elif 3 < distance <= 5:
+                    rank_score += 5
+                    rank_reasons.append("Acceptable EMA20 distance +5")
+
+                if stoch_cross:
                     rank_score += 15
-                    rank_reasons.append("Stoch RSI positive +15")
+                    rank_reasons.append("Fresh Stoch RSI bullish crossover +15")
 
-                if weekly_latest["EMA20"] > weekly_latest["EMA50"]:
-                    rank_score += 10
-                    rank_reasons.append("Weekly EMA structure bullish +10")
+                    if stoch_below_50:
+                        rank_score += 5
+                        rank_reasons.append("Stoch RSI crossover below 50 +5")
 
-                if weekly_latest["ST_Bullish"]:
-                    rank_score += 10
-                    rank_reasons.append("Weekly Supertrend bullish +10")
+                if daily_st_bullish:
+                    rank_score += 5
+                    rank_reasons.append("Daily Supertrend bullish +5")
 
-                # Determine final signal
-                if weekly_pass:
+                if ema50_rising:
+                    rank_score += 5
+                    rank_reasons.append("Daily EMA50 rising +5")
 
-                    if ema_status == "WAIT":
-                        final_signal = "WAIT"
+                if volume_ok:
+                    rank_score += 5
+                    rank_reasons.append("Volume above 20-day average +5")
 
-                    elif distance > 5:
-                        final_signal = "EXTENDED - WAIT FOR PULLBACK"
-
-                    elif ema_status == "PREFERRED" and stoch_ok:
-                        final_signal = "BUY"
-
-                    else:
-                        final_signal = "STRONG WATCH"
-
-                elif near_qualifier:
+                # Final signal
+                if not weekly_pass and near_qualifier:
                     final_signal = "NEAR QUALIFIER"
 
-                else:
+                elif not weekly_pass:
                     final_signal = "AVOID"
+
+                elif distance > 5:
+                    final_signal = "EXTENDED - WAIT FOR PULLBACK"
+
+                elif not daily_trend:
+                    final_signal = "WAIT - DAILY EMA TREND"
+
+                elif not price_above_ema20:
+                    final_signal = "WAIT - EMA20 RECOVERY"
+
+                elif stoch_overbought:
+                    final_signal = "WAIT - MOMENTUM COOLING"
+
+                elif distance < 0:
+                    final_signal = "WAIT"
+
+                elif stoch_cross and distance <= 3:
+                    final_signal = "BUY"
+
+                else:
+                    final_signal = "STRONG WATCH"
 
                 results.append({
                     "Rank Score": rank_score,
@@ -466,26 +517,33 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                         else "Few conditions currently satisfied"
                     ),
                     "Weekly": "PASS" if weekly_pass else "FAIL",
-                    "Weekly EMA20": round(
-                        float(weekly_latest["EMA20"]), 2
-                    ),
-                    "Weekly EMA50": round(
-                        float(weekly_latest["EMA50"]), 2
-                    ),
+                    "Weekly EMA20": round(weekly_ema20, 2),
+                    "Weekly EMA50": round(weekly_ema50, 2),
                     "Weekly RSI": round(
                         float(weekly_latest["RSI"]), 2
                     ),
                     "Weekly ST": (
-                        "Bullish"
-                        if weekly_latest["ST_Bullish"]
-                        else "Bearish"
+                        "Bullish" if weekly_st_bullish else "Bearish"
                     ),
-                    "EMA20": ema_status,
+                    "Daily EMA Trend": (
+                        "Bullish" if daily_trend else "Bearish"
+                    ),
+                    "Daily EMA50 Rising": (
+                        "YES" if ema50_rising else "NO"
+                    ),
+                    "Daily ST": (
+                        "Bullish" if daily_st_bullish else "Bearish"
+                    ),
                     "EMA20 Distance %": round(distance, 2),
-                    "Stoch RSI": "PASS" if stoch_ok else "WAIT",
+                    "Stoch RSI K": round(stoch_value, 2),
+                    "Stoch Crossover": (
+                        "YES" if stoch_cross else "NO"
+                    ),
+                    "Volume Confirmation": (
+                        "PASS" if volume_ok else "WAIT"
+                    ),
                     "Price": round(price, 2),
-                    "Daily RSI": round(float(latest["RSI"]), 1),
-                    "Reason": ema_message
+                    "Daily RSI": round(float(latest["RSI"]), 1)
                 })
 
             except Exception as e:
@@ -499,9 +557,13 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     "Weekly EMA50": "-",
                     "Weekly RSI": "-",
                     "Weekly ST": "-",
-                    "EMA20": "-",
+                    "Daily EMA Trend": "-",
+                    "Daily EMA50 Rising": "-",
+                    "Daily ST": "-",
                     "EMA20 Distance %": "-",
-                    "Stoch RSI": "-",
+                    "Stoch RSI K": "-",
+                    "Stoch Crossover": "-",
+                    "Volume Confirmation": "-",
                     "Price": "-",
                     "Daily RSI": "-",
                     "Reason": str(e)
@@ -522,5 +584,4 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
             use_container_width=True
         )
 
-
-                    
+                
