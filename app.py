@@ -127,3 +127,17 @@ if  st.button("Test HINDALCO Data", key="hindalco_data_test"):
 
         except Exception as e:
             st.error(f"Data test failed: {e}")
+
+from universe import get_nifty200_stocks
+
+st.divider()
+st.subheader("Nifty 200 Stock Universe")
+
+if st.button("Load Nifty 200 Stocks"):
+    try:
+        stocks = get_nifty200_stocks()
+        st.success(f"Successfully loaded {len(stocks)} stocks")
+        st.write(stocks)
+
+    except Exception as e:
+        st.error(f"Unable to load stock list: {e}")
