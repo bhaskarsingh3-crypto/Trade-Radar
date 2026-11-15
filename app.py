@@ -120,7 +120,8 @@ if st.button("Test HINDALCO Data", key="hindalco_data_test"):
 st.divider()
 st.subheader("Nifty 200 Stock Universe")
 st.write("Universe file loaded from:", __import__("universe").__file__)
-st.write("Universe function source:", __import__("inspect").getsource(get_nifty200_stocks))
+import inspect
+st.code(inspect.getsource(__import__("universe").get_nifty200_stocks))
 if st.button("Load Nifty 200 Stocks"):
     try:
         stocks = get_nifty200_stocks()
