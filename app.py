@@ -333,6 +333,9 @@ st.divider()
 
 
 st.divider()
+                        
+       
+st.divider()
 st.subheader("Combined 10-Stock Scanner")
 
 if st.button("Run Combined Scanner", key="combined_scanner"):
@@ -396,34 +399,20 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 )
 
                 if weekly_pass:
-    if ema_status == "WAIT":
-        final_signal = "WAIT"
-    elif ema_status == "AVOID":
-        final_signal = "AVOID"
-    elif ema_status == "PREFERRED" and stoch_ok:
-        final_signal = "BUY"
-    else:
-        final_signal = "STRONG WATCH"
+                    if ema_status == "WAIT":
+                        final_signal = "WAIT"
+                    elif ema_status == "AVOID":
+                        final_signal = "AVOID"
+                    elif ema_status == "PREFERRED" and stoch_ok:
+                        final_signal = "BUY"
+                    else:
+                        final_signal = "STRONG WATCH"
 
-elif near_qualifier:
-    final_signal = "NEAR QUALIFIER"
+                elif near_qualifier:
+                    final_signal = "NEAR QUALIFIER"
 
-else:
-    final_signal = "AVOID"
-                    
-                        
-                    
-                        
-                    
-                        
-                    
-                    
-
-                
-                    
-
-                
-        
+                else:
+                    final_signal = "AVOID"
 
                 results.append({
                     "Stock": symbol,
@@ -474,5 +463,15 @@ else:
             pd.DataFrame(results),
             use_container_width=True
         )
-
+             
+                        
                     
+                    
+
+                
+                    
+
+                
+        
+
+                
