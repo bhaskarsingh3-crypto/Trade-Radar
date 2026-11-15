@@ -251,3 +251,42 @@ if st.button("Test HINDALCO Weekly Candles"):
         except Exception as e:
             st.error(f"Weekly conversion failed: {e}")
 
+from strategy import calculate_indicators
+from supertrend import calculate_supertrend
+
+st.divider()
+st.subheader("Weekly Indicator Test")
+
+if st.button("Test HINDALCO Weekly Indicators"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        try:
+            token = get_instrument_token(kite, "HINDALCO")
+
+            if token:
+                candles = get_historical_data(
+                    kite, token, interval="day", days=400
+                )
+
+                df = pd.DataFrame(candles)
+
+                weekly_df = convert_daily_to_weekly(df)
+
+                weekly_df = calculate_indicators(weekly_df)
+                weekly_df = calculate_supertrend(
+                    weekly_df, 10, 2
+                )
+
+                columns = [
+                    "date", "close", "EMA20", "EMA50",
+                    "RSI", "Stoch_K", "Stoch_D",
+                    "Supertrend", "ST_Bullish"
+                ]
+
+                st.success("Weekly indicators calculated!")
+                st.dataframe(weekly_df[columns].tail(10))
+
+        except Exception as e:
+            st.error(f"Weekly indicator test failed: {e}")
