@@ -371,3 +371,11 @@ if st.button("Test HINDALCO Daily EMA20"):
 
         except Exception as e:
             st.error(f"Daily EMA20 test failed: {e}")
+
+import signals
+
+st.divider()
+st.subheader("Signals Module Diagnostic")
+
+st.write("Loaded file:", signals.__file__)
+st.write("Available functions:", dir(signals))
