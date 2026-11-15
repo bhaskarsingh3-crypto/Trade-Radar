@@ -396,20 +396,34 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 )
 
                 if weekly_pass:
-                    if ema_status == "WAIT":
-                        final_signal = "WAIT"
-                    elif ema_status == "AVOID":
-                        final_signal = "AVOID"
-                    elif stoch_ok and ema_status == "PREFERRED":
-                        final_signal = "BUY"
-                    else:
-                        final_signal = "WATCH"
+    if ema_status == "WAIT":
+        final_signal = "WAIT"
+    elif ema_status == "AVOID":
+        final_signal = "AVOID"
+    elif ema_status == "PREFERRED" and stoch_ok:
+        final_signal = "BUY"
+    else:
+        final_signal = "STRONG WATCH"
 
-                elif near_qualifier:
-                    final_signal = "NEAR QUALIFIER"
+elif near_qualifier:
+    final_signal = "NEAR QUALIFIER"
 
-                else:
-                    final_signal = "AVOID"
+else:
+    final_signal = "AVOID"
+                    
+                        
+                    
+                        
+                    
+                        
+                    
+                    
+
+                
+                    
+
+                
+        
 
                 results.append({
                     "Stock": symbol,
