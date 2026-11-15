@@ -431,13 +431,66 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 f"Scan completed. Successful: {successful} / {len(stocks)}"
             )
 
+            
+            st.subheader("📊 Scanner Dashboard")
+
+            # Summary metrics
+            buy_count = len(results_df[results_df["Signal"] == "BUY"])
+            watch_count = len(results_df[results_df["Signal"] == "STRONG WATCH"])
+            pullback_count = len(results_df[results_df["Signal"] == "PULLBACK WATCH"])
+            extended_count = len(results_df[results_df["Signal"] == "EXTENDED"])
+
+            col1, col2, col3, col4 = st.columns(4)
+            col1.metric("BUY", buy_count)
+            col2.metric("STRONG WATCH", watch_count)
+            col3.metric("PULLBACK WATCH", pullback_count)
+            col4.metric("EXTENDED", extended_count)
+
+            st.divider()
+
+            # Signal filter
+            signal_options = ["ALL"] + sorted(results_df["Signal"].dropna().unique().tolist())
+
+            selected_signal = st.selectbox(
+                "Filter by Signal",
+                signal_options
+            )
+
+            if selected_signal == "ALL":
+                filtered_df = results_df.copy()
+            else:
+                filtered_df = results_df[
+                    results_df["Signal"] == selected_signal
+                ].copy()
+
+            # Top 10 stocks
+            st.subheader("🏆 Top 10 Ranked Stocks")
             st.dataframe(
-                results_df,
+                results_df.head(10),
                 use_container_width=True,
                 hide_index=True
             )
 
+            st.divider()
+
+            # Full filtered results
+            st.subheader("All Scanner Results")
+            st.write(f"Showing {len(filtered_df)} stocks")
+
+            st.dataframe(
+                filtered_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            # Download filtered results
             st.download_button(
+                "Download Scanner Results CSV",
+                data=filtered_df.to_csv(index=False).encode("utf-8"),
+                file_name="trade_radar_results.csv",
+                mime="text/csv"
+            )
+
                 "Download Scanner Results CSV",
                 data=results_df.to_csv(index=False).encode("utf-8"),
                 file_name="trade_radar_results.csv",
