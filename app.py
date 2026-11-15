@@ -337,6 +337,7 @@ st.divider()
        
 st.divider()
 
+
 st.divider()
 st.subheader("Combined 10-Stock Scanner")
 
@@ -407,6 +408,31 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     (price - daily_ema20) / daily_ema20
                 ) * 100
 
+                # Calculate ranking score
+                rank_score = 0
+
+                if weekly_pass:
+                    rank_score += 40
+                elif near_qualifier:
+                    rank_score += 20
+
+                if ema_status == "PREFERRED":
+                    rank_score += 25
+                elif ema_status == "ACCEPTABLE":
+                    rank_score += 15
+                elif ema_status == "WAIT":
+                    rank_score += 5
+
+                if stoch_ok:
+                    rank_score += 15
+
+                if weekly_latest["EMA20"] > weekly_latest["EMA50"]:
+                    rank_score += 10
+
+                if weekly_latest["ST_Bullish"]:
+                    rank_score += 10
+
+                # Determine final signal
                 if weekly_pass:
 
                     if ema_status == "WAIT":
@@ -428,6 +454,7 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     final_signal = "AVOID"
 
                 results.append({
+                    "Rank Score": rank_score,
                     "Stock": symbol,
                     "Signal": final_signal,
                     "Weekly": "PASS" if weekly_pass else "FAIL",
@@ -455,6 +482,7 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
 
             except Exception as e:
                 results.append({
+                    "Rank Score": 0,
                     "Stock": symbol,
                     "Signal": "ERROR",
                     "Weekly": "-",
@@ -474,8 +502,15 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
 
         status_text.success("Combined scan completed!")
 
+        results = sorted(
+            results,
+            key=lambda x: x["Rank Score"],
+            reverse=True
+        )
+
         st.dataframe(
             pd.DataFrame(results),
             use_container_width=True
         )
 
+                    
