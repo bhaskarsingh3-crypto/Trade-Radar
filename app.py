@@ -330,6 +330,9 @@ st.write(
 )
 
 st.divider()
+
+
+st.divider()
 st.subheader("Combined 10-Stock Scanner")
 
 if st.button("Run Combined Scanner", key="combined_scanner"):
@@ -383,47 +386,49 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 weekly_latest = weekly_df.iloc[-1]
 
                 near_qualifier = (
-    weekly_latest["EMA20"] > weekly_latest["EMA50"]
-    and bool(weekly_latest["ST_Bullish"])
-    and 50 <= weekly_latest["RSI"] < 55
-)
+                    weekly_latest["EMA20"] > weekly_latest["EMA50"]
+                    and bool(weekly_latest["ST_Bullish"])
+                    and 50 <= weekly_latest["RSI"] < 55
+                )
+
                 stoch_ok = (
                     latest["Stoch_K"] > latest["Stoch_D"]
                 )
-if near_qualifier:
-    final_signal = "NEAR QUALIFIER"
-elif not weekly_pass:
-    final_signal = "AVOID"
-elif ema_status == "WAIT":
-    final_signal = "WAIT"
-elif ema_status == "AVOID":
-    final_signal = "AVOID"
-elif stoch_ok and ema_status == "PREFERRED":
-    final_signal = "BUY"
-else:
-    final_signal = "WATCH"
-                
-    final_signal = "NEAR QUALIFIER"
-elif not weekly_pass:
-    final_signal = "AVOID"
-    
-                elif ema_status == "WAIT":
-                    final_signal = "WAIT"
-                elif ema_status == "AVOID":
-                    final_signal = "AVOID"
-                elif stoch_ok and ema_status == "PREFERRED":
-                    final_signal = "BUY"
+
+                if weekly_pass:
+                    if ema_status == "WAIT":
+                        final_signal = "WAIT"
+                    elif ema_status == "AVOID":
+                        final_signal = "AVOID"
+                    elif stoch_ok and ema_status == "PREFERRED":
+                        final_signal = "BUY"
+                    else:
+                        final_signal = "WATCH"
+
+                elif near_qualifier:
+                    final_signal = "NEAR QUALIFIER"
+
                 else:
-                    final_signal = "WATCH"
+                    final_signal = "AVOID"
 
                 results.append({
                     "Stock": symbol,
                     "Signal": final_signal,
                     "Weekly": "PASS" if weekly_pass else "FAIL",
-                    "Weekly EMA20": round(float(weekly_latest["EMA20"]), 2),
-"Weekly EMA50": round(float(weekly_latest["EMA50"]), 2),
-"Weekly RSI": round(float(weekly_latest["RSI"]), 2),
-"Weekly ST": "Bullish" if weekly_latest["ST_Bullish"] else "Bearish",
+                    "Weekly EMA20": round(
+                        float(weekly_latest["EMA20"]), 2
+                    ),
+                    "Weekly EMA50": round(
+                        float(weekly_latest["EMA50"]), 2
+                    ),
+                    "Weekly RSI": round(
+                        float(weekly_latest["RSI"]), 2
+                    ),
+                    "Weekly ST": (
+                        "Bullish"
+                        if weekly_latest["ST_Bullish"]
+                        else "Bearish"
+                    ),
                     "EMA20": ema_status,
                     "Stoch RSI": "PASS" if stoch_ok else "WAIT",
                     "Price": round(float(latest["close"]), 2),
@@ -436,6 +441,10 @@ elif not weekly_pass:
                     "Stock": symbol,
                     "Signal": "ERROR",
                     "Weekly": "-",
+                    "Weekly EMA20": "-",
+                    "Weekly EMA50": "-",
+                    "Weekly RSI": "-",
+                    "Weekly ST": "-",
                     "EMA20": "-",
                     "Stoch RSI": "-",
                     "Price": "-",
@@ -451,3 +460,5 @@ elif not weekly_pass:
             pd.DataFrame(results),
             use_container_width=True
         )
+
+                    
