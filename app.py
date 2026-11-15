@@ -64,7 +64,7 @@ if request_token:
         st.write("Your Access Token:")
         st.code(data["access_token"])
 
-        st.info(o
+        st.info(
             "Copy this token into ZERODHA_ACCESS_TOKEN "
             "in Streamlit Secrets."
         )
