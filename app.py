@@ -380,6 +380,7 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 )
 
                 latest = daily_df.iloc[-1]
+                weekly_latest = weekly_df.iloc[-1]
                 stoch_ok = (
                     latest["Stoch_K"] > latest["Stoch_D"]
                 )
