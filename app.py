@@ -34,3 +34,40 @@ st.markdown("### Signal Dashboard")
 st.write("BUY | WATCH | EXIT | AVOID")
 
 st.caption("Version 1.0 – Private scanner. No automatic order placement.")
+from kiteconnect import KiteConnect
+
+st.divider()
+st.subheader("Zerodha Connection")
+
+api_key = st.secrets["ZERODHA_API_KEY"]
+api_secret = st.secrets["ZERODHA_API_SECRET"]
+
+kite = KiteConnect(api_key=api_key)
+
+st.write("Connect your Zerodha account to Trade Radar.")
+
+st.link_button(
+    "Login with Zerodha",
+    kite.login_url()
+)
+
+request_token = st.query_params.get("request_token")
+
+if request_token:
+    try:
+        data = kite.generate_session(
+            request_token,
+            api_secret=api_secret
+        )
+
+        st.success("Zerodha login successful!")
+        st.write("Your Access Token:")
+        st.code(data["access_token"])
+
+        st.info(o
+            "Copy this token into ZERODHA_ACCESS_TOKEN "
+            "in Streamlit Secrets."
+        )
+
+    except Exception as e:
+        st.error(f"Login failed: {e}")9
