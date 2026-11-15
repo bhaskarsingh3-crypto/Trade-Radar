@@ -290,3 +290,52 @@ if st.button("Test HINDALCO Weekly Indicators"):
 
         except Exception as e:
             st.error(f"Weekly indicator test failed: {e}")
+
+
+from signals import check_weekly_trend
+from strategy import convert_daily_to_weekly, calculate_indicators
+from supertrend import calculate_supertrend
+
+st.divider()
+st.subheader("Weekly Trend Filter Test")
+
+if st.button("Test HINDALCO Weekly Trend"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        try:
+            token = get_instrument_token(kite, "HINDALCO")
+
+            if token:
+                candles = get_historical_data(
+                    kite, token, interval="day", days=400
+                )
+
+                df = pd.DataFrame(candles)
+
+                weekly_df = convert_daily_to_weekly(df)
+                weekly_df = calculate_indicators(weekly_df)
+                weekly_df = calculate_supertrend(
+                    weekly_df, 10, 2
+                )
+
+                passed, reasons = check_weekly_trend(weekly_df)
+
+                if passed:
+                    st.success("HINDALCO passes the weekly trend filter!")
+                else:
+                    st.warning("HINDALCO does not pass the weekly trend filter.")
+
+                st.write("**Filter results:**")
+                for reason in reasons:
+                    st.write("- " + reason)
+
+                st.write("**Latest weekly indicators:**")
+                st.dataframe(weekly_df[[
+                    "date", "close", "EMA20", "EMA50",
+                    "RSI", "ST_Bullish"
+                ]].tail(3))
+
+        except Exception as e:
+            st.error(f"Weekly trend test failed: {e}")
