@@ -522,30 +522,59 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     final_signal = "STRONG WATCH"
 
                 
-                # Entry readiness
-                if not weekly_pass:
-                    entry_readiness = "WAIT - WEEKLY TREND"
+                
+                
+                
+                 # Entry readiness
 
-                elif distance > 5:
-                    entry_readiness = "EXTENDED"
+                 if not weekly_pass:
+                  entry_readiness = "WAIT - WEEKLY TREND"
 
-                elif not daily_trend:
+                   elif not daily_trend:
                     entry_readiness = "WAIT - DAILY TREND"
 
-                elif not price_above_ema20:
-                    entry_readiness = "WAIT - PRICE"
+                   elif distance > 4:
+                    entry_readiness = "EXTENDED"
 
-                elif stoch_overbought:
-                    entry_readiness = "WAIT - COOLING"
+                 belif not price_above_ema20:
+                 entry_readiness = "PULLBACK WATCH"
 
-                elif stoch_cross and distance <= 3:
-                    entry_readiness = "READY"
+elif stoch_overbought:
+    entry_readiness = "WAIT - COOLING"
 
-                elif not stoch_cross:
-                    entry_readiness = "WAIT - MOMENTUM"
+elif stoch_cross:
+    entry_readiness = "READY"
 
-                else:
-                    entry_readiness = "WAIT - ENTRY ZONE"
+elif stoch_k > stoch_d and stoch_k > previous_stoch_k:
+    entry_readiness = "EARLY WATCH - POSITIVE MOMENTUM"
+
+elif stoch_k < stoch_d and stoch_k > previous_stoch_k:
+    entry_readiness = "EARLY WATCH - RECOVERING"
+
+else:
+    entry_readiness = "WAIT - MOMENTUM"
+
+
+            
+                    
+
+                
+                    
+
+            
+                    
+
+                
+                    
+
+                
+                    
+
+                
+                    
+
+                
+            
 
 
                 results.append({
