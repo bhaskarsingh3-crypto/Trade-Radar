@@ -432,9 +432,8 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
             )
 
             
-            st.subheader("📊 Scanner Dashboard")
+            st.subheader("Scanner Dashboard")
 
-            # Summary metrics
             buy_count = len(results_df[results_df["Signal"] == "BUY"])
             watch_count = len(results_df[results_df["Signal"] == "STRONG WATCH"])
             pullback_count = len(results_df[results_df["Signal"] == "PULLBACK WATCH"])
@@ -448,8 +447,9 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
 
             st.divider()
 
-            # Signal filter
-            signal_options = ["ALL"] + sorted(results_df["Signal"].dropna().unique().tolist())
+            signal_options = ["ALL"] + sorted(
+                results_df["Signal"].dropna().unique().tolist()
+            )
 
             selected_signal = st.selectbox(
                 "Filter by Signal",
@@ -463,8 +463,7 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     results_df["Signal"] == selected_signal
                 ].copy()
 
-            # Top 10 stocks
-            st.subheader("🏆 Top 10 Ranked Stocks")
+            st.subheader("Top 10 Ranked Stocks")
             st.dataframe(
                 results_df.head(10),
                 use_container_width=True,
@@ -473,7 +472,6 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
 
             st.divider()
 
-            # Full filtered results
             st.subheader("All Scanner Results")
             st.write(f"Showing {len(filtered_df)} stocks")
 
@@ -483,7 +481,6 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 hide_index=True
             )
 
-            # Download filtered results
             st.download_button(
                 "Download Scanner Results CSV",
                 data=filtered_df.to_csv(index=False).encode("utf-8"),
@@ -491,11 +488,6 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 mime="text/csv"
             )
 
-                "Download Scanner Results CSV",
-                data=results_df.to_csv(index=False).encode("utf-8"),
-                file_name="trade_radar_results.csv",
-                mime="text/csv"
-            )
 
         except Exception as e:
             st.error(f"Scanner could not start: {e}")
