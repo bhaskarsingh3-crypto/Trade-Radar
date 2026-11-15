@@ -105,7 +105,7 @@ import pandas as pd
 st.divider()
 st.subheader("Zerodha Data Test")
 
-if st.button("Test HINDALCO Data"):
+if  st.button("Test HINDALCO Data", key="hindalco_data_test"):
     kite, profile = connect_zerodha()
 
     if kite:
