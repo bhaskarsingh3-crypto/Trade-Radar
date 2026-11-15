@@ -381,12 +381,21 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
 
                 latest = daily_df.iloc[-1]
                 weekly_latest = weekly_df.iloc[-1]
+
+                near_qualifier = (
+    weekly_latest["EMA20"] > weekly_latest["EMA50"]
+    and bool(weekly_latest["ST_Bullish"])
+    and 50 <= weekly_latest["RSI"] < 55
+)
                 stoch_ok = (
                     latest["Stoch_K"] > latest["Stoch_D"]
                 )
 
-                if not weekly_pass:
-                    final_signal = "AVOID"
+                if near_qualifier:
+    final_signal = "NEAR QUALIFIER"
+elif not weekly_pass:
+    final_signal = "AVOID"
+    
                 elif ema_status == "WAIT":
                     final_signal = "WAIT"
                 elif ema_status == "AVOID":
