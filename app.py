@@ -336,6 +336,8 @@ st.divider()
                         
        
 st.divider()
+
+st.divider()
 st.subheader("Combined 10-Stock Scanner")
 
 if st.button("Run Combined Scanner", key="combined_scanner"):
@@ -398,13 +400,24 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     latest["Stoch_K"] > latest["Stoch_D"]
                 )
 
+                price = float(latest["close"])
+                daily_ema20 = float(latest["EMA20"])
+
+                distance = (
+                    (price - daily_ema20) / daily_ema20
+                ) * 100
+
                 if weekly_pass:
+
                     if ema_status == "WAIT":
                         final_signal = "WAIT"
-                    elif ema_status == "AVOID":
-                        final_signal = "AVOID"
+
+                    elif distance > 5:
+                        final_signal = "EXTENDED - WAIT FOR PULLBACK"
+
                     elif ema_status == "PREFERRED" and stoch_ok:
                         final_signal = "BUY"
+
                     else:
                         final_signal = "STRONG WATCH"
 
@@ -433,9 +446,10 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                         else "Bearish"
                     ),
                     "EMA20": ema_status,
+                    "EMA20 Distance %": round(distance, 2),
                     "Stoch RSI": "PASS" if stoch_ok else "WAIT",
-                    "Price": round(float(latest["close"]), 2),
-                    "RSI": round(float(latest["RSI"]), 1),
+                    "Price": round(price, 2),
+                    "Daily RSI": round(float(latest["RSI"]), 1),
                     "Reason": ema_message
                 })
 
@@ -449,9 +463,10 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     "Weekly RSI": "-",
                     "Weekly ST": "-",
                     "EMA20": "-",
+                    "EMA20 Distance %": "-",
                     "Stoch RSI": "-",
                     "Price": "-",
-                    "RSI": "-",
+                    "Daily RSI": "-",
                     "Reason": str(e)
                 })
 
@@ -463,15 +478,4 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
             pd.DataFrame(results),
             use_container_width=True
         )
-             
-                        
-                    
-                    
 
-                
-                    
-
-                
-        
-
-                
