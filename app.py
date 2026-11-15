@@ -507,10 +507,38 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 else:
                     final_signal = "STRONG WATCH"
 
+                
+                # Entry readiness
+                if not weekly_pass:
+                    entry_readiness = "WAIT - WEEKLY TREND"
+
+                elif distance > 5:
+                    entry_readiness = "EXTENDED"
+
+                elif not daily_trend:
+                    entry_readiness = "WAIT - DAILY TREND"
+
+                elif not price_above_ema20:
+                    entry_readiness = "WAIT - PRICE"
+
+                elif stoch_overbought:
+                    entry_readiness = "WAIT - COOLING"
+
+                elif stoch_cross and distance <= 3:
+                    entry_readiness = "READY"
+
+                elif not stoch_cross:
+                    entry_readiness = "WAIT - MOMENTUM"
+
+                else:
+                    entry_readiness = "WAIT - ENTRY ZONE"
+
+
                 results.append({
                     "Rank Score": rank_score,
                     "Stock": symbol,
                     "Signal": final_signal,
+                    "Entry Readiness": entry_readiness,
                     "Rank Explanation": (
                         "; ".join(rank_reasons)
                         if rank_reasons
