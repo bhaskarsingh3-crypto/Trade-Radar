@@ -181,3 +181,41 @@ if st.button("Test Multiple Stocks", key="multi_stock_test"):
                 })
 
         st.dataframe(pd.DataFrame(results))
+
+
+from strategy import calculate_indicators
+from supertrend import calculate_supertrend
+
+st.divider()
+st.subheader("Indicator Calculation Test")
+
+if st.button("Test HINDALCO Indicators", key="indicator_test"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        try:
+            token = get_instrument_token(kite, "HINDALCO")
+
+            if token:
+                candles = get_historical_data(
+                    kite, token, interval="day", days=180
+                )
+
+                df = pd.DataFrame(candles)
+
+                df = calculate_indicators(df)
+                df = calculate_supertrend(df, 10, 2)
+
+                columns = [
+                    "date", "close", "EMA20", "EMA50",
+                    "RSI", "Stoch_K", "Stoch_D",
+                    "Supertrend", "ST_Bullish", "Volume_Avg20"
+                ]
+
+                st.success("Indicator calculations completed!")
+                st.dataframe(df[columns].tail(10))
+
+        except Exception as e:
+            st.error(f"Indicator test failed: {e}")
+
