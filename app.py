@@ -219,3 +219,35 @@ if st.button("Test HINDALCO Indicators", key="indicator_test"):
         except Exception as e:
             st.error(f"Indicator test failed: {e}")
 
+from strategy import convert_daily_to_weekly
+
+st.divider()
+st.subheader("Weekly Candle Conversion Test")
+
+if st.button("Test HINDALCO Weekly Candles"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        try:
+            token = get_instrument_token(kite, "HINDALCO")
+
+            if token:
+                candles = get_historical_data(
+                    kite, token, interval="day", days=180
+                )
+
+                df = pd.DataFrame(candles)
+
+                weekly_df = convert_daily_to_weekly(df)
+
+                st.success("Weekly candles created successfully!")
+                st.write("Weekly candle count:", len(weekly_df))
+                st.dataframe(weekly_df.tail(10))
+
+            else:
+                st.error("HINDALCO instrument token not found.")
+
+        except Exception as e:
+            st.error(f"Weekly conversion failed: {e}")
+
