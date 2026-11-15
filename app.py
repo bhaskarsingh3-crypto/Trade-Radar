@@ -390,8 +390,19 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 stoch_ok = (
                     latest["Stoch_K"] > latest["Stoch_D"]
                 )
-
-                if near_qualifier:
+if near_qualifier:
+    final_signal = "NEAR QUALIFIER"
+elif not weekly_pass:
+    final_signal = "AVOID"
+elif ema_status == "WAIT":
+    final_signal = "WAIT"
+elif ema_status == "AVOID":
+    final_signal = "AVOID"
+elif stoch_ok and ema_status == "PREFERRED":
+    final_signal = "BUY"
+else:
+    final_signal = "WATCH"
+                
     final_signal = "NEAR QUALIFIER"
 elif not weekly_pass:
     final_signal = "AVOID"
