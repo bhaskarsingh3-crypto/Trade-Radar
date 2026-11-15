@@ -56,3 +56,26 @@ def generate_signal(daily, weekly):
         "ema50": round(float(d["EMA50"]), 2),
         "reasons": reasons
     }
+def check_weekly_trend(weekly):
+    if len(weekly) < 1:
+        return False, ["Insufficient weekly data"]
+
+    w = weekly.iloc[-1]
+
+    conditions = {
+        "Weekly EMA20 above EMA50": w["EMA20"] > w["EMA50"],
+        "Weekly Supertrend bullish": bool(w["ST_Bullish"]),
+        "Weekly RSI between 55 and 75": 55 <= w["RSI"] <= 75
+    }
+
+    reasons = [
+        name for name, passed in conditions.items() if passed
+    ]
+
+    failed = [
+        name for name, passed in conditions.items() if not passed
+    ]
+
+    return all(conditions.values()), reasons + [
+        "Failed: " + name for name in failed
+    ]
