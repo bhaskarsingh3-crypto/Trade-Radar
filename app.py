@@ -40,7 +40,7 @@ from strategy import (
     convert_daily_to_weekly
 )
 from supertrend import calculate_supertrend
-import signals
+import trade_signals as signals
 import pandas as pd
 
 st.divider()
