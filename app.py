@@ -328,3 +328,101 @@ st.write(
     "Available signal functions:",
     [name for name in dir(signals) if "daily" in name.lower() or "weekly" in name.lower()]
 )
+
+st.divider()
+st.subheader("Combined 10-Stock Scanner")
+
+if st.button("Run Combined Scanner", key="combined_scanner"):
+
+    kite, profile = connect_zerodha()
+
+    if kite:
+        stocks = get_nifty200_stocks()
+        results = []
+
+        progress = st.progress(0)
+        status_text = st.empty()
+
+        for i, symbol in enumerate(stocks):
+            status_text.write(
+                f"Scanning {symbol} ({i + 1}/{len(stocks)})"
+            )
+
+            try:
+                token = get_instrument_token(kite, symbol)
+
+                if not token:
+                    raise ValueError("Instrument token not found")
+
+                candles = get_historical_data(
+                    kite, token, interval="day", days=400
+                )
+
+                daily_df = pd.DataFrame(candles)
+                daily_df = daily_df.sort_values("date")
+
+                daily_df = calculate_indicators(daily_df)
+                daily_df = calculate_supertrend(daily_df, 10, 2)
+
+                weekly_df = convert_daily_to_weekly(daily_df)
+                weekly_df = calculate_indicators(weekly_df)
+                weekly_df = calculate_supertrend(weekly_df, 10, 2)
+
+                if len(daily_df) < 60 or len(weekly_df) < 30:
+                    raise ValueError("Insufficient historical data")
+
+                weekly_pass, weekly_reasons = (
+                    signals.check_weekly_trend(weekly_df)
+                )
+
+                ema_status, ema_message = (
+                    signals.check_daily_ema20_distance(daily_df)
+                )
+
+                latest = daily_df.iloc[-1]
+                stoch_ok = (
+                    latest["Stoch_K"] > latest["Stoch_D"]
+                )
+
+                if not weekly_pass:
+                    final_signal = "AVOID"
+                elif ema_status == "WAIT":
+                    final_signal = "WAIT"
+                elif ema_status == "AVOID":
+                    final_signal = "AVOID"
+                elif stoch_ok and ema_status == "PREFERRED":
+                    final_signal = "BUY"
+                else:
+                    final_signal = "WATCH"
+
+                results.append({
+                    "Stock": symbol,
+                    "Signal": final_signal,
+                    "Weekly": "PASS" if weekly_pass else "FAIL",
+                    "EMA20": ema_status,
+                    "Stoch RSI": "PASS" if stoch_ok else "WAIT",
+                    "Price": round(float(latest["close"]), 2),
+                    "RSI": round(float(latest["RSI"]), 1),
+                    "Reason": ema_message
+                })
+
+            except Exception as e:
+                results.append({
+                    "Stock": symbol,
+                    "Signal": "ERROR",
+                    "Weekly": "-",
+                    "EMA20": "-",
+                    "Stoch RSI": "-",
+                    "Price": "-",
+                    "RSI": "-",
+                    "Reason": str(e)
+                })
+
+            progress.progress((i + 1) / len(stocks))
+
+        status_text.success("Combined scan completed!")
+
+        st.dataframe(
+            pd.DataFrame(results),
+            use_container_width=True
+        )
