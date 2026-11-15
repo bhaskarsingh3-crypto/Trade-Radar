@@ -13,14 +13,12 @@ st.subheader("Nifty 200 Swing & Positional Scanner")
 st.info("Your personal trading dashboard is being built.")
 
 st.markdown("### Strategy Settings")
-
 st.write("**Supertrend:** 10, 2")
 st.write("**RSI:** Above 55")
 st.write("**EMA:** 20 and 50")
 st.write("**Stochastic RSI:** 14, 14, 3, 3")
 
 st.markdown("### Scanner Modules")
-
 col1, col2 = st.columns(2)
 
 with col1:
@@ -30,14 +28,22 @@ with col2:
     st.success("Daily Entry Scanner")
 
 st.markdown("### Signal Dashboard")
-
 st.write("BUY | WATCH | EXIT | AVOID")
-
 st.caption("Version 1.0 – Private scanner. No automatic order placement.")
+
 from kiteconnect import KiteConnect
+from zerodha_data import connect_zerodha, get_historical_data
+from instruments import get_instrument_token
+from universe import get_nifty200_stocks
+from strategy import (
+    calculate_indicators,
+    convert_daily_to_weekly
+)
+from supertrend import calculate_supertrend
+import signals
+import pandas as pd
 
 st.divider()
-
 st.subheader("Zerodha Connection")
 
 api_key = st.secrets["ZERODHA_API_KEY"]
@@ -45,16 +51,12 @@ api_secret = st.secrets["ZERODHA_API_SECRET"]
 access_token = st.secrets.get("ZERODHA_ACCESS_TOKEN", "")
 
 kite = KiteConnect(api_key=api_key)
-
 request_token = st.query_params.get("request_token")
 
 
 def show_login_button():
     st.write("Connect your Zerodha account to Trade Radar.")
-    st.link_button(
-        "Login with Zerodha",
-        kite.login_url()
-    )
+    st.link_button("Login with Zerodha", kite.login_url())
 
 
 def process_login():
@@ -63,16 +65,13 @@ def process_login():
             request_token,
             api_secret=api_secret
         )
-
         st.success("Zerodha login successful!")
         st.write("Your Access Token:")
         st.code(data["access_token"])
-
         st.info(
             "Copy this token into ZERODHA_ACCESS_TOKEN "
             "in Streamlit Secrets, then save."
         )
-
     except Exception as e:
         st.error(f"Login failed: {e}")
         show_login_button()
@@ -83,52 +82,40 @@ if access_token:
         kite.set_access_token(access_token)
         kite.profile()
         st.success("Zerodha Connected!")
-
     except Exception:
         st.warning("Your saved access token is invalid or expired.")
-
         if request_token:
             process_login()
         else:
             show_login_button()
-
 else:
     if request_token:
         process_login()
     else:
         show_login_button()
-        
-from zerodha_data import connect_zerodha, get_historical_data
-from instruments import get_instrument_token
-import pandas as pd
+
 
 st.divider()
 st.subheader("Zerodha Data Test")
 
-if  st.button("Test HINDALCO Data", key="hindalco_data_test"):
+if st.button("Test HINDALCO Data", key="hindalco_data_test"):
     kite, profile = connect_zerodha()
 
     if kite:
         try:
             token = get_instrument_token(kite, "HINDALCO")
-
             if token:
                 candles = get_historical_data(
                     kite, token, interval="day", days=10
                 )
-
                 df = pd.DataFrame(candles)
-
                 st.success("Market data downloaded successfully!")
                 st.dataframe(df.tail(5))
-
             else:
                 st.error("HINDALCO instrument token not found.")
-
         except Exception as e:
             st.error(f"Data test failed: {e}")
 
-from universe import get_nifty200_stocks
 
 st.divider()
 st.subheader("Nifty 200 Stock Universe")
@@ -138,14 +125,14 @@ if st.button("Load Nifty 200 Stocks"):
         stocks = get_nifty200_stocks()
         st.success(f"Successfully loaded {len(stocks)} stocks")
         st.write(stocks)
-
     except Exception as e:
         st.error(f"Unable to load stock list: {e}")
+
+
 st.divider()
 st.subheader("Multi-Stock Zerodha Data Test")
 
 if st.button("Test Multiple Stocks", key="multi_stock_test"):
-
     kite, profile = connect_zerodha()
 
     if kite:
@@ -155,12 +142,10 @@ if st.button("Test Multiple Stocks", key="multi_stock_test"):
         for symbol in stocks:
             try:
                 token = get_instrument_token(kite, symbol)
-
                 if token:
                     candles = get_historical_data(
                         kite, token, interval="day", days=30
                     )
-
                     results.append({
                         "Stock": symbol,
                         "Candles": len(candles),
@@ -172,7 +157,6 @@ if st.button("Test Multiple Stocks", key="multi_stock_test"):
                         "Candles": 0,
                         "Status": "Token not found"
                     })
-
             except Exception as e:
                 results.append({
                     "Stock": symbol,
@@ -183,27 +167,20 @@ if st.button("Test Multiple Stocks", key="multi_stock_test"):
         st.dataframe(pd.DataFrame(results))
 
 
-from strategy import calculate_indicators
-from supertrend import calculate_supertrend
-
 st.divider()
 st.subheader("Indicator Calculation Test")
 
 if st.button("Test HINDALCO Indicators", key="indicator_test"):
-
     kite, profile = connect_zerodha()
 
     if kite:
         try:
             token = get_instrument_token(kite, "HINDALCO")
-
             if token:
                 candles = get_historical_data(
                     kite, token, interval="day", days=180
                 )
-
                 df = pd.DataFrame(candles)
-
                 df = calculate_indicators(df)
                 df = calculate_supertrend(df, 10, 2)
 
@@ -215,69 +192,52 @@ if st.button("Test HINDALCO Indicators", key="indicator_test"):
 
                 st.success("Indicator calculations completed!")
                 st.dataframe(df[columns].tail(10))
-
         except Exception as e:
             st.error(f"Indicator test failed: {e}")
 
-from strategy import convert_daily_to_weekly
 
 st.divider()
 st.subheader("Weekly Candle Conversion Test")
 
 if st.button("Test HINDALCO Weekly Candles"):
-
     kite, profile = connect_zerodha()
 
     if kite:
         try:
             token = get_instrument_token(kite, "HINDALCO")
-
             if token:
                 candles = get_historical_data(
                     kite, token, interval="day", days=180
                 )
-
                 df = pd.DataFrame(candles)
-
                 weekly_df = convert_daily_to_weekly(df)
 
                 st.success("Weekly candles created successfully!")
                 st.write("Weekly candle count:", len(weekly_df))
                 st.dataframe(weekly_df.tail(10))
-
             else:
                 st.error("HINDALCO instrument token not found.")
-
         except Exception as e:
             st.error(f"Weekly conversion failed: {e}")
 
-from strategy import calculate_indicators
-from supertrend import calculate_supertrend
 
 st.divider()
 st.subheader("Weekly Indicator Test")
 
 if st.button("Test HINDALCO Weekly Indicators"):
-
     kite, profile = connect_zerodha()
 
     if kite:
         try:
             token = get_instrument_token(kite, "HINDALCO")
-
             if token:
                 candles = get_historical_data(
                     kite, token, interval="day", days=400
                 )
-
                 df = pd.DataFrame(candles)
-
                 weekly_df = convert_daily_to_weekly(df)
-
                 weekly_df = calculate_indicators(weekly_df)
-                weekly_df = calculate_supertrend(
-                    weekly_df, 10, 2
-                )
+                weekly_df = calculate_supertrend(weekly_df, 10, 2)
 
                 columns = [
                     "date", "close", "EMA20", "EMA50",
@@ -287,40 +247,29 @@ if st.button("Test HINDALCO Weekly Indicators"):
 
                 st.success("Weekly indicators calculated!")
                 st.dataframe(weekly_df[columns].tail(10))
-
         except Exception as e:
             st.error(f"Weekly indicator test failed: {e}")
 
-
-from signals import check_weekly_trend
-from strategy import convert_daily_to_weekly, calculate_indicators
-from supertrend import calculate_supertrend
 
 st.divider()
 st.subheader("Weekly Trend Filter Test")
 
 if st.button("Test HINDALCO Weekly Trend"):
-
     kite, profile = connect_zerodha()
 
     if kite:
         try:
             token = get_instrument_token(kite, "HINDALCO")
-
             if token:
                 candles = get_historical_data(
                     kite, token, interval="day", days=400
                 )
-
                 df = pd.DataFrame(candles)
-
                 weekly_df = convert_daily_to_weekly(df)
                 weekly_df = calculate_indicators(weekly_df)
-                weekly_df = calculate_supertrend(
-                    weekly_df, 10, 2
-                )
+                weekly_df = calculate_supertrend(weekly_df, 10, 2)
 
-                passed, reasons = check_weekly_trend(weekly_df)
+                passed, reasons = signals.check_weekly_trend(weekly_df)
 
                 if passed:
                     st.success("HINDALCO passes the weekly trend filter!")
@@ -336,46 +285,46 @@ if st.button("Test HINDALCO Weekly Trend"):
                     "date", "close", "EMA20", "EMA50",
                     "RSI", "ST_Bullish"
                 ]].tail(3))
-
         except Exception as e:
             st.error(f"Weekly trend test failed: {e}")
 
-from signals import check_daily_ema20_distance
 
 st.divider()
 st.subheader("Daily EMA20 Distance Test")
 
 if st.button("Test HINDALCO Daily EMA20"):
-
     kite, profile = connect_zerodha()
 
     if kite:
         try:
             token = get_instrument_token(kite, "HINDALCO")
-
             if token:
                 candles = get_historical_data(
                     kite, token, interval="day", days=180
                 )
-
                 df = pd.DataFrame(candles)
                 df = calculate_indicators(df)
                 df = calculate_supertrend(df, 10, 2)
 
-                status, message = check_daily_ema20_distance(df)
+                status, message = signals.check_daily_ema20_distance(df)
 
                 st.write("**Price:**", round(float(df.iloc[-1]["close"]), 2))
                 st.write("**Daily EMA20:**", round(float(df.iloc[-1]["EMA20"]), 2))
                 st.write("**Result:**", status)
                 st.info(message)
-
         except Exception as e:
             st.error(f"Daily EMA20 test failed: {e}")
 
-import signals
 
 st.divider()
 st.subheader("Signals Module Diagnostic")
 
 st.write("Loaded file:", signals.__file__)
-st.write("Available functions:", dir(signals))
+st.write(
+    "Daily EMA20 function available:",
+    hasattr(signals, "check_daily_ema20_distance")
+)
+st.write(
+    "Available signal functions:",
+    [name for name in dir(signals) if "daily" in name.lower() or "weekly" in name.lower()]
+)
