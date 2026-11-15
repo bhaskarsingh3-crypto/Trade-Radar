@@ -363,8 +363,20 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     kite, token, interval="day", days=400
                 )
 
+                
                 daily_df = pd.DataFrame(candles)
                 daily_df = daily_df.sort_values("date")
+                daily_df["date"] = pd.to_datetime(daily_df["date"])
+
+                today_ist = pd.Timestamp.now(
+                    tz="Asia/Kolkata"
+                ).date()
+
+                daily_df = daily_df[
+                    daily_df["date"].dt.date < today_ist
+                ]
+
+                
                 daily_df = calculate_indicators(daily_df)
                 daily_df = calculate_supertrend(
                     daily_df, 10, 2
@@ -539,6 +551,14 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                     "Stock": symbol,
                     "Signal": final_signal,
                     "Entry Readiness": entry_readiness,
+                    
+                    "Entry Trigger": round(entry_trigger, 2) if entry_trigger is not None else "-",
+                    "Stop-Loss": round(stop_loss, 2) if stop_loss is not None else "-",
+                    "Target (2:1)": round(target, 2) if target is not None else "-",
+                    "Quantity": quantity,
+                    "Capital Required": capital_required,
+                    "Planned Risk": planned_risk,
+
                     "Rank Explanation": (
                         "; ".join(rank_reasons)
                         if rank_reasons
@@ -575,6 +595,50 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 })
 
             except Exception as e:
+                
+                # Trade Setup Plan
+                entry_trigger = None
+                stop_loss = None
+                target = None
+                quantity = 0
+                capital_required = 0
+                planned_risk = 0
+
+                if entry_readiness == "READY":
+
+                    entry_trigger = round(
+                        float(latest["high"]) * 1.001, 2
+                    )
+
+                    swing_low = float(
+                        daily_df["low"].tail(10).min()
+                    )
+
+                    atr_value = float(latest["ATR"])
+
+                    stop_loss = round(
+                        swing_low - (0.5 * atr_value), 2
+                    )
+
+                    risk_per_share = entry_trigger - stop_loss
+
+                    if risk_per_share > 0:
+
+                        quantity = int(3000 / risk_per_share)
+
+                        if quantity > 0:
+                            target = round(
+                                entry_trigger + (2 * risk_per_share), 2
+                            )
+
+                            capital_required = round(
+                                quantity * entry_trigger, 2
+                            )
+
+                            planned_risk = round(
+                                quantity * risk_per_share, 2
+                            )
+
                 results.append({
                     "Rank Score": 0,
                     "Stock": symbol,
