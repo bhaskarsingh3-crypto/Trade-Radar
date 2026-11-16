@@ -28,7 +28,7 @@ with st.expander("Strategy Settings", expanded=False):
     st.write("Weekly RSI above 50")
     st.write("Daily EMA20 above EMA50")
     st.write("Preferred entry: within 4% of Daily EMA20")
-    st.write("Stochastic RSI: flexible momentum confirmation")
+    st.write("Stochastic RSI: flexible momentum confirmation")1
     st.write("Maximum planned risk per trade: ₹3,000")
 
 st.divider()
@@ -365,7 +365,7 @@ def scan_stock(kite, symbol):
         "Stock": symbol,
         "Signal": signal,
         "Entry Readiness": readiness,
-        ""Price": round(price, 2),
+        "Price": round(price, 2),
         "Entry Trigger": entry_trigger,
         "Stop-Loss": stop if stop is not None else "-",
         "Target (2:1)": target if target is not None else "-",
