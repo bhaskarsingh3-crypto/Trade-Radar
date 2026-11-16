@@ -1,3 +1,4 @@
+
 import pandas as pd
 import numpy as np
 
@@ -56,14 +57,18 @@ def calculate_indicators(df):
 
 
 def convert_daily_to_weekly(df):
-    from datetime import date, timedelta
 
     df = df.copy()
+
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date")
 
-    today = date.today()
+    today = pd.Timestamp.now(
+        tz="Asia/Kolkata"
+    ).date()
+
     df = df[df["date"].dt.date < today]
+
     df = df.set_index("date")
 
     weekly = df.resample("W-FRI").agg({
@@ -76,12 +81,13 @@ def convert_daily_to_weekly(df):
 
     weekly = weekly.dropna().reset_index()
 
-    if today.weekday() < 5:
-        current_friday = today + timedelta(
-            days=4 - today.weekday()
-        )
-        weekly = weekly[
-            weekly["date"] < pd.Timestamp(current_friday)
-        ]
+    current_friday = today + pd.Timedelta(
+        days=4 - today.weekday()
+    )
+
+    # Compare dates rather than timezone-aware timestamps
+    weekly = weekly[
+        weekly["date"].dt.date < current_friday
+    ]
 
     return weekly
