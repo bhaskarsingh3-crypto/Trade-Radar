@@ -296,7 +296,7 @@ def scan_stock(kite, symbol):
     elif not price_above_ema20:
         readiness = "PULLBACK WATCH"
     elif stoch_overbought:
-    readiness = "CAUTION - OVERBOUGHT"
+        readiness = "CAUTION - OVERBOUGHT"
     elif resistance_upside is not None and resistance_upside < 3:
         readiness = "WAIT - RESISTANCE"
     elif stoch_strong or stoch_positive:
@@ -319,21 +319,13 @@ def scan_stock(kite, symbol):
     elif not price_above_ema20:
         signal = "PULLBACK WATCH"
 
-
     elif resistance_upside is not None and resistance_upside < 3:
         signal = "WAIT - RESISTANCE"
     elif stoch_strong or stoch_positive:
         signal = "BUY"
     else:
         signal = "STRONG WATCH"
-
-    stop = None
-    target = None
-    quantity = 0
-    capital = 0
-    planned_risk = 0
-
-    
+      
     stop = None
     target = None
     quantity = 0
@@ -373,7 +365,7 @@ def scan_stock(kite, symbol):
         "Stock": symbol,
         "Signal": signal,
         "Entry Readiness": readiness,
-        "Price": round(price, 2),
+        ""Price": round(price, 2),
         "Entry Trigger": entry_trigger,
         "Stop-Loss": stop if stop is not None else "-",
         "Target (2:1)": target if target is not None else "-",
