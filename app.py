@@ -392,13 +392,21 @@ def scan_stock(kite, symbol):
     }
 
 
+@st.cache_resource
+def get_scan_store():
+    return {"results": None, "stocks_count": 0}
+
+
+scan_store = get_scan_store()
+
 st.divider()
 st.subheader("Combined 200-Stock Scanner")
 
-if st.button("Run Combined Scanner", key="combined_scanner"):
+if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
 
     if not connected:
         st.error("Please connect Zerodha before running the scanner.")
+
     else:
         try:
             stocks = get_nifty200_stocks()
@@ -409,12 +417,14 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
             status = st.empty()
 
             for i, symbol in enumerate(stocks):
+
                 status.write(
                     f"Scanning {symbol} ({i + 1}/{len(stocks)})"
                 )
 
                 try:
                     results.append(scan_stock(kite, symbol))
+
                 except Exception as e:
                     results.append({
                         "Rank Score": 0,
@@ -427,108 +437,128 @@ if st.button("Run Combined Scanner", key="combined_scanner"):
                 progress.progress((i + 1) / len(stocks))
 
             results_df = pd.DataFrame(results)
+
             results_df = results_df.sort_values(
                 "Rank Score", ascending=False
             ).reset_index(drop=True)
 
+            scan_store["results"] = results_df
+            scan_store["stocks_count"] = len(stocks)
+
             status.success("Combined 200-stock scan completed!")
-
-            successful = len(
-                results_df[results_df["Signal"] != "ERROR"]
-            )
-            st.success(
-                f"Scan completed. Successful: {successful} / {len(stocks)}"
-            )
-
-            
-            st.subheader("Scanner Dashboard")
-
-            buy_count = len(results_df[results_df["Signal"] == "BUY"])
-            watch_count = len(results_df[results_df["Signal"] == "STRONG WATCH"])
-            pullback_count = len(results_df[results_df["Signal"] == "PULLBACK WATCH"])
-            extended_count = len(results_df[results_df["Signal"] == "EXTENDED"])
-
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("BUY", buy_count)
-            col2.metric("STRONG WATCH", watch_count)
-            col3.metric("PULLBACK WATCH", pullback_count)
-            col4.metric("EXTENDED", extended_count)
-
-            st.divider()
-
-            signal_options = ["ALL"] + sorted(
-                results_df["Signal"].dropna().unique().tolist()
-            )
-
-            selected_signal = st.selectbox(
-                "Filter by Signal",
-                signal_options
-            )
-
-            if selected_signal == "ALL":
-                filtered_df = results_df.copy()
-            else:
-                filtered_df = results_df[
-                    results_df["Signal"] == selected_signal
-                ].copy()
-
-            st.subheader("Top 10 Ranked Stocks")
-            st.dataframe(
-                results_df.head(10),
-                use_container_width=True,
-                hide_index=True
-            )
-            
-            st.subheader("🎯 Entry-Ready Top 10")
-
-            entry_ready_df = results_df[
-                results_df["Signal"].isin(["BUY", "STRONG WATCH"])
-            ].copy()
-
-            if not entry_ready_df.empty:
-                entry_columns = [
-                    "Stock",
-                    "Signal",
-                    "Rank Score",
-                    "Price",
-                    "Entry Trigger",
-                    "Stop-Loss",
-                    "Target (2:1)",
-                    "Quantity",
-                    "Resistance Upside %"
-                ]
-
-                entry_ready_df = entry_ready_df[
-                    [c for c in entry_columns if c in entry_ready_df.columns]
-                ]
-
-                st.dataframe(
-                    entry_ready_df.head(10),
-                    use_container_width=True,
-                    hide_index=True
-                )
-            else:
-                st.info("No BUY or STRONG WATCH stocks currently.")
-
-
-            st.divider()
-
-            st.subheader("All Scanner Results")
-            st.write(f"Showing {len(filtered_df)} stocks")
-
-            st.dataframe(
-                filtered_df,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.download_button(
-                "Download Scanner Results CSV",
-                data=filtered_df.to_csv(index=False).encode("utf-8"),
-                file_name="trade_radar_results.csv",
-                mime="text/csv"
-            )
-
 
         except Exception as e:
             st.error(f"Scanner could not start: {e}")
+
+
+# Display previously saved results after every page refresh
+
+results_df = scan_store["results"]
+
+if results_df is not None:
+
+    successful = len(
+        results_df[results_df["Signal"] != "ERROR"]
+    )
+
+    st.success(
+        f"Scan results loaded. Successful: "
+        f"{successful} / {scan_store['stocks_count']}"
+    )
+
+    st.subheader("Scanner Dashboard")
+
+    buy_count = len(results_df[results_df["Signal"] == "BUY"])
+    watch_count = len(results_df[results_df["Signal"] == "STRONG WATCH"])
+    pullback_count = len(results_df[results_df["Signal"] == "PULLBACK WATCH"])
+    extended_count = len(results_df[results_df["Signal"] == "EXTENDED"])
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("BUY", buy_count)
+    col2.metric("STRONG WATCH", watch_count)
+    col3.metric("PULLBACK WATCH", pullback_count)
+    col4.metric("EXTENDED", extended_count)
+
+    st.divider()
+
+    signal_options = ["ALL"] + sorted(
+        results_df["Signal"].dropna().unique().tolist()
+    )
+
+    selected_signal = st.selectbox(
+        "Filter by Signal",
+        signal_options
+    )
+
+    if selected_signal == "ALL":
+        filtered_df = results_df.copy()
+    else:
+        filtered_df = results_df[
+            results_df["Signal"] == selected_signal
+        ].copy()
+
+    st.subheader("Top 10 Ranked Stocks")
+
+    st.dataframe(
+        results_df.head(10),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.subheader("🎯 Entry-Ready Top 10")
+
+    entry_ready_df = results_df[
+        results_df["Signal"].isin(["BUY", "STRONG WATCH"])
+    ].copy()
+
+    if not entry_ready_df.empty:
+
+        entry_columns = [
+            "Stock",
+            "Signal",
+            "Rank Score",
+            "Price",
+            "Entry Trigger",
+            "Stop-Loss",
+            "Target (2:1)",
+            "Quantity",
+            "Resistance Upside %"
+        ]
+
+        entry_ready_df = entry_ready_df[
+            [c for c in entry_columns if c in entry_ready_df.columns]
+        ]
+
+        st.dataframe(
+            entry_ready_df.head(10),
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+        st.info("No BUY or STRONG WATCH stocks currently.")
+
+    st.divider()
+
+    st.subheader("All Scanner Results")
+    st.write(f"Showing {len(filtered_df)} stocks")
+
+    st.dataframe(
+        filtered_df,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.download_button(
+        "Download Scanner Results CSV",
+        data=filtered_df.to_csv(index=False).encode("utf-8"),
+        file_name="trade_radar_results.csv",
+        mime="text/csv"
+    )
+
+else:
+    st.info("Press Run Combined Scanner to scan the Nifty 200.")
+
+        
+        
