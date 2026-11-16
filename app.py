@@ -124,6 +124,65 @@ def get_resistance(daily_df, weekly_df, entry_trigger):
         status = "VERY LIMITED ROOM"
 
     return round(resistance, 2), upside, status
+    
+def get_recent_breakout(daily_df, lookback=3):
+    data = daily_df.reset_index(drop=True).copy()
+
+    if len(data) < 10:
+        return None, None, None, "NO RECENT BREAKOUT"
+
+    latest_close = float(data.iloc[-1]["close"])
+    first_check = max(5, len(data) - lookback)
+
+    confirmed = []
+
+    for breakout_idx in range(first_check, len(data)):
+        breakout_close = float(data.iloc[breakout_idx]["close"])
+        previous_close = float(data.iloc[breakout_idx - 1]["close"])
+
+        candidates = []
+
+        for j in range(2, breakout_idx - 2):
+            resistance_level = float(data.iloc[j]["high"])
+            nearby_highs = data["high"].iloc[j - 2:j + 3]
+
+            is_pivot_high = (
+                resistance_level >= float(nearby_highs.max())
+            )
+
+            crossed_resistance = (
+                previous_close <= resistance_level
+                and breakout_close > resistance_level
+            )
+
+            if is_pivot_high and crossed_resistance:
+                candidates.append(resistance_level)
+
+        if candidates:
+            confirmed.append({
+                "level": max(candidates),
+                "index": breakout_idx
+            })
+
+    if not confirmed:
+        return None, None, None, "NO RECENT BREAKOUT"
+
+    latest_breakout = confirmed[-1]
+    breakout_level = round(latest_breakout["level"], 2)
+    breakout_age = len(data) - 1 - latest_breakout["index"]
+
+    if latest_close <= breakout_level:
+        return None, None, None, "BREAKOUT NOT HOLDING"
+
+    breakout_date = data.iloc[latest_breakout["index"]]["date"]
+
+    return (
+        breakout_level,
+        breakout_date,
+        breakout_age,
+        "CONFIRMED BREAKOUT"
+    )
+
 
 
 def scan_stock(kite, symbol):
@@ -224,10 +283,22 @@ def scan_stock(kite, symbol):
         float(latest["volume"]) > float(latest["Volume_Avg20"])
     )
 
+    breakout_level, breakout_date, breakout_age, breakout_status = (
+    get_recent_breakout(daily)
+)
+
+if (
+    breakout_status == "CONFIRMED BREAKOUT"
+    and breakout_level is not None
+    and price <= breakout_level * 1.03
+):
+    entry_trigger = round(breakout_level * 1.001, 2)
+else:
     entry_trigger = round(float(latest["high"]) * 1.001, 2)
 
-    resistance, resistance_upside, resistance_status = get_resistance(
-        daily, weekly, entry_trigger
+resistance, resistance_upside, resistance_status = get_resistance(
+    daily, weekly, entry_trigger
+)
     )
 
     score = 0
@@ -284,9 +355,16 @@ def scan_stock(kite, symbol):
         elif resistance_upside >= 5:
             score += 3
             reasons.append("Good resistance room +3")
+            breakout_extended = (
+    breakout_status == "CONFIRMED BREAKOUT"
+    and breakout_level is not None
+    and price > breakout_level * 1.03
+)
 
     if not weekly_pass:
         readiness = "WAIT - WEEKLY TREND"
+        elif breakout_extended:
+    readiness = "WAIT - BREAKOUT EXTENDED"
     elif not daily_trend:
         readiness = "WAIT - DAILY TREND"
     elif distance > 5:
@@ -306,10 +384,12 @@ def scan_stock(kite, symbol):
     else:
         readiness = "EARLY WATCH - MOMENTUM"
 
-    if not weekly_pass and near_qualifier:
+        if not weekly_pass and near_qualifier:
         signal = "NEAR QUALIFIER"
     elif not weekly_pass:
         signal = "AVOID"
+    elif breakout_extended:
+        signal = "WAIT - BREAKOUT EXTENDED"
     elif not daily_trend:
         signal = "WAIT - DAILY TREND"
     elif distance > 5:
@@ -318,7 +398,6 @@ def scan_stock(kite, symbol):
         signal = "WAIT - PRICE"
     elif not price_above_ema20:
         signal = "PULLBACK WATCH"
-
     elif resistance_upside is not None and resistance_upside < 3:
         signal = "WAIT - RESISTANCE"
     elif stoch_strong or stoch_positive:
