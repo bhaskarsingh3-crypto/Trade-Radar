@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -29,6 +28,7 @@ with st.expander("Strategy Settings", expanded=False):
     st.write("Daily EMA20 above EMA50")
     st.write("Preferred entry: within 5% of Daily EMA20")
     st.write("Stochastic RSI: flexible momentum confirmation")
+    st.write("Recent breakout: last 3 completed sessions, within 3% of breakout level")
     st.write("Maximum planned risk per trade: ₹3,000")
 
 st.divider()
@@ -124,8 +124,13 @@ def get_resistance(daily_df, weekly_df, entry_trigger):
         status = "VERY LIMITED ROOM"
 
     return round(resistance, 2), upside, status
-    
+
+
 def get_recent_breakout(daily_df, lookback=3):
+    """
+    Find a close above a confirmed prior swing-high resistance.
+    Only completed daily candles are passed into this function.
+    """
     data = daily_df.reset_index(drop=True).copy()
 
     if len(data) < 10:
@@ -133,23 +138,19 @@ def get_recent_breakout(daily_df, lookback=3):
 
     latest_close = float(data.iloc[-1]["close"])
     first_check = max(5, len(data) - lookback)
-
     confirmed = []
 
     for breakout_idx in range(first_check, len(data)):
         breakout_close = float(data.iloc[breakout_idx]["close"])
         previous_close = float(data.iloc[breakout_idx - 1]["close"])
-
         candidates = []
 
+        # A pivot must have two candles on its right before the breakout.
         for j in range(2, breakout_idx - 2):
             resistance_level = float(data.iloc[j]["high"])
             nearby_highs = data["high"].iloc[j - 2:j + 3]
 
-            is_pivot_high = (
-                resistance_level >= float(nearby_highs.max())
-            )
-
+            is_pivot_high = resistance_level >= float(nearby_highs.max())
             crossed_resistance = (
                 previous_close <= resistance_level
                 and breakout_close > resistance_level
@@ -168,13 +169,17 @@ def get_recent_breakout(daily_df, lookback=3):
         return None, None, None, "NO RECENT BREAKOUT"
 
     latest_breakout = confirmed[-1]
-    breakout_level = round(latest_breakout["level"], 2)
+    breakout_level = round(float(latest_breakout["level"]), 2)
     breakout_age = len(data) - 1 - latest_breakout["index"]
+    breakout_date = data.iloc[latest_breakout["index"]]["date"]
 
     if latest_close <= breakout_level:
-        return None, None, None, "BREAKOUT NOT HOLDING"
-
-    breakout_date = data.iloc[latest_breakout["index"]]["date"]
+        return (
+            breakout_level,
+            breakout_date,
+            breakout_age,
+            "BREAKOUT NOT HOLDING"
+        )
 
     return (
         breakout_level,
@@ -182,7 +187,6 @@ def get_recent_breakout(daily_df, lookback=3):
         breakout_age,
         "CONFIRMED BREAKOUT"
     )
-
 
 
 def scan_stock(kite, symbol):
@@ -283,22 +287,33 @@ def scan_stock(kite, symbol):
         float(latest["volume"]) > float(latest["Volume_Avg20"])
     )
 
-    breakout_level, breakout_date, breakout_age, breakout_status = (
-    get_recent_breakout(daily)
-)
+    # Recent breakout check uses completed daily candles only.
+    (
+        breakout_level,
+        breakout_date,
+        breakout_age,
+        breakout_status
+    ) = get_recent_breakout(daily, lookback=3)
 
-if (
-    breakout_status == "CONFIRMED BREAKOUT"
-    and breakout_level is not None
-    and price <= breakout_level * 1.03
-):
-    entry_trigger = round(breakout_level * 1.001, 2)
-else:
-    entry_trigger = round(float(latest["high"]) * 1.001, 2)
+    breakout_gap = None
+    breakout_extended = False
+    breakout_not_holding = breakout_status == "BREAKOUT NOT HOLDING"
 
-resistance, resistance_upside, resistance_status = get_resistance(
-    daily, weekly, entry_trigger
-)
+    if breakout_status == "CONFIRMED BREAKOUT":
+        breakout_gap = round(
+            ((price - breakout_level) / breakout_level) * 100, 2
+        )
+        breakout_extended = breakout_gap > 3
+
+        # Keep the original breakout level as the reference entry.
+        entry_trigger = round(breakout_level * 1.001, 2)
+    else:
+        # Retain the existing high-based trigger when there is no
+        # confirmed recent breakout.
+        entry_trigger = round(float(latest["high"]) * 1.001, 2)
+
+    resistance, resistance_upside, resistance_status = get_resistance(
+        daily, weekly, entry_trigger
     )
 
     score = 0
@@ -318,7 +333,6 @@ resistance, resistance_upside, resistance_status = get_resistance(
     if price_above_ema20:
         score += 5
         reasons.append("Price above EMA20 +5")
-
     elif 5 < distance <= 7:
         score += 10
         reasons.append("EMA20 entry zone +10")
@@ -348,6 +362,10 @@ resistance, resistance_upside, resistance_status = get_resistance(
         score += 5
         reasons.append("Volume confirmation +5")
 
+    if breakout_status == "CONFIRMED BREAKOUT":
+        score += 5
+        reasons.append("Recent resistance breakout +5")
+
     if resistance_upside is not None:
         if resistance_upside >= 8:
             score += 5
@@ -355,18 +373,16 @@ resistance, resistance_upside, resistance_status = get_resistance(
         elif resistance_upside >= 5:
             score += 3
             reasons.append("Good resistance room +3")
-            breakout_extended = (
-    breakout_status == "CONFIRMED BREAKOUT"
-    and breakout_level is not None
-    and price > breakout_level * 1.03
-)
 
+    # Entry readiness
     if not weekly_pass:
         readiness = "WAIT - WEEKLY TREND"
-        elif breakout_extended:
-    readiness = "WAIT - BREAKOUT EXTENDED"
     elif not daily_trend:
         readiness = "WAIT - DAILY TREND"
+    elif breakout_not_holding:
+        readiness = "WAIT - BREAKOUT NOT HOLDING"
+    elif breakout_extended:
+        readiness = "WAIT - BREAKOUT EXTENDED"
     elif distance > 5:
         readiness = "EXTENDED"
     elif distance < -2:
@@ -384,14 +400,17 @@ resistance, resistance_upside, resistance_status = get_resistance(
     else:
         readiness = "EARLY WATCH - MOMENTUM"
 
-        if not weekly_pass and near_qualifier:
+    # Signal
+    if not weekly_pass and near_qualifier:
         signal = "NEAR QUALIFIER"
     elif not weekly_pass:
         signal = "AVOID"
-    elif breakout_extended:
-        signal = "WAIT - BREAKOUT EXTENDED"
     elif not daily_trend:
         signal = "WAIT - DAILY TREND"
+    elif breakout_not_holding:
+        signal = "WAIT - BREAKOUT NOT HOLDING"
+    elif breakout_extended:
+        signal = "EXTENDED"
     elif distance > 5:
         signal = "EXTENDED"
     elif distance < -2:
@@ -404,7 +423,8 @@ resistance, resistance_upside, resistance_status = get_resistance(
         signal = "BUY"
     else:
         signal = "STRONG WATCH"
-      
+
+    # Trade plan
     stop = None
     target = None
     quantity = 0
@@ -413,16 +433,13 @@ resistance, resistance_upside, resistance_status = get_resistance(
     risk_per_share = 0
 
     if signal in ["BUY", "STRONG WATCH"]:
-
         swing_low = float(daily["low"].tail(10).min())
         atr = float(latest["ATR"])
 
         stop = round(swing_low - (0.5 * atr), 2)
-
         risk_per_share = entry_trigger - stop
 
         if risk_per_share > 0:
-
             target = round(
                 entry_trigger + (2 * risk_per_share), 2
             )
@@ -438,7 +455,6 @@ resistance, resistance_upside, resistance_status = get_resistance(
                     quantity * risk_per_share, 2
                 )
 
-
     return {
         "Rank Score": score,
         "Stock": symbol,
@@ -446,6 +462,11 @@ resistance, resistance_upside, resistance_status = get_resistance(
         "Entry Readiness": readiness,
         "Price": round(price, 2),
         "Entry Trigger": entry_trigger,
+        "Breakout Level": breakout_level if breakout_level is not None else "-",
+        "Breakout Date": str(breakout_date.date()) if breakout_date is not None else "-",
+        "Breakout Age (Days)": breakout_age if breakout_age is not None else "-",
+        "Breakout Gap %": breakout_gap if breakout_gap is not None else "-",
+        "Breakout Status": breakout_status,
         "Stop-Loss": stop if stop is not None else "-",
         "Target (2:1)": target if target is not None else "-",
         "Quantity": quantity,
@@ -496,14 +517,12 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
             status = st.empty()
 
             for i, symbol in enumerate(stocks):
-
                 status.write(
                     f"Scanning {symbol} ({i + 1}/{len(stocks)})"
                 )
 
                 try:
                     results.append(scan_stock(kite, symbol))
-
                 except Exception as e:
                     results.append({
                         "Rank Score": 0,
@@ -531,11 +550,9 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
 
 
 # Display previously saved results after every page refresh
-
 results_df = scan_store["results"]
 
 if results_df is not None:
-
     successful = len(
         results_df[results_df["Signal"] != "ERROR"]
     )
@@ -592,13 +609,14 @@ if results_df is not None:
     ].copy()
 
     if not entry_ready_df.empty:
-
         entry_columns = [
             "Stock",
             "Signal",
             "Rank Score",
             "Price",
             "Entry Trigger",
+            "Breakout Level",
+            "Breakout Gap %",
             "Stop-Loss",
             "Target (2:1)",
             "Quantity",
@@ -614,7 +632,6 @@ if results_df is not None:
             use_container_width=True,
             hide_index=True
         )
-
     else:
         st.info("No BUY or STRONG WATCH stocks currently.")
 
@@ -638,6 +655,3 @@ if results_df is not None:
 
 else:
     st.info("Press Run Combined Scanner to scan the Nifty 200.")
-
-        
-        
