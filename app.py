@@ -248,7 +248,7 @@ def scan_stock(kite, symbol):
         score += 5
         reasons.append("Price above EMA20 +5")
 
-    if 0 <= distance <= 4:
+    elif 5 < distance <= 7:
         score += 10
         reasons.append("EMA20 entry zone +10")
     elif 4 < distance <= 5:
@@ -289,14 +289,14 @@ def scan_stock(kite, symbol):
         readiness = "WAIT - WEEKLY TREND"
     elif not daily_trend:
         readiness = "WAIT - DAILY TREND"
-    elif distance > 4:
+    elif distance > 5:
         readiness = "EXTENDED"
     elif distance < -2:
         readiness = "WAIT - PRICE"
     elif not price_above_ema20:
         readiness = "PULLBACK WATCH"
     elif stoch_overbought:
-        readiness = "WAIT - COOLING"
+    readiness = "CAUTION - OVERBOUGHT"
     elif resistance_upside is not None and resistance_upside < 3:
         readiness = "WAIT - RESISTANCE"
     elif stoch_strong or stoch_positive:
@@ -312,14 +312,14 @@ def scan_stock(kite, symbol):
         signal = "AVOID"
     elif not daily_trend:
         signal = "WAIT - DAILY TREND"
-    elif distance > 4:
+    elif distance > 5:
         signal = "EXTENDED"
     elif distance < -2:
         signal = "WAIT - PRICE"
     elif not price_above_ema20:
         signal = "PULLBACK WATCH"
-    elif stoch_overbought:
-        signal = "WAIT - COOLING"
+
+
     elif resistance_upside is not None and resistance_upside < 3:
         signal = "WAIT - RESISTANCE"
     elif stoch_strong or stoch_positive:
