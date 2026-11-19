@@ -493,7 +493,7 @@ def scan_stock(kite, symbol):
     }
 
 
-@@st.cache_resource
+@st.cache_resource
 def get_scan_store():
     return {
         "results": None,
