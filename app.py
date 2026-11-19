@@ -544,33 +544,33 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
             results_df = pd.DataFrame(results)
 
             results_df = results_df.sort_values(
-                "Rank Score", ascending=False
-            ).reset_index(drop=True)
-
+            "Rank Score", ascending=False
+            ).reset_index(drop=True)                 
             scan_store["results"] = results_df
             scan_store["stocks_count"] = len(stocks)
             scan_store["scan_time"] = pd.Timestamp.now(
-            tz="Asia/Kolkata"
+                tz="Asia/Kolkata"
             ).strftime("%d-%m-%Y %I:%M:%S %p")
 
             if "Data Date" in results_df.columns:
-            valid_dates = pd.to_datetime(
-            results_df["Data Date"],
-            errors="coerce"
-           ).dropna()
-           else:
-           valid_dates = pd.Series(dtype="datetime64[ns]")
+                valid_dates = pd.to_datetime(
+                    results_df["Data Date"],
+                    errors="coerce"
+                ).dropna()
+            else:
+                valid_dates = pd.Series(dtype="datetime64[ns]")
 
-          scan_store["data_date"] = (
-          valid_dates.max().strftime("%d-%m-%Y")
-          if not valid_dates.empty else "Unavailable"
-          )
+            scan_store["data_date"] = (
+                valid_dates.max().strftime("%d-%m-%Y")
+                if not valid_dates.empty else "Unavailable"
+            )
 
             scan_store["error_count"] = int(
-           (results_df["Signal"] == "ERROR").sum()
-           )
+                (results_df["Signal"] == "ERROR").sum()
+            )
 
-            status.success("Combined 200-stock scan completed!")
+        
+
 
         except Exception as e:
             st.error(f"Scanner could not start: {e}")
