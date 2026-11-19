@@ -461,6 +461,7 @@ def scan_stock(kite, symbol):
         "Signal": signal,
         "Entry Readiness": readiness,
         "Price": round(price, 2),
+        "Data Date": latest["date"].strftime("%Y-%m-%d"),
         "Entry Trigger": entry_trigger,
         "Breakout Level": breakout_level if breakout_level is not None else "-",
         "Breakout Date": str(breakout_date.date()) if breakout_date is not None else "-",
@@ -492,9 +493,15 @@ def scan_stock(kite, symbol):
     }
 
 
-@st.cache_resource
+@@st.cache_resource
 def get_scan_store():
-    return {"results": None, "stocks_count": 0}
+    return {
+        "results": None,
+        "stocks_count": 0,
+        "scan_time": None,
+        "data_date": None,
+        "error_count": 0
+    }
 
 
 scan_store = get_scan_store()
@@ -542,6 +549,26 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
 
             scan_store["results"] = results_df
             scan_store["stocks_count"] = len(stocks)
+            scan_store["scan_time"] = pd.Timestamp.now(
+            tz="Asia/Kolkata"
+            ).strftime("%d-%m-%Y %I:%M:%S %p")
+
+            if "Data Date" in results_df.columns:
+            valid_dates = pd.to_datetime(
+            results_df["Data Date"],
+            errors="coerce"
+           ).dropna()
+           else:
+           valid_dates = pd.Series(dtype="datetime64[ns]")
+
+          scan_store["data_date"] = (
+          valid_dates.max().strftime("%d-%m-%Y")
+          if not valid_dates.empty else "Unavailable"
+          )
+
+            scan_store["error_count"] = int(
+           (results_df["Signal"] == "ERROR").sum()
+           )
 
             status.success("Combined 200-stock scan completed!")
 
@@ -552,7 +579,35 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
 # Display previously saved results after every page refresh
 results_df = scan_store["results"]
 
-if results_df is not None:
+if results_df is not None
+    st.subheader("🕒 Scan Freshness")
+
+    scan_time = scan_store.get("scan_time")
+    data_date = scan_store.get("data_date", "Unavailable")
+    error_count = scan_store.get("error_count", 0)
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Last Scan (IST)",
+        scan_time if scan_time else "Not recorded"
+    )
+
+    col2.metric(
+        "Latest Market Data",
+        data_date
+    )
+
+    col3.metric(
+        "Stocks with Errors",
+        error_count
+    )
+
+    if error_count > 0:
+        st.warning(
+            f"{error_count} stocks could not be scanned. "
+            "Review their ERROR entries before relying on the rankings."
+        )
     successful = len(
         results_df[results_df["Signal"] != "ERROR"]
     )
