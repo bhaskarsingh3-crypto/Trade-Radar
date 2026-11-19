@@ -1,4 +1,4 @@
-import streamlit as st
+himport streamlit as st
 import pandas as pd
 import numpy as np
 
@@ -579,7 +579,7 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
 # Display previously saved results after every page refresh
 results_df = scan_store["results"]
 
-if results_df is not None
+if results_df is not None:
     st.subheader("🕒 Scan Freshness")
 
     scan_time = scan_store.get("scan_time")
