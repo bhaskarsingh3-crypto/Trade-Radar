@@ -400,7 +400,13 @@ def scan_stock(kite, symbol):
             score += 3
             reasons.append("Good resistance room +3")
 
-    # Entry readiness
+        # Entry readiness
+    breakout_exception = (
+        breakout_status == "CONFIRMED BREAKOUT"
+        and volume_ok
+        and not breakout_extended
+    )
+
     if not weekly_pass:
         readiness = "WAIT - WEEKLY TREND"
     elif not daily_trend:
@@ -409,8 +415,10 @@ def scan_stock(kite, symbol):
         readiness = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
         readiness = "WAIT - BREAKOUT EXTENDED"
-    elif distance > 5:
-        readiness = "EXTENDED"
+    elif extension_status == "EXTREME EXTENSION":
+        readiness = "AVOID - EXTREME EXTENSION"
+    elif extension_status == "EXTENDED" and not breakout_exception:
+        readiness = "WAIT - EMA20 PULLBACK"
     elif distance < -2:
         readiness = "WAIT - PRICE"
     elif not price_above_ema20:
@@ -437,8 +445,10 @@ def scan_stock(kite, symbol):
         signal = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
         signal = "EXTENDED"
-    elif distance > 5:
+    elif extension_status == "EXTREME EXTENSION":
         signal = "EXTENDED"
+    elif extension_status == "EXTENDED" and not breakout_exception:
+        signal = "PULLBACK WATCH"
     elif distance < -2:
         signal = "WAIT - PRICE"
     elif not price_above_ema20:
