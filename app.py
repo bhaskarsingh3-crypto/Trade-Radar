@@ -251,13 +251,39 @@ def scan_stock(kite, symbol):
         and 45 <= weekly_rsi <= 50
     )
 
+    
     daily_trend = ema20 > ema50
     price_above_ema20 = price > ema20
     distance = ((price - ema20) / ema20) * 100
 
+    atr = float(latest["ATR"])
+
+    if np.isfinite(atr) and atr > 0:
+        distance_atr = (price - ema20) / atr
+    else:
+        distance_atr = np.nan
+
+    if distance <= 0:
+        extension_status = "BELOW EMA20"
+    elif distance >= 7 or (
+        np.isfinite(distance_atr) and distance_atr >= 3
+    ):
+        extension_status = "EXTREME EXTENSION"
+    elif distance >= 5 or (
+        np.isfinite(distance_atr) and distance_atr >= 2
+    ):
+        extension_status = "EXTENDED"
+    elif distance >= 3 or (
+        np.isfinite(distance_atr) and distance_atr >= 1.5
+    ):
+        extension_status = "SLIGHTLY EXTENDED"
+    else:
+        extension_status = "NORMAL"
+
     ema50_rising = (
         float(latest["EMA50"]) > float(five_days_ago["EMA50"])
     )
+
 
     k = float(latest["Stoch_K"])
     d = float(latest["Stoch_D"])
@@ -485,6 +511,8 @@ def scan_stock(kite, symbol):
         "Daily EMA50 Rising": "YES" if ema50_rising else "NO",
         "Daily ST": "Bullish" if daily_st else "Bearish",
         "EMA20 Distance %": round(distance, 2),
+        "EMA20 Distance ATR": round(distance_atr, 2) if np.isfinite(distance_atr) else "-",
+        "Extension Status": extension_status,
         "Stoch RSI K": round(k, 2),
         "Stoch RSI D": round(d, 2),
         "Stoch Crossover": "YES" if stoch_cross else "NO",
