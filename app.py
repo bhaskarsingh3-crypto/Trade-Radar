@@ -399,9 +399,8 @@ def scan_stock(kite, symbol):
         elif resistance_upside >= 5:
             score += 3
             reasons.append("Good resistance room +3")
-
-        # Entry readiness
-        breakout_exception = (
+    # Entry readiness
+    breakout_exception = (
         breakout_status == "CONFIRMED BREAKOUT"
         and volume_ok
         and not breakout_extended
@@ -421,7 +420,6 @@ def scan_stock(kite, symbol):
         and np.isfinite(distance_atr)
         and 2 <= distance_atr < 3
     )
-    )
 
     if not weekly_pass:
         readiness = "WAIT - WEEKLY TREND"
@@ -430,8 +428,7 @@ def scan_stock(kite, symbol):
     elif breakout_not_holding:
         readiness = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
-        readiness = "WAIT - BREAKOUT EXTENDED  
-
+        readiness = "WAIT - BREAKOUT EXTENDED"
     elif breakout_wait_retest:
         readiness = "WAIT - BREAKOUT RETEST"
     elif breakout_caution:
