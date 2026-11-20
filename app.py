@@ -401,10 +401,26 @@ def scan_stock(kite, symbol):
             reasons.append("Good resistance room +3")
 
         # Entry readiness
-    breakout_exception = (
+        breakout_exception = (
         breakout_status == "CONFIRMED BREAKOUT"
         and volume_ok
         and not breakout_extended
+        and np.isfinite(distance_atr)
+        and distance_atr < 1.5
+    )
+
+    breakout_caution = (
+        breakout_status == "CONFIRMED BREAKOUT"
+        and volume_ok
+        and np.isfinite(distance_atr)
+        and 1.5 <= distance_atr < 2
+    )
+
+    breakout_wait_retest = (
+        breakout_status == "CONFIRMED BREAKOUT"
+        and np.isfinite(distance_atr)
+        and 2 <= distance_atr < 3
+    )
     )
 
     if not weekly_pass:
@@ -414,7 +430,12 @@ def scan_stock(kite, symbol):
     elif breakout_not_holding:
         readiness = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
-        readiness = "WAIT - BREAKOUT EXTENDED"
+        readiness = "WAIT - BREAKOUT EXTENDED  
+
+    elif breakout_wait_retest:
+        readiness = "WAIT - BREAKOUT RETEST"
+    elif breakout_caution:
+        readiness = "CAUTION - EXTENDED BREAKOUT"
     elif extension_status == "EXTREME EXTENSION":
         readiness = "AVOID - EXTREME EXTENSION"
     elif extension_status == "EXTENDED" and not breakout_exception:
@@ -445,6 +466,11 @@ def scan_stock(kite, symbol):
         signal = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
         signal = "EXTENDED"
+
+    elif breakout_wait_retest:
+        signal = "PULLBACK WATCH"
+    elif breakout_caution:
+        signal = "PULLBACK WATCH"   
     elif extension_status == "EXTREME EXTENSION":
         signal = "EXTENDED"
     elif extension_status == "EXTENDED" and not breakout_exception:
