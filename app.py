@@ -802,6 +802,46 @@ if results_df is not None:
         )
     else:
         st.info("No BUY or STRONG WATCH stocks currently.")
+        
+        st.subheader("🎯 EMA20 Pullback Opportunities")
+
+        pullback_opportunities = results_df[
+        results_df["EMA20 Pullback Status"].isin([
+            "RECOVERY CONFIRMED",
+            "SUPPORT TESTED - WAIT",
+            "EMA20 APPROACH"
+        ])
+     ].copy()
+
+    if not pullback_opportunities.empty:
+        pullback_columns = [
+            "Stock",
+            "Signal",
+            "Entry Readiness",
+            "Price",
+            "Daily EMA20",
+            "EMA20 Distance %",
+            "EMA20 Distance ATR",
+            "EMA20 Pullback Status",
+            "Volume Confirmation",
+            "Stop-Loss",
+            "Target (2:1)",
+            "Quantity"
+        ]
+
+        pullback_opportunities = pullback_opportunities[
+            [c for c in pullback_columns if c in pullback_opportunities.columns]
+        ]
+
+        st.dataframe(
+            pullback_opportunities,
+            use_container_width=True,
+            hide_index=True
+        )
+    else:
+        st.info("No EMA20 pullback opportunities currently.")
+
+        
 
     st.divider()
 
