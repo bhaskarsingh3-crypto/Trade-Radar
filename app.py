@@ -734,6 +734,66 @@ if results_df is not None:
     col2.metric("STRONG WATCH", watch_count)
     col3.metric("PULLBACK WATCH", pullback_count)
     col4.metric("EXTENDED", extended_count)
+    
+    st.subheader("⭐ Today's Trading Priority")
+
+    priority_df = results_df.copy()
+
+    priority_df["Priority"] = 5
+
+    priority_df.loc[
+        priority_df["EMA20 Pullback Status"] == "EMA20 APPROACH",
+        "Priority"
+    ] = 4
+
+    priority_df.loc[
+        priority_df["EMA20 Pullback Status"] == "SUPPORT TESTED - WAIT",
+        "Priority"
+    ] = 3
+
+    priority_df.loc[
+        priority_df["Signal"].isin(["BUY", "STRONG WATCH"]),
+        "Priority"
+    ] = 2
+
+    priority_df.loc[
+        priority_df["EMA20 Pullback Status"] == "RECOVERY CONFIRMED",
+        "Priority"
+    ] = 1
+
+    priority_df = priority_df.sort_values(
+        by=["Priority", "Rank Score"],
+        ascending=[True, False]
+    )
+
+    priority_columns = [
+        "Priority",
+        "Stock",
+        "Signal",
+        "Rank Score",
+        "Price",
+        "Daily EMA20",
+        "EMA20 Pullback Status",
+        "Volume Confirmation",
+        "Stop-Loss",
+        "Target (2:1)"
+    ]
+
+    priority_df = priority_df[
+        [c for c in priority_columns if c in priority_df.columns]
+    ]
+
+    st.dataframe(
+        priority_df.head(20),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Priority is a screening order, not an automatic buy recommendation. "
+        "Always verify entry, stop-loss and risk before trading."
+    )
+
 
     st.divider()
 
