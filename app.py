@@ -868,10 +868,7 @@ if results_df is not None:
         ])
     ].copy()
     
-    if not pullback_opportunities.empty:
-
-
-    if not pullback_opportunities.empty:
+        if not pullback_opportunities.empty:
         pullback_columns = [
             "Stock",
             "Signal",
