@@ -719,6 +719,7 @@ if results_df is not None:
         f"{successful} / {scan_store['stocks_count']}"
     )
 
+    
     st.subheader("Scanner Dashboard")
 
     buy_count = len(results_df[results_df["Signal"] == "BUY"])
@@ -733,7 +734,7 @@ if results_df is not None:
     col3.metric("PULLBACK WATCH", pullback_count)
     col4.metric("EXTENDED", extended_count)
 
-        st.divider()
+    st.divider()
 
     signal_options = ["ALL"] + sorted(
         results_df["Signal"].dropna().unique().tolist()
@@ -816,24 +817,7 @@ if results_df is not None:
         use_container_width=True,
         hide_index=True
     )
-    else:
-        st.info("No BUY or STRONG WATCH stocks currently.")
 
-    st.divider()
-
-        if selected_pullback != "ALL":
-        filtered_df = filtered_df[
-            filtered_df["EMA20 Pullback Status"] == selected_pullback
-        ].copy()
-
-    st.subheader("All Scanner Results")
-    st.write(f"Showing {len(filtered_df)} stocks")
-
-    st.dataframe(
-        filtered_df,
-        use_container_width=True,
-        hide_index=True
-    )
 
     st.download_button(
         "Download Scanner Results CSV",
