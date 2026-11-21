@@ -798,6 +798,7 @@ if results_df is not None:
         ascending=[True, False]
     )
 
+    
     # Mobile-friendly opportunity cards
     mobile_priority_df = priority_df[
         priority_df["Priority"] <= 7
@@ -808,38 +809,18 @@ if results_df is not None:
         "See All Scanner Results for complete technical details."
     )
 
-    
+    if not mobile_priority_df.empty:
+
         for _, row in mobile_priority_df.iterrows():
-
-            with st.container(border=True):
-
-                st.markdown(
-                    f"### Priority {int(row['Priority'])} — {row['Stock']}"
-                )
-
-                st.write(
-                    f"**Signal:** {row['Signal']} | "
-                    f"**Rank:** {row['Rank Score']}"
-                )
-
-                action = row["Today's Action"]
-
-                st.write(
-                    f"**Today's Action:** {action}"
-                )
-
-                st.write(
-                    f"**Price:** {row['Price']} | "
-                    f"**Stop-Loss:** {row['Stop-Loss']}"
-                )
-
-                st.write(
-                    f"**Target (2:1):** {row['Target (2:1)']}"
-                )
-
+            st.markdown(f"### Priority {int(row['Priority'])} — {row['Stock']}")
+            st.write(f"Signal: {row['Signal']} | Rank: {row['Rank Score']}")
+            st.write(f"Today's Action: {row['Today's Action']}")
+            st.write(f"Price: {row['Price']} | Stop-Loss: {row['Stop-Loss']}")
+            st.write(f"Target (2:1): {row['Target (2:1)']}")
 
     else:
         st.info("No actionable opportunities in today's scan.")
+
 
     st.caption(
         "Priority is a screening order, not an automatic buy recommendation. "
