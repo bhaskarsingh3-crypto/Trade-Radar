@@ -770,6 +770,7 @@ if results_df is not None:
         hide_index=True
     )
 
+    
     st.subheader("🎯 Entry-Ready Top 10")
 
     entry_ready_df = results_df[
@@ -802,16 +803,18 @@ if results_df is not None:
         )
     else:
         st.info("No BUY or STRONG WATCH stocks currently.")
-        
-        st.subheader("🎯 EMA20 Pullback Opportunities")
 
-        pullback_opportunities = results_df[
+    st.divider()
+
+    st.subheader("🎯 EMA20 Pullback Opportunities")
+
+    pullback_opportunities = results_df[
         results_df["EMA20 Pullback Status"].isin([
             "RECOVERY CONFIRMED",
             "SUPPORT TESTED - WAIT",
             "EMA20 APPROACH"
         ])
-     ].copy()
+    ].copy()
 
     if not pullback_opportunities.empty:
         pullback_columns = [
