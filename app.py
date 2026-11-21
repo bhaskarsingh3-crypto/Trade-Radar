@@ -739,32 +739,18 @@ if results_df is not None:
         results_df["Signal"].dropna().unique().tolist()
     )
 
-    selected_signal = st.selectbox(
+        selected_signal = st.selectbox(
         "Filter by Signal",
         signal_options
     )
-        pullback_options = ["ALL"] + sorted(
+
+    pullback_options = ["ALL"] + sorted(
         results_df["EMA20 Pullback Status"].dropna().unique().tolist()
     )
 
     selected_pullback = st.selectbox(
         "Filter by EMA20 Pullback Status",
         pullback_options
-    )
-
-    if selected_signal == "ALL":
-        filtered_df = results_df.copy()
-    else:
-        filtered_df = results_df[
-            results_df["Signal"] == selected_signal
-        ].copy()
-
-    st.subheader("Top 10 Ranked Stocks")
-
-    st.dataframe(
-        results_df.head(10),
-        use_container_width=True,
-        hide_index=True
     )
 
     st.subheader("🎯 Entry-Ready Top 10")
