@@ -254,6 +254,27 @@ def scan_stock(kite, symbol):
     
     daily_trend = ema20 > ema50
     price_above_ema20 = price > ema20
+        # EMA20 pullback detection - initial approach zone
+    ema20_distance_pct = ((price - ema20) / ema20) * 100
+
+    ema20_approach = (
+        -1.5 <= ema20_distance_pct <= 2
+    )
+        # Check whether price tested EMA20 in the last 3 sessions
+    recent_ema20_test = (
+        daily["low"].tail(3) <= daily["EMA20"].tail(3) * 1.01
+    ).any()
+
+    pullback_support_test = (
+        ema20_approach and recent_ema20_test
+    )
+        # Check for a bullish recovery candle
+    pullback_recovery = (
+        pullback_support_test
+        and price > ema20
+        and float(latest["close"]) > float(latest["open"])
+        and float(latest["close"]) > float(previous["close"])
+    )
     distance = ((price - ema20) / ema20) * 100
 
     atr = float(latest["ATR"])
@@ -312,6 +333,21 @@ def scan_stock(kite, symbol):
     volume_ok = (
         float(latest["volume"]) > float(latest["Volume_Avg20"])
     )
+        # Final EMA20 pullback confirmation
+    pullback_confirmed = (
+        pullback_recovery
+        and volume_ok
+        and daily_trend
+    )
+        # EMA20 pullback status
+    if pullback_confirmed:
+        pullback_status = "RECOVERY CONFIRMED"
+    elif pullback_support_test:
+        pullback_status = "SUPPORT TESTED - WAIT"
+    elif ema20_approach:
+        pullback_status = "EMA20 APPROACH"
+    else:
+        pullback_status = "NO PULLBACK SETUP"
 
     # Recent breakout check uses completed daily candles only.
     (
@@ -545,11 +581,12 @@ def scan_stock(kite, symbol):
         "Weekly EMA50": round(weekly_ema50, 2),
         "Weekly RSI": round(weekly_rsi, 2),
         "Daily EMA Trend": "Bullish" if daily_trend else "Bearish",
-        "Daily EMA50 Rising": "YES" if ema50_rising else "NO",
+        "Daily EMA50 Rising": "YES" if ema50_rising else "NO",           
         "Daily ST": "Bullish" if daily_st else "Bearish",
         "EMA20 Distance %": round(distance, 2),
         "EMA20 Distance ATR": round(distance_atr, 2) if np.isfinite(distance_atr) else "-",
         "Extension Status": extension_status,
+        "EMA20 Pullback Status": pullback_status,
         "Stoch RSI K": round(k, 2),
         "Stoch RSI D": round(d, 2),
         "Stoch Crossover": "YES" if stoch_cross else "NO",
