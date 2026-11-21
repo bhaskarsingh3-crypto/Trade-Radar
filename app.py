@@ -808,8 +808,7 @@ if results_df is not None:
         "See All Scanner Results for complete technical details."
     )
 
-    if not mobile_priority_df.empty:
-
+    
         for _, row in mobile_priority_df.iterrows():
 
             with st.container(border=True):
@@ -823,8 +822,10 @@ if results_df is not None:
                     f"**Rank:** {row['Rank Score']}"
                 )
 
+                action = row["Today's Action"]
+
                 st.write(
-                    f"**Today's Action:** {row['Today's Action']}"
+                    f"**Today's Action:** {action}"
                 )
 
                 st.write(
@@ -835,6 +836,7 @@ if results_df is not None:
                 st.write(
                     f"**Target (2:1):** {row['Target (2:1)']}"
                 )
+
 
     else:
         st.info("No actionable opportunities in today's scan.")
