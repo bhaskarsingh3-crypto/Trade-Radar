@@ -855,48 +855,7 @@ if results_df is not None:
             results_df["Signal"] == selected_signal
         ].copy()
 
-    st.subheader("Top 10 Ranked Stocks")
-
-    st.dataframe(
-        results_df.head(10),
-        use_container_width=True,
-        hide_index=True
-    )
-
     
-    st.subheader("🎯 Entry-Ready Top 10")
-
-    entry_ready_df = results_df[
-        results_df["Signal"].isin(["BUY", "STRONG WATCH"])
-    ].copy()
-
-    if not entry_ready_df.empty:
-        entry_columns = [
-            "Stock",
-            "Signal",
-            "Rank Score",
-            "Price",
-            "Entry Trigger",
-            "Breakout Level",
-            "Breakout Gap %",
-            "Stop-Loss",
-            "Target (2:1)",
-            "Quantity",
-            "Resistance Upside %"
-        ]
-
-        entry_ready_df = entry_ready_df[
-            [c for c in entry_columns if c in entry_ready_df.columns]
-        ]
-
-        st.dataframe(
-            entry_ready_df.head(10),
-            use_container_width=True,
-            hide_index=True
-        )
-    else:
-        st.info("No BUY or STRONG WATCH stocks currently.")
-
     st.divider()
 
     st.subheader("🎯 EMA20 Pullback Opportunities")
@@ -909,44 +868,7 @@ if results_df is not None:
         ])
     ].copy()
     
-    pullback_priority = {
-        "RECOVERY CONFIRMED": 1,
-        "SUPPORT TESTED - WAIT": 2,
-        "EMA20 APPROACH": 3
-    }
-
-    pullback_opportunities["_Priority"] = (
-        pullback_opportunities["EMA20 Pullback Status"].map(pullback_priority)
-    )
-
-    pullback_opportunities = pullback_opportunities.sort_values(
-        by=["_Priority", "Rank Score"],
-        ascending=[True, False]
-    )
-
-    pullback_opportunities = pullback_opportunities.drop(
-        columns=["_Priority"]
-    )
-    
-    pullback_priority = {
-        "RECOVERY CONFIRMED": 1,
-        "SUPPORT TESTED - WAIT": 2,
-        "EMA20 APPROACH": 3
-    }
-
-    pullback_opportunities["_Priority"] = (
-        pullback_opportunities["EMA20 Pullback Status"].map(pullback_priority)
-    )
-
-    pullback_opportunities = pullback_opportunities.sort_values(
-        by=["_Priority", "Rank Score"],
-        ascending=[True, False]
-    )
-
-    pullback_opportunities = pullback_opportunities.drop(
-        columns=["_Priority"]
-    )
-
+    if not pullback_opportunities.empty:
 
 
     if not pullback_opportunities.empty:
