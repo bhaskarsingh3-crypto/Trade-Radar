@@ -856,9 +856,10 @@ if results_df is not None:
         ].copy()
 
     
+    
     st.divider()
 
-        st.subheader("🎯 EMA20 Pullback Opportunities")
+    st.subheader("🎯 EMA20 Pullback Opportunities")
 
     pullback_opportunities = results_df[
         results_df["EMA20 Pullback Status"].isin([
@@ -914,6 +915,7 @@ if results_df is not None:
         )
     else:
         st.info("No EMA20 pullback opportunities currently.")
+)
 
         
 
