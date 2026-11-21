@@ -733,13 +733,13 @@ if results_df is not None:
     col3.metric("PULLBACK WATCH", pullback_count)
     col4.metric("EXTENDED", extended_count)
 
-    st.divider()
+        st.divider()
 
     signal_options = ["ALL"] + sorted(
         results_df["Signal"].dropna().unique().tolist()
     )
 
-        selected_signal = st.selectbox(
+    selected_signal = st.selectbox(
         "Filter by Signal",
         signal_options
     )
@@ -751,6 +751,21 @@ if results_df is not None:
     selected_pullback = st.selectbox(
         "Filter by EMA20 Pullback Status",
         pullback_options
+    )
+
+    if selected_signal == "ALL":
+        filtered_df = results_df.copy()
+    else:
+        filtered_df = results_df[
+            results_df["Signal"] == selected_signal
+        ].copy()
+
+    st.subheader("Top 10 Ranked Stocks")
+
+    st.dataframe(
+        results_df.head(10),
+        use_container_width=True,
+        hide_index=True
     )
 
     st.subheader("🎯 Entry-Ready Top 10")
@@ -783,6 +798,24 @@ if results_df is not None:
             use_container_width=True,
             hide_index=True
         )
+    else:
+        st.info("No BUY or STRONG WATCH stocks currently.")
+
+    st.divider()
+
+    if selected_pullback != "ALL":
+        filtered_df = filtered_df[
+            filtered_df["EMA20 Pullback Status"] == selected_pullback
+        ].copy()
+
+    st.subheader("All Scanner Results")
+    st.write(f"Showing {len(filtered_df)} stocks")
+
+    st.dataframe(
+        filtered_df,
+        use_container_width=True,
+        hide_index=True
+    )
     else:
         st.info("No BUY or STRONG WATCH stocks currently.")
 
