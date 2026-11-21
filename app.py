@@ -452,6 +452,7 @@ def scan_stock(kite, symbol):
     else:
         readiness = "EARLY WATCH - MOMENTUM"
 
+    
     # Signal
     if not weekly_pass and near_qualifier:
         signal = "NEAR QUALIFIER"
@@ -463,11 +464,10 @@ def scan_stock(kite, symbol):
         signal = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
         signal = "EXTENDED"
-
     elif breakout_wait_retest:
         signal = "PULLBACK WATCH"
     elif breakout_caution:
-        signal = "PULLBACK WATCH"   
+        signal = "PULLBACK WATCH"
     elif extension_status == "EXTREME EXTENSION":
         signal = "EXTENDED"
     elif extension_status == "EXTENDED" and not breakout_exception:
@@ -479,9 +479,13 @@ def scan_stock(kite, symbol):
     elif resistance_upside is not None and resistance_upside < 3:
         signal = "WAIT - RESISTANCE"
     elif stoch_strong or stoch_positive:
-        signal = "BUY"
+        if volume_ok:
+            signal = "BUY"
+        else:
+            signal = "STRONG WATCH"
     else:
         signal = "STRONG WATCH"
+
 
     # Trade plan
     stop = None
