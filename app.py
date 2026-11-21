@@ -814,7 +814,7 @@ if results_df is not None:
         for _, row in mobile_priority_df.iterrows():
             st.markdown(f"### Priority {int(row['Priority'])} — {row['Stock']}")
             st.write(f"Signal: {row['Signal']} | Rank: {row['Rank Score']}")
-            st.write(f"Today's Action: {row['Today's Action']}")
+            st.write("Today's Action: {}".format(row["Today's Action"]))
             st.write(f"Price: {row['Price']} | Stop-Loss: {row['Stop-Loss']}")
             st.write(f"Target (2:1): {row['Target (2:1)']}")
 
