@@ -736,6 +736,7 @@ if results_df is not None:
     col4.metric("EXTENDED", extended_count)
     
     
+    
     st.subheader("⭐ Today's Trading Priority")
 
     priority_df = results_df.copy()
@@ -791,40 +792,58 @@ if results_df is not None:
     priority_df.loc[mask, "Priority"] = 1
     priority_df.loc[mask, "Today's Action"] = "REVIEW BUY - CHECK RISK"
 
+    # Sort by priority and rank
     priority_df = priority_df.sort_values(
         by=["Priority", "Rank Score"],
         ascending=[True, False]
     )
 
-    priority_columns = [
-        "Priority",
-        "Today's Action",
-        "Stock",
-        "Signal",
-        "Rank Score",
-        "Price",
-        "Daily EMA20",
-        "Breakout Status",
-        "EMA20 Pullback Status",
-        "Volume Confirmation",
-        "Stop-Loss",
-        "Target (2:1)"
-    ]
+    # Mobile-friendly opportunity cards
+    mobile_priority_df = priority_df[
+        priority_df["Priority"] <= 7
+    ].head(10)
 
-    priority_df = priority_df[
-        [c for c in priority_columns if c in priority_df.columns]
-    ]
-
-    st.dataframe(
-        priority_df.head(20),
-        use_container_width=True,
-        hide_index=True
+    st.caption(
+        "Top opportunities in priority order. "
+        "See All Scanner Results for complete technical details."
     )
+
+    if not mobile_priority_df.empty:
+
+        for _, row in mobile_priority_df.iterrows():
+
+            with st.container(border=True):
+
+                st.markdown(
+                    f"### Priority {int(row['Priority'])} — {row['Stock']}"
+                )
+
+                st.write(
+                    f"**Signal:** {row['Signal']} | "
+                    f"**Rank:** {row['Rank Score']}"
+                )
+
+                st.write(
+                    f"**Today's Action:** {row['Today's Action']}"
+                )
+
+                st.write(
+                    f"**Price:** {row['Price']} | "
+                    f"**Stop-Loss:** {row['Stop-Loss']}"
+                )
+
+                st.write(
+                    f"**Target (2:1):** {row['Target (2:1)']}"
+                )
+
+    else:
+        st.info("No actionable opportunities in today's scan.")
 
     st.caption(
         "Priority is a screening order, not an automatic buy recommendation. "
-        "Check entry, stop-loss, quantity and risk/reward before trading."
+        "Check entry, quantity and risk/reward before trading."
     )
+
 
 
 
