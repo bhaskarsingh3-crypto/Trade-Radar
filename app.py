@@ -581,6 +581,7 @@ def scan_stock(kite, symbol):
         "Weekly EMA50": round(weekly_ema50, 2),
         "Weekly RSI": round(weekly_rsi, 2),
         "Daily EMA Trend": "Bullish" if daily_trend else "Bearish",
+        "Daily EMA20": round(ema20, 2),
         "Daily EMA50 Rising": "YES" if ema50_rising else "NO",           
         "Daily ST": "Bullish" if daily_st else "Bearish",
         "EMA20 Distance %": round(distance, 2),
