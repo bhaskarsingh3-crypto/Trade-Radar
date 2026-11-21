@@ -915,7 +915,7 @@ if results_df is not None:
         )
     else:
         st.info("No EMA20 pullback opportunities currently.")
-)
+
 
         
 
