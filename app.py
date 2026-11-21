@@ -735,31 +735,61 @@ if results_df is not None:
     col3.metric("PULLBACK WATCH", pullback_count)
     col4.metric("EXTENDED", extended_count)
     
+    
     st.subheader("⭐ Today's Trading Priority")
 
     priority_df = results_df.copy()
 
-    priority_df["Priority"] = 5
+    # Default priority
+    priority_df["Priority"] = 8
+    priority_df["Today's Action"] = "NO IMMEDIATE ACTION"
 
-    priority_df.loc[
-        priority_df["EMA20 Pullback Status"] == "EMA20 APPROACH",
-        "Priority"
-    ] = 4
+    # Priority 7: Extended breakout - don't chase
+    extended_breakout = (
+        (priority_df["Breakout Status"] == "CONFIRMED BREAKOUT")
+        & (priority_df["Signal"] == "EXTENDED")
+    )
+    priority_df.loc[extended_breakout, "Priority"] = 7
+    priority_df.loc[extended_breakout, "Today's Action"] = "WAIT - DON'T CHASE"
 
-    priority_df.loc[
-        priority_df["EMA20 Pullback Status"] == "SUPPORT TESTED - WAIT",
-        "Priority"
-    ] = 3
+    # Priority 6: EMA20 approach
+    mask = priority_df["EMA20 Pullback Status"] == "EMA20 APPROACH"
+    priority_df.loc[mask, "Priority"] = 6
+    priority_df.loc[mask, "Today's Action"] = "WATCH EMA20 SUPPORT"
 
-    priority_df.loc[
-        priority_df["Signal"].isin(["BUY", "STRONG WATCH"]),
-        "Priority"
-    ] = 2
+    # Priority 5: Support tested - wait
+    mask = priority_df["EMA20 Pullback Status"] == "SUPPORT TESTED - WAIT"
+    priority_df.loc[mask, "Priority"] = 5
+    priority_df.loc[mask, "Today's Action"] = "WAIT FOR RECOVERY"
 
-    priority_df.loc[
-        priority_df["EMA20 Pullback Status"] == "RECOVERY CONFIRMED",
-        "Priority"
-    ] = 1
+    # Priority 4: Confirmed breakout waiting for retest
+    mask = (
+        (priority_df["Breakout Status"] == "CONFIRMED BREAKOUT")
+        & (priority_df["Signal"] == "PULLBACK WATCH")
+    )
+    priority_df.loc[mask, "Priority"] = 4
+    priority_df.loc[mask, "Today's Action"] = "WAIT FOR BREAKOUT RETEST"
+
+    # Priority 3: EMA20 recovery confirmed
+    mask = priority_df["EMA20 Pullback Status"] == "RECOVERY CONFIRMED"
+    priority_df.loc[mask, "Priority"] = 3
+    priority_df.loc[mask, "Today's Action"] = "REVIEW ENTRY CONDITIONS"
+
+    # Priority 2: Fresh confirmed breakout with volume
+    mask = (
+        (priority_df["Breakout Status"] == "CONFIRMED BREAKOUT")
+        & (priority_df["Volume Confirmation"] == "PASS")
+        & (priority_df["Signal"] == "STRONG WATCH")
+        & (priority_df["Extension Status"] != "EXTENDED")
+        & (priority_df["Extension Status"] != "EXTREME EXTENSION")
+    )
+    priority_df.loc[mask, "Priority"] = 2
+    priority_df.loc[mask, "Today's Action"] = "REVIEW BREAKOUT"
+
+    # Priority 1: BUY signals
+    mask = priority_df["Signal"] == "BUY"
+    priority_df.loc[mask, "Priority"] = 1
+    priority_df.loc[mask, "Today's Action"] = "REVIEW BUY - CHECK RISK"
 
     priority_df = priority_df.sort_values(
         by=["Priority", "Rank Score"],
@@ -768,11 +798,13 @@ if results_df is not None:
 
     priority_columns = [
         "Priority",
+        "Today's Action",
         "Stock",
         "Signal",
         "Rank Score",
         "Price",
         "Daily EMA20",
+        "Breakout Status",
         "EMA20 Pullback Status",
         "Volume Confirmation",
         "Stop-Loss",
@@ -791,8 +823,9 @@ if results_df is not None:
 
     st.caption(
         "Priority is a screening order, not an automatic buy recommendation. "
-        "Always verify entry, stop-loss and risk before trading."
+        "Check entry, stop-loss, quantity and risk/reward before trading."
     )
+
 
 
     st.divider()
