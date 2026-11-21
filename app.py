@@ -815,6 +815,46 @@ if results_df is not None:
             "EMA20 APPROACH"
         ])
     ].copy()
+    
+    pullback_priority = {
+        "RECOVERY CONFIRMED": 1,
+        "SUPPORT TESTED - WAIT": 2,
+        "EMA20 APPROACH": 3
+    }
+
+    pullback_opportunities["_Priority"] = (
+        pullback_opportunities["EMA20 Pullback Status"].map(pullback_priority)
+    )
+
+    pullback_opportunities = pullback_opportunities.sort_values(
+        by=["_Priority", "Rank Score"],
+        ascending=[True, False]
+    )
+
+    pullback_opportunities = pullback_opportunities.drop(
+        columns=["_Priority"]
+    )
+    
+    pullback_priority = {
+        "RECOVERY CONFIRMED": 1,
+        "SUPPORT TESTED - WAIT": 2,
+        "EMA20 APPROACH": 3
+    }
+
+    pullback_opportunities["_Priority"] = (
+        pullback_opportunities["EMA20 Pullback Status"].map(pullback_priority)
+    )
+
+    pullback_opportunities = pullback_opportunities.sort_values(
+        by=["_Priority", "Rank Score"],
+        ascending=[True, False]
+    )
+
+    pullback_opportunities = pullback_opportunities.drop(
+        columns=["_Priority"]
+    )
+
+
 
     if not pullback_opportunities.empty:
         pullback_columns = [
