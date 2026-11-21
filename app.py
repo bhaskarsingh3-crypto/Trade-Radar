@@ -743,6 +743,14 @@ if results_df is not None:
         "Filter by Signal",
         signal_options
     )
+        pullback_options = ["ALL"] + sorted(
+        results_df["EMA20 Pullback Status"].dropna().unique().tolist()
+    )
+
+    selected_pullback = st.selectbox(
+        "Filter by EMA20 Pullback Status",
+        pullback_options
+    )
 
     if selected_signal == "ALL":
         filtered_df = results_df.copy()
@@ -793,6 +801,11 @@ if results_df is not None:
         st.info("No BUY or STRONG WATCH stocks currently.")
 
     st.divider()
+
+        if selected_pullback != "ALL":
+        filtered_df = filtered_df[
+            filtered_df["EMA20 Pullback Status"] == selected_pullback
+        ].copy()
 
     st.subheader("All Scanner Results")
     st.write(f"Showing {len(filtered_df)} stocks")
