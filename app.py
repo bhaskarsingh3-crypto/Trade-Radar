@@ -14,7 +14,8 @@ from strategy import (
 from multi_year import (
     calculate_multi_year_levels,
     confirm_weekly_breakout,
-    assess_daily_entry
+    assess_daily_entry,
+    convert_daily_to_completed_weekly
 )
 from supertrend import calculate_supertrend
 
