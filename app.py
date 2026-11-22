@@ -1,4 +1,4 @@
-import streamlit as st
+huimport streamlit as st
 import pandas as pd
 import numpy as np
 
@@ -991,6 +991,34 @@ if st.button("Test 5-Year DLF History"):
                 dlf_monthly = convert_daily_to_monthly(dlf_df)
 
                 st.write("Completed monthly candles:", len(dlf_monthly))
+                
+                monthly_levels = calculate_multi_year_levels(dlf_monthly)
+
+                st.write("Monthly Resistance Analysis:")
+                st.write(monthly_levels)
+
+                dlf_weekly = convert_daily_to_weekly(dlf_df)
+
+                one_year_resistance = monthly_levels.get(
+                    "1 Year Resistance"
+                )
+
+                weekly_status = confirm_weekly_breakout(
+                    dlf_weekly,
+                    one_year_resistance
+                )
+
+                st.write("Weekly Confirmation:")
+                st.write(weekly_status)
+
+                daily_entry = assess_daily_entry(
+                    dlf_df,
+                    one_year_resistance
+                )
+
+                st.write("Daily Entry Assessment:")
+                st.write(daily_entry)
+
 
             else:
                 st.error("No historical data received.")
