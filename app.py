@@ -916,7 +916,7 @@ if results_df is not None:
 
         st.dataframe(
             pullback_opportunities,
-            use_container_width=True,v
+            use_container_width=True,
             hide_index=True
         )
     else:
