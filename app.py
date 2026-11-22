@@ -992,7 +992,9 @@ if st.button("Test 5-Year DLF History"):
 
                 st.write("Completed monthly candles:", len(dlf_monthly))
                 
-                monthly_levels = calculate_multi_year_levels(dlf_monthly)
+                monthly_levels = calculate_multi_year_levels(
+                dlf_monthly,
+                dlf_df)
 
                 st.write("Monthly Resistance Analysis:")
                 st.write(monthly_levels)
