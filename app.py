@@ -961,76 +961,160 @@ else:
     
 
 st.divider()
-st.subheader("🧪 Multi-Year Data Test")
+st.subheader("🧪 Dynamic Target Engine Test")
 
-if st.button("Test 5-Year DLF History"):
+if st.button("Test Dynamic Targets - 4 Stocks"):
 
     if not connected:
         st.error("Please connect Zerodha first.")
 
     else:
-        try:
-            dlf_token = get_instrument_token(kite, "DLF")
+        test_stocks = [
+            "KVB",
+            "DLF",
+            "FEDERALBNK",
+            "AUROPHARMA"
+        ]
 
-            dlf_candles = get_historical_data(
-                kite,
-                dlf_token,
-                interval="day",
-                days=2000
-            )
+        target_results = []
 
-            dlf_df = pd.DataFrame(dlf_candles)
+        for symbol in test_stocks:
 
-            if not dlf_df.empty:
-                dlf_df["date"] = pd.to_datetime(dlf_df["date"])
+            st.markdown(f"### {symbol}")
 
-                st.success("DLF historical data downloaded.")
+            try:
+                token = get_instrument_token(kite, symbol)
 
-                st.write("Total daily candles:", len(dlf_df))
-                st.write("First available date:", dlf_df["date"].min())
-                st.write("Last available date:", dlf_df["date"].max())
+                candles = get_historical_data(
+                    kite,
+                    token,
+                    interval="day",
+                    days=2000
+                )
 
-                dlf_monthly = convert_daily_to_monthly(dlf_df)
+                stock_df = pd.DataFrame(candles)
 
-                st.write("Completed monthly candles:", len(dlf_monthly))
-                
-                monthly_levels = calculate_multi_year_levels(
-                dlf_monthly,
-                dlf_df)
+                if stock_df.empty or len(stock_df) < 50:
+                    st.warning(
+                        f"{symbol}: Insufficient historical data."
+                    )
+                    continue
 
-                st.write("Monthly Resistance Analysis:")
-                st.write(monthly_levels)
+                stock_df["date"] = pd.to_datetime(
+                    stock_df["date"]
+                )
 
-                dlf_weekly = convert_daily_to_completed_weekly(dlf_df)
-                st.write("Completed weekly candles:", len(dlf_weekly))
+                stock_df = stock_df.sort_values(
+                    "date"
+                ).reset_index(drop=True)
+
+                # Exclude today's incomplete candle.
+                today = pd.Timestamp.now(
+                    tz="Asia/Kolkata"
+                ).date()
+
+                stock_df = stock_df[
+                    stock_df["date"].dt.date < today
+                ].copy()
+
+                if len(stock_df) < 50:
+                    st.warning(
+                        f"{symbol}: Insufficient completed candles."
+                    )
+                    continue
+
+                latest = stock_df.iloc[-1]
+
+                entry = float(latest["close"])
+
+                swing_low = float(
+                    stock_df["low"].tail(10).min()
+                )
+
+                stop = round(
+                    swing_low - (
+                        0.5 * (
+                            stock_df["high"].tail(14).max()
+                            - stock_df["low"].tail(14).min()
+                        ) / 14
+                    ),
+                    2
+                )
+
+                if stop <= 0 or stop >= entry:
+                    st.warning(
+                        f"{symbol}: Invalid test stop-loss."
+                    )
+                    continue
+
+                target_result = calculate_targets(
+                    stock_df,
+                    entry,
+                    stop
+                )
+
+                st.write("Latest completed date:", latest["date"].date())
+                st.write("Test entry:", round(entry, 2))
+                st.write("Test stop:", stop)
+
+                st.write("T1:", target_result["T1"])
+                st.write("T1 Source:", target_result["T1 Source"])
+                st.write(
+                    "T1 Reward/Risk:",
+                    target_result["T1 Reward/Risk"]
+                )
+
+                st.write("T2:", target_result["T2"])
+                st.write("T2 Source:", target_result["T2 Source"])
+                st.write(
+                    "T2 Reward/Risk:",
+                    target_result["T2 Reward/Risk"]
+                )
 
                 st.write(
-    "Latest completed weekly date:",
-    dlf_weekly["date"].max() if not dlf_weekly.empty else "No data"
-)
-                one_year_resistance = monthly_levels.get(
-                    "1 Year Resistance"
+                    "2R Benchmark:",
+                    target_result["2R Benchmark"]
                 )
 
-                weekly_status = confirm_weekly_breakout(
-                    dlf_weekly,
-                    one_year_resistance
+                st.write(
+                    "Target Quality:",
+                    target_result["Target Quality"]
                 )
 
-                st.write("Weekly Confirmation:")
-                st.write(weekly_status)
-
-                daily_entry = assess_daily_entry(
-                    dlf_df,
-                    one_year_resistance
+                st.write(
+                    "Target Status:",
+                    target_result["Target Status"]
                 )
 
-                st.write("Daily Entry Assessment:")
-                st.write(daily_entry)
+                target_results.append({
+                    "Stock": symbol,
+                    "Entry": round(entry, 2),
+                    "Stop": stop,
+                    "T1": target_result["T1"],
+                    "T1 Source": target_result["T1 Source"],
+                    "T1 R:R": target_result["T1 Reward/Risk"],
+                    "T2": target_result["T2"],
+                    "T2 Source": target_result["T2 Source"],
+                    "T2 R:R": target_result["T2 Reward/Risk"],
+                    "2R Benchmark": target_result["2R Benchmark"],
+                    "Quality": target_result["Target Quality"],
+                    "Status": target_result["Target Status"]
+                })
 
+            except Exception as e:
+                st.error(
+                    f"{symbol} test failed: {e}"
+                )
 
-            else:
-                st.error("No historical data received.")
+        if target_results:
+            st.markdown("### 📊 Four-Stock Target Comparison")
 
-        except Exception as e:
-            st.error(f"Historical data test failed: {e}")
+            st.dataframe(
+                pd.DataFrame(target_results),
+                use_container_width=True
+            )
+
+            st.success(
+                "Dynamic target test completed."
+            )
+
