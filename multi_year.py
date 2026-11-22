@@ -3,7 +3,8 @@
 import pandas as pd
 
 
-def calculate_multi_year_levels(monthly_df):
+
+def calculate_multi_year_levels(monthly_df, daily_df=None):
 
     if monthly_df is None or monthly_df.empty:
         return {}
@@ -13,6 +14,30 @@ def calculate_multi_year_levels(monthly_df):
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date").reset_index(drop=True)
 
+    latest = df.iloc[-1]
+    monthly_close = float(latest["close"])
+
+    daily_close = None
+
+    if daily_df is not None and not daily_df.empty:
+
+        daily = daily_df.copy()
+        daily["date"] = pd.to_datetime(daily["date"])
+
+        today = pd.Timestamp.now(
+            tz="Asia/Kolkata"
+        ).date()
+
+        daily = daily[
+            daily["date"].dt.date < today
+        ].sort_values("date")
+
+        if not daily.empty:
+            daily_close = float(daily.iloc[-1]["close"])
+
+    if daily_close is None:
+        daily_close = monthly_close
+
     periods = {
         "1 Year": 12,
         "2 Years": 24,
@@ -20,10 +45,9 @@ def calculate_multi_year_levels(monthly_df):
         "5 Years": 60
     }
 
-    latest = df.iloc[-1]
-
     results = {
-        "Latest Monthly Close": float(latest["close"]),
+        "Latest Monthly Close": monthly_close,
+        "Latest Daily Close": daily_close,
         "Latest Monthly Date": latest["date"]
     }
 
@@ -37,14 +61,16 @@ def calculate_multi_year_levels(monthly_df):
         previous_months = df.iloc[-(months + 1):-1]
 
         resistance = float(previous_months["high"].max())
-        current_close = float(latest["close"])
 
         results[label + " Resistance"] = resistance
 
-        if current_close > resistance:
+        if monthly_close > resistance:
             status = "BREAKOUT CONFIRMED"
 
-        elif current_close >= resistance * 0.95:
+        elif daily_close > resistance:
+            status = "DAILY BREAKOUT - MONTHLY CONFIRMATION PENDING"
+
+        elif daily_close >= resistance * 0.95:
             status = "APPROACHING RESISTANCE"
 
         else:
@@ -53,6 +79,7 @@ def calculate_multi_year_levels(monthly_df):
         results[label + " Status"] = status
 
     return results
+
     
 def confirm_weekly_breakout(weekly_df, resistance):
 
