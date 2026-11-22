@@ -974,7 +974,7 @@ if st.button("Test 5-Year DLF History"):
                 kite,
                 dlf_token,
                 interval="day",
-                days=1825
+                days=2190
             )
 
             dlf_df = pd.DataFrame(dlf_candles)
