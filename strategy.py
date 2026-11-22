@@ -91,3 +91,39 @@ def convert_daily_to_weekly(df):
     ]
 
     return weekly
+    
+
+def convert_daily_to_monthly(df):
+
+    df = df.copy()
+
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date")
+
+    today = pd.Timestamp.now(
+        tz="Asia/Kolkata"
+    ).date()
+
+    df = df[df["date"].dt.date < today]
+
+    df = df.set_index("date")
+
+    monthly = df.resample("ME").agg({
+        "open": "first",
+        "high": "max",
+        "low": "min",
+        "close": "last",
+        "volume": "sum"
+    })
+
+    monthly = monthly.dropna().reset_index()
+
+    current_month = pd.Timestamp(
+        today.year, today.month, 1
+    )
+
+    monthly = monthly[
+        monthly["date"] < current_month
+    ]
+
+    return monthly
