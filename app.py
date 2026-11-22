@@ -1,4 +1,4 @@
-import streamlit as st
+useimport streamlit as st
 import pandas as pd
 import numpy as np
 
@@ -916,7 +916,7 @@ if results_df is not None:
 
         st.dataframe(
             pullback_opportunities,
-            use_container_width=True,
+            use_container_width=True,v
             hide_index=True
         )
     else:
@@ -951,3 +951,44 @@ if results_df is not None:
 
 else:
     st.info("Press Run Combined Scanner to scan the Nifty 200.")
+    
+
+st.divider()
+st.subheader("🧪 Multi-Year Data Test")
+
+if st.button("Test 5-Year DLF History"):
+
+    if not connected:
+        st.error("Please connect Zerodha first.")
+
+    else:
+        try:
+            dlf_token = get_instrument_token(kite, "DLF")
+
+            dlf_candles = get_historical_data(
+                kite,
+                dlf_token,
+                interval="day",
+                days=1825
+            )
+
+            dlf_df = pd.DataFrame(dlf_candles)
+
+            if not dlf_df.empty:
+                dlf_df["date"] = pd.to_datetime(dlf_df["date"])
+
+                st.success("DLF historical data downloaded.")
+
+                st.write("Total daily candles:", len(dlf_df))
+                st.write("First available date:", dlf_df["date"].min())
+                st.write("Last available date:", dlf_df["date"].max())
+
+                dlf_monthly = convert_daily_to_monthly(dlf_df)
+
+                st.write("Completed monthly candles:", len(dlf_monthly))
+
+            else:
+                st.error("No historical data received.")
+
+        except Exception as e:
+            st.error(f"Historical data test failed: {e}")
