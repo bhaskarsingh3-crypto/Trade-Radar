@@ -999,8 +999,7 @@ if st.button("Test 5-Year DLF History"):
                 st.write("Monthly Resistance Analysis:")
                 st.write(monthly_levels)
 
-                dlf_weekly = convert_daily_to_weekly(dlf_df)
-
+                dlf_weekly = convert_daily_to_completed_weekly(dlf_df)
                 one_year_resistance = monthly_levels.get(
                     "1 Year Resistance"
                 )
