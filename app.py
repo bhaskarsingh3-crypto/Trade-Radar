@@ -1058,10 +1058,30 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                     )
                     continue
 
+                                # Calculate existing daily and weekly resistance.
+                test_weekly = convert_daily_to_completed_weekly(
+                    stock_df
+                )
+
+                resistance, resistance_upside, resistance_status = (
+                    get_resistance(
+                        stock_df,
+                        test_weekly,
+                        entry
+                    )
+                )
+
+                # Pass existing resistance into the target engine.
                 target_result = calculate_targets(
                     stock_df,
                     entry,
-                    stop
+                    stop,
+                    existing_resistance=resistance
+                )
+
+                st.write("Existing Resistance:", resistance)
+                st.write("Resistance Upside %:", resistance_upside)
+                st.write("Resistance Status:", resistance_status)
                 )
 
                 st.write("Latest completed date:", latest["date"].date())
