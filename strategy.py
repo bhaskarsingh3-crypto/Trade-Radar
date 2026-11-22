@@ -93,6 +93,7 @@ def convert_daily_to_weekly(df):
     return weekly
     
 
+
 def convert_daily_to_monthly(df):
 
     df = df.copy()
@@ -120,10 +121,11 @@ def convert_daily_to_monthly(df):
 
     current_month = pd.Timestamp(
         today.year, today.month, 1
-    )
+    ).date()
 
     monthly = monthly[
-        monthly["date"] < current_month
+        monthly["date"].dt.date < current_month
     ]
 
     return monthly
+
