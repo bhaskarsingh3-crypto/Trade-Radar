@@ -82,9 +82,53 @@ def calculate_multi_year_levels(monthly_df, daily_df=None):
 
     
 
-def confirm_weekly_breakout(weekly_df, resistance):
+
+def convert_daily_to_completed_weekly(daily_df):
 
     from datetime import timedelta
+
+    if daily_df is None or daily_df.empty:
+        return pd.DataFrame()
+
+    df = daily_df.copy()
+
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date")
+
+    today = pd.Timestamp.now(
+        tz="Asia/Kolkata"
+    ).date()
+
+    days_since_friday = (today.weekday() - 4) % 7
+
+    last_completed_friday = today - timedelta(
+        days=days_since_friday
+    )
+
+    # If today is Friday, this week's candle is incomplete
+    if today.weekday() == 4:
+        last_completed_friday -= timedelta(days=7)
+
+    df = df.set_index("date")
+
+    weekly = df.resample("W-FRI").agg({
+        "open": "first",
+        "high": "max",
+        "low": "min",
+        "close": "last",
+        "volume": "sum"
+    })
+
+    weekly = weekly.dropna().reset_index()
+
+    weekly = weekly[
+        weekly["date"].dt.date <= last_completed_friday
+    ].copy()
+
+    return weekly
+
+
+def confirm_weekly_breakout(weekly_df, resistance):
 
     if weekly_df is None or weekly_df.empty:
         return "NO WEEKLY DATA"
@@ -97,19 +141,7 @@ def confirm_weekly_breakout(weekly_df, resistance):
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Keep completed weekly candles only
-    today = pd.Timestamp.now(
-        tz="Asia/Kolkata"
-    ).date()
-
-    current_friday = today + timedelta(
-        days=4 - today.weekday()
-    )
-
-    df = df[
-        df["date"].dt.date < current_friday
-    ].copy()
-
+    # Input must contain completed weekly candles only
     if len(df) < 21:
         return "INSUFFICIENT WEEKLY HISTORY"
 
@@ -139,6 +171,7 @@ def confirm_weekly_breakout(weekly_df, resistance):
         return "BREAKOUT RETEST"
 
     return "WEEKLY CONFIRMATION PENDING"
+
 
     
 def assess_daily_entry(daily_df, resistance):
