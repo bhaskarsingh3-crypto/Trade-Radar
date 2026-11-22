@@ -96,4 +96,71 @@ def confirm_weekly_breakout(weekly_df, resistance):
         return "BREAKOUT RETEST"
 
     return "WEEKLY CONFIRMATION PENDING"
+    
+def assess_daily_entry(daily_df, resistance):
+
+    if daily_df is None or daily_df.empty:
+        return {"Entry Status": "NO DAILY DATA"}
+
+    df = daily_df.copy()
+
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+
+    # Exclude today's incomplete candle
+    today = pd.Timestamp.now(
+        tz="Asia/Kolkata"
+    ).date()
+
+    df = df[df["date"].dt.date < today].copy()
+
+    if len(df) < 50:
+        return {"Entry Status": "INSUFFICIENT HISTORY"}
+
+    df["EMA20"] = df["close"].ewm(
+        span=20, adjust=False
+    ).mean()
+
+    df["EMA50"] = df["close"].ewm(
+        span=50, adjust=False
+    ).mean()
+
+    latest = df.iloc[-1]
+
+    close = float(latest["close"])
+    ema20 = float(latest["EMA20"])
+    ema50 = float(latest["EMA50"])
+
+    distance_from_ema20 = (
+        (close - ema20) / ema20
+    ) * 100
+
+    if resistance is not None and close > resistance:
+
+        if distance_from_ema20 > 5:
+            status = "BREAKOUT - TOO EXTENDED"
+
+        else:
+            status = "BREAKOUT - ENTRY WATCH"
+
+    elif (
+        distance_from_ema20 >= 0
+        and distance_from_ema20 <= 2
+        and close > ema50
+    ):
+        status = "EMA20 PULLBACK WATCH"
+
+    else:
+        status = "WAIT FOR ENTRY"
+
+    return {
+        "Entry Status": status,
+        "Daily Close": round(close, 2),
+        "EMA20": round(ema20, 2),
+        "EMA50": round(ema50, 2),
+        "Distance from EMA20 %": round(
+            distance_from_ema20, 2
+        )
+    }
+
 
