@@ -18,6 +18,7 @@ from multi_year import (
     convert_daily_to_completed_weekly
 )
 from supertrend import calculate_supertrend
+from target_engine import calculate_targets
 
 
 st.set_page_config(
