@@ -1082,7 +1082,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 st.write("Existing Resistance:", resistance)
                 st.write("Resistance Upside %:", resistance_upside)
                 st.write("Resistance Status:", resistance_status)
-                )
+                
 
                 st.write("Latest completed date:", latest["date"].date())
                 st.write("Test entry:", round(entry, 2))
@@ -1091,7 +1091,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 st.write("T1:", target_result["T1"])
                 st.write("T1 Source:", target_result["T1 Source"])
 
-                st.write("T1 Source:", target_result["T1 Source"])
+                
                 st.write(
                     "T1 Reward/Risk:",
                     target_result["T1 Reward/Risk"]
