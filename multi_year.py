@@ -81,7 +81,10 @@ def calculate_multi_year_levels(monthly_df, daily_df=None):
     return results
 
     
+
 def confirm_weekly_breakout(weekly_df, resistance):
+
+    from datetime import timedelta
 
     if weekly_df is None or weekly_df.empty:
         return "NO WEEKLY DATA"
@@ -93,6 +96,19 @@ def confirm_weekly_breakout(weekly_df, resistance):
 
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date").reset_index(drop=True)
+
+    # Keep completed weekly candles only
+    today = pd.Timestamp.now(
+        tz="Asia/Kolkata"
+    ).date()
+
+    current_friday = today + timedelta(
+        days=4 - today.weekday()
+    )
+
+    df = df[
+        df["date"].dt.date < current_friday
+    ].copy()
 
     if len(df) < 21:
         return "INSUFFICIENT WEEKLY HISTORY"
@@ -123,6 +139,7 @@ def confirm_weekly_breakout(weekly_df, resistance):
         return "BREAKOUT RETEST"
 
     return "WEEKLY CONFIRMATION PENDING"
+
     
 def assess_daily_entry(daily_df, resistance):
 
