@@ -1009,6 +1009,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 ).reset_index(drop=True)
 
                 # Exclude today's incomplete candle.
+                
                 today = pd.Timestamp.now(
                     tz="Asia/Kolkata"
                 ).date()
@@ -1023,6 +1024,13 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                     )
                     continue
 
+                # Apply the same ATR calculation as the main scanner.
+                stock_df = calculate_supertrend(
+                    stock_df,
+                    period=10,
+                    multiplier=2
+                )
+
                 latest = stock_df.iloc[-1]
 
                 entry = float(latest["close"])
@@ -1031,13 +1039,16 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                     stock_df["low"].tail(10).min()
                 )
 
+                atr = float(latest["ATR"])
+
+                if pd.isna(atr) or atr <= 0:
+                    st.warning(
+                        f"{symbol}: Invalid ATR calculation."
+                    )
+                    continue
+
                 stop = round(
-                    swing_low - (
-                        0.5 * (
-                            stock_df["high"].tail(14).max()
-                            - stock_df["low"].tail(14).min()
-                        ) / 14
-                    ),
+                    swing_low - (0.5 * atr),
                     2
                 )
 
@@ -1058,6 +1069,8 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 st.write("Test stop:", stop)
 
                 st.write("T1:", target_result["T1"])
+                st.write("T1 Source:", target_result["T1 Source"])
+
                 st.write("T1 Source:", target_result["T1 Source"])
                 st.write(
                     "T1 Reward/Risk:",
