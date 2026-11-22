@@ -970,11 +970,11 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
 
     else:
         test_stocks = [
-            "KVB",
-            "DLF",
-            "FEDERALBNK",
-            "AUROPHARMA"
-        ]
+    "KARURVYSYA",
+    "DLF",
+    "FEDERALBNK",
+    "AUROPHARMA"
+]
 
         target_results = []
 
