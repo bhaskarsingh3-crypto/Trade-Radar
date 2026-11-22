@@ -1000,6 +1000,12 @@ if st.button("Test 5-Year DLF History"):
                 st.write(monthly_levels)
 
                 dlf_weekly = convert_daily_to_completed_weekly(dlf_df)
+                st.write("Completed weekly candles:", len(dlf_weekly))
+
+                st.write(
+    "Latest completed weekly date:",
+    dlf_weekly["date"].max() if not dlf_weekly.empty else "No data"
+)
                 one_year_resistance = monthly_levels.get(
                     "1 Year Resistance"
                 )
