@@ -11,6 +11,7 @@ def calculate_targets(
 ):
     """
     Dynamic target engine.
+    Calculates potential targets only.
     Does not change entry, stop-loss or position sizing.
     """
 
@@ -35,15 +36,21 @@ def calculate_targets(
     except (TypeError, ValueError):
         return result
 
-    if entry <= 0 or stop <= 0 or stop >= entry:
+    if (
+        not np.isfinite(entry)
+        or not np.isfinite(stop)
+        or entry <= 0
+        or stop <= 0
+        or stop >= entry
+    ):
         return result
 
     risk = entry - stop
-    result["2R Benchmark"] = round(entry + (2 * risk), 2)
+    result["2R Benchmark"] = round(entry + 2 * risk, 2)
 
-    required_columns = ["date", "high", "low", "close"]
+    required = ["date", "high", "low", "close"]
 
-    if not all(col in daily_df.columns for col in required_columns):
+    if not all(col in daily_df.columns for col in required):
         result["Target Status"] = "MISSING PRICE DATA"
         return result
 
@@ -53,9 +60,11 @@ def calculate_targets(
         df["date"] = pd.to_datetime(df["date"])
 
         for col in ["high", "low", "close"]:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
+            df[col] = pd.to_numeric(
+                df[col], errors="coerce"
+            )
 
-        df = df.dropna(subset=required_columns)
+        df = df.dropna(subset=required)
         df = df.sort_values("date").reset_index(drop=True)
 
     except Exception:
@@ -72,7 +81,10 @@ def calculate_targets(
         try:
             price = float(price)
 
-            if np.isfinite(price) and price > entry * 1.01:
+            if (
+                np.isfinite(price)
+                and price > entry * 1.01
+            ):
                 candidates.append({
                     "price": round(price, 2),
                     "source": source
@@ -81,43 +93,44 @@ def calculate_targets(
         except (TypeError, ValueError):
             pass
 
-    # 1. Existing resistance from the scanner.
+    # 1. Resistance already identified by the main scanner.
     if existing_resistance is not None:
         add_candidate(
             existing_resistance,
-            "Existing Major Resistance"
+            "Scanner Pivot Resistance"
         )
 
-    # 2. Confirmed daily swing highs.
+    # 2. Confirmed daily swing-high resistance.
     recent = df.tail(180).reset_index(drop=True)
 
     for i in range(2, len(recent) - 2):
-
         high = float(recent.iloc[i]["high"])
         nearby = recent["high"].iloc[i - 2:i + 3]
 
         if high >= float(nearby.max()):
-            add_candidate(high, "Daily Swing Resistance")
+            add_candidate(
+                high,
+                "Daily Swing Resistance"
+            )
 
-    # 3. Three-to-six-month resistance.
-    # Exclude the latest candle from this calculation.
+    # 3. Highest price in the previous six months.
+    # Latest candle is excluded.
     previous = df.iloc[:-1]
     six_month = previous.tail(126)
 
     if len(six_month) >= 60:
         add_candidate(
             six_month["high"].max(),
-            "3-6 Month Resistance"
+            "6-Month High"
         )
 
-    # 4. Fibonacci extensions from a validated swing.
+    # 4. Fibonacci extensions from a recent validated swing.
     swing_data = df.tail(180).reset_index(drop=True)
 
     swing_lows = []
     swing_highs = []
 
     for i in range(2, len(swing_data) - 2):
-
         low = float(swing_data.iloc[i]["low"])
         high = float(swing_data.iloc[i]["high"])
 
@@ -132,12 +145,17 @@ def calculate_targets(
 
     valid_swings = []
 
+    latest_close = float(swing_data.iloc[-1]["close"])
+
     for high_index, high_price in swing_highs:
 
+        # The swing high must be reasonably recent.
         if high_index < 5:
             continue
 
-        # Use the most recent confirmed swing low before this high.
+        if len(swing_data) - 1 - high_index > 90:
+            continue
+
         earlier_lows = [
             item for item in swing_lows
             if 5 <= high_index - item[0] <= 90
@@ -153,16 +171,14 @@ def calculate_targets(
 
         swing_range = high_price - low_price
 
-        if swing_range <= 0:
+        if swing_range <= 0 or low_price <= 0:
             continue
 
-        # Reject very small or invalid price swings.
+        # Reject small or weak swings.
         if swing_range / low_price < 0.08:
             continue
 
-        latest_close = float(swing_data.iloc[-1]["close"])
-
-        # Price should still be reasonably near the swing-high area.
+        # Price must remain near the swing-high area.
         if latest_close < high_price * 0.95:
             continue
 
@@ -174,41 +190,36 @@ def calculate_targets(
         ))
 
     if valid_swings:
-
-        # Most recent valid swing high.
+        # Use the most recent valid swing.
         valid_swings.sort(
             key=lambda item: item[0],
             reverse=True
         )
 
-        _, swing_low, swing_high, swing_range = valid_swings[0]
-
-        fib_1272 = swing_low + (1.272 * swing_range)
-        fib_1618 = swing_low + (1.618 * swing_range)
+        _, swing_low, swing_high, swing_range = (
+            valid_swings[0]
+        )
 
         add_candidate(
-            fib_1272,
+            swing_low + 1.272 * swing_range,
             "Fibonacci 1.272"
         )
 
         add_candidate(
-            fib_1618,
+            swing_low + 1.618 * swing_range,
             "Fibonacci 1.618"
         )
 
-    # 5. Measured move from a genuine breakout.
-    # Use the 20 completed candles BEFORE the latest candle.
+    # 5. Measured move from a tight consolidation breakout.
     base = df.iloc[:-1].tail(20)
 
     latest_close = float(df.iloc[-1]["close"])
 
     if len(base) == 20:
-
         base_high = float(base["high"].max())
         base_low = float(base["low"].min())
 
         if base_low > 0:
-
             consolidation_pct = (
                 (base_high - base_low) / base_low
             ) * 100
@@ -217,42 +228,68 @@ def calculate_targets(
                 consolidation_pct <= 12
                 and latest_close > base_high
             ):
-
                 base_height = base_high - base_low
-                measured_move = base_high + base_height
 
                 add_candidate(
-                    measured_move,
+                    base_high + base_height,
                     "Measured Move"
                 )
 
     if not candidates:
-        result["Target Status"] = "NO VALID TARGET ABOVE ENTRY"
+        result["Target Status"] = (
+            "NO VALID TARGET ABOVE ENTRY"
+        )
         return result
 
-    # Sort targets from nearest to farthest.
+    # Source priority is used only when nearby levels
+    # are merged. The nearest price cluster remains T1.
+    source_priority = {
+        "Scanner Pivot Resistance": 1,
+        "6-Month High": 2,
+        "Daily Swing Resistance": 3,
+        "Measured Move": 4,
+        "Fibonacci 1.272": 5,
+        "Fibonacci 1.618": 6
+    }
+
     candidates.sort(key=lambda item: item["price"])
 
-    # Merge targets within 1% of each other.
-    unique_candidates = []
+    # Merge levels that are within 1% of each other.
+    clusters = []
 
     for candidate in candidates:
-
-        if not unique_candidates:
-            unique_candidates.append(candidate)
+        if not clusters:
+            clusters.append([candidate])
             continue
 
-        previous_price = unique_candidates[-1]["price"]
+        cluster_price = min(
+            item["price"] for item in clusters[-1]
+        )
 
         distance_pct = (
-            abs(candidate["price"] - previous_price)
-            / previous_price
+            abs(candidate["price"] - cluster_price)
+            / cluster_price
         ) * 100
 
-        if distance_pct > 1:
-            unique_candidates.append(candidate)
+        if distance_pct <= 1:
+            clusters[-1].append(candidate)
+        else:
+            clusters.append([candidate])
 
-    # T1: nearest meaningful target.
+    # Select the best source to represent each cluster.
+    unique_candidates = []
+
+    for cluster in clusters:
+        cluster.sort(
+            key=lambda item: (
+                source_priority.get(item["source"], 99),
+                item["price"]
+            )
+        )
+
+        unique_candidates.append(cluster[0])
+
+    # T1: nearest valid target cluster.
     t1 = unique_candidates[0]
 
     result["T1"] = t1["price"]
@@ -272,11 +309,12 @@ def calculate_targets(
 
     else:
         result["Target Quality"] = "AVOID"
-        result["Target Status"] = "T1 REWARD/RISK BELOW 1.5"
+        result["Target Status"] = (
+            "T1 REWARD/RISK BELOW 1.5"
+        )
 
-    # T2: next distinct target, if available.
+    # T2: next distinct target cluster.
     if len(unique_candidates) >= 2:
-
         t2 = unique_candidates[1]
 
         result["T2"] = t2["price"]
