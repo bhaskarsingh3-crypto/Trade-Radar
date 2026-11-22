@@ -1,7 +1,5 @@
 
-
 import pandas as pd
-
 
 
 def calculate_multi_year_levels(monthly_df, daily_df=None):
@@ -80,8 +78,6 @@ def calculate_multi_year_levels(monthly_df, daily_df=None):
 
     return results
 
-    
-
 
 def convert_daily_to_completed_weekly(daily_df):
 
@@ -105,7 +101,6 @@ def convert_daily_to_completed_weekly(daily_df):
         days=days_since_friday
     )
 
-    # If today is Friday, this week's candle is incomplete
     if today.weekday() == 4:
         last_completed_friday -= timedelta(days=7)
 
@@ -127,8 +122,6 @@ def convert_daily_to_completed_weekly(daily_df):
 
     return weekly
 
-
-def confirm_weekly_breakout(weekly_df, resistance):
 
 def confirm_weekly_breakout(weekly_df, resistance):
 
@@ -158,7 +151,6 @@ def confirm_weekly_breakout(weekly_df, resistance):
 
     current_volume = float(latest["volume"])
 
-    # Fresh breakout above resistance
     if (
         float(previous["close"]) <= resistance
         and weekly_close > resistance
@@ -169,8 +161,6 @@ def confirm_weekly_breakout(weekly_df, resistance):
 
         return "FRESH BREAKOUT - VOLUME WEAK"
 
-    # Retest: previous week closed above resistance
-    # current week tested the level and held above it
     if (
         float(previous["close"]) > resistance
         and weekly_low <= resistance * 1.02
@@ -178,15 +168,12 @@ def confirm_weekly_breakout(weekly_df, resistance):
     ):
         return "BREAKOUT RETEST - SUPPORT HELD"
 
-    # Price remains above resistance but is not a fresh breakout
     if weekly_close > resistance:
         return "ABOVE RESISTANCE - HOLDING"
 
     return "WEEKLY CONFIRMATION PENDING"
 
 
-
-    
 def assess_daily_entry(daily_df, resistance):
 
     if daily_df is None or daily_df.empty:
@@ -197,7 +184,6 @@ def assess_daily_entry(daily_df, resistance):
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Exclude today's incomplete candle
     today = pd.Timestamp.now(
         tz="Asia/Kolkata"
     ).date()
@@ -252,5 +238,3 @@ def assess_daily_entry(daily_df, resistance):
             distance_from_ema20, 2
         )
     }
-
-
