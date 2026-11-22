@@ -130,6 +130,8 @@ def convert_daily_to_completed_weekly(daily_df):
 
 def confirm_weekly_breakout(weekly_df, resistance):
 
+def confirm_weekly_breakout(weekly_df, resistance):
+
     if weekly_df is None or weekly_df.empty:
         return "NO WEEKLY DATA"
 
@@ -141,7 +143,6 @@ def confirm_weekly_breakout(weekly_df, resistance):
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Input must contain completed weekly candles only
     if len(df) < 21:
         return "INSUFFICIENT WEEKLY HISTORY"
 
@@ -149,6 +150,7 @@ def confirm_weekly_breakout(weekly_df, resistance):
     previous = df.iloc[-2]
 
     weekly_close = float(latest["close"])
+    weekly_low = float(latest["low"])
 
     average_volume = float(
         df.iloc[-21:-1]["volume"].mean()
@@ -156,21 +158,32 @@ def confirm_weekly_breakout(weekly_df, resistance):
 
     current_volume = float(latest["volume"])
 
-    if weekly_close > resistance:
+    # Fresh breakout above resistance
+    if (
+        float(previous["close"]) <= resistance
+        and weekly_close > resistance
+    ):
 
         if current_volume > average_volume:
-            return "WEEKLY BREAKOUT CONFIRMED"
+            return "FRESH BREAKOUT - VOLUME CONFIRMED"
 
-        return "BREAKOUT - VOLUME WEAK"
+        return "FRESH BREAKOUT - VOLUME WEAK"
 
+    # Retest: previous week closed above resistance
+    # current week tested the level and held above it
     if (
-        previous["close"] > resistance
-        and latest["low"] <= resistance * 1.02
+        float(previous["close"]) > resistance
+        and weekly_low <= resistance * 1.02
         and weekly_close >= resistance
     ):
-        return "BREAKOUT RETEST"
+        return "BREAKOUT RETEST - SUPPORT HELD"
+
+    # Price remains above resistance but is not a fresh breakout
+    if weekly_close > resistance:
+        return "ABOVE RESISTANCE - HOLDING"
 
     return "WEEKLY CONFIRMATION PENDING"
+
 
 
     
