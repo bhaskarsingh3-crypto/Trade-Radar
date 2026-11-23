@@ -198,6 +198,32 @@ def get_recent_breakout(daily_df, lookback=3):
         breakout_age,
         "CONFIRMED BREAKOUT"
     )
+    
+
+def keep_completed_daily_candles(daily):
+    """
+    Exclude today's candle before market data is expected
+    to be complete. Include it after 3:45 PM IST if available.
+    """
+
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    today = now.date()
+
+    after_market_close = (
+        now.hour > 15
+        or (now.hour == 15 and now.minute >= 45)
+    )
+
+    if after_market_close:
+        daily = daily[
+            daily["date"].dt.date <= today
+        ].copy()
+    else:
+        daily = daily[
+            daily["date"].dt.date < today
+        ].copy()
+
+    return daily
 
 
 def scan_stock(kite, symbol):
@@ -218,8 +244,7 @@ def scan_stock(kite, symbol):
     daily["date"] = pd.to_datetime(daily["date"])
     daily = daily.sort_values("date").reset_index(drop=True)
 
-    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
-    daily = daily[daily["date"].dt.date < today].copy()
+    daily = keep_completed_daily_candles(daily)
 
     if len(daily) < 100:
         raise ValueError("Insufficient daily history")
@@ -1010,13 +1035,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
 
                 # Exclude today's incomplete candle.
                 
-                today = pd.Timestamp.now(
-                    tz="Asia/Kolkata"
-                ).date()
-
-                stock_df = stock_df[
-                    stock_df["date"].dt.date < today
-                ].copy()
+                stock_df = keep_completed_daily_candles(stock_df)
 
                 if len(stock_df) < 50:
                     st.warning(
