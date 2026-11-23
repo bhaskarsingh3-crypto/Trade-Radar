@@ -615,9 +615,7 @@ def scan_stock(kite, symbol):
             signal = "AVOID - POOR REWARD/RISK"
             readiness = "AVOID - POOR REWARD/RISK"
 
-        elif resistance_upside < 5:
-            signal = "STRONG WATCH"
-            readiness = "CONDITIONAL - LIMITED RESISTANCE ROOM"
+        
 
         elif target_rr < 2:
             signal = "STRONG WATCH"
