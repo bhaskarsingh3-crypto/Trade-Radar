@@ -559,38 +559,42 @@ def scan_stock(kite, symbol):
         readiness = "EARLY WATCH - MOMENTUM"
 
     
-    # Signal
-    if not weekly_pass and near_qualifier:
-        signal = "NEAR QUALIFIER"
-    elif not weekly_pass:
-        signal = "AVOID"
-    elif not daily_trend:
-        signal = "WAIT - DAILY TREND"
-    elif breakout_not_holding:
-        signal = "WAIT - BREAKOUT NOT HOLDING"
-    elif breakout_extended:
-        signal = "EXTENDED"
-    elif breakout_wait_retest:
-        signal = "PULLBACK WATCH"
-    elif breakout_caution:
-        signal = "PULLBACK WATCH"
-    elif extension_status == "EXTREME EXTENSION":
-        signal = "EXTENDED"
-    elif extension_status == "EXTENDED" and not breakout_exception:
-        signal = "PULLBACK WATCH"
-    elif distance < -2:
-        signal = "WAIT - PRICE"
-    elif not price_above_ema20:
-        signal = "PULLBACK WATCH"
-    elif resistance_upside is not None and resistance_upside < 3:
-        signal = "WAIT - RESISTANCE"
-    elif stoch_strong or stoch_positive:
-        if volume_ok:
-            signal = "BUY"
-        else:
-            signal = "STRONG WATCH"
+    
     else:
         signal = "STRONG WATCH"
+
+    # Final trade quality filter
+    if signal in ["BUY", "STRONG WATCH"]:
+
+        target_rr = target_result.get("T1 Reward/Risk")
+
+        if resistance_upside is None:
+            signal = "WAIT - RESISTANCE DATA"
+            readiness = "WAIT - RESISTANCE DATA"
+
+        elif resistance_upside < 3:
+            signal = "WAIT - RESISTANCE"
+            readiness = "WAIT - RESISTANCE"
+
+        elif target_rr is None:
+            signal = "AVOID - TARGET UNAVAILABLE"
+            readiness = "AVOID - TARGET UNAVAILABLE"
+
+        elif target_rr < 1.5:
+            signal = "AVOID - POOR REWARD/RISK"
+            readiness = "AVOID - POOR REWARD/RISK"
+
+        elif resistance_upside < 5:
+            signal = "STRONG WATCH"
+            readiness = "CONDITIONAL - LIMITED RESISTANCE ROOM"
+
+        elif target_rr < 2:
+            signal = "STRONG WATCH"
+            readiness = "CONDITIONAL - TARGET REWARD/RISK"
+
+        else:
+            readiness = "READY - TARGET QUALITY CONFIRMED"
+
 
 
     # Trade plan
@@ -639,6 +643,14 @@ def scan_stock(kite, symbol):
         "Breakout Status": breakout_status,
         "Stop-Loss": stop if stop is not None else "-",
         "Target (2:1)": target if target is not None else "-",
+        "Dynamic T1": target_result["T1"],
+        "T1 Source": target_result["T1 Source"],
+        "T1 Reward/Risk": target_result["T1 Reward/Risk"],
+        "Dynamic T2": target_result["T2"],
+        "T2 Source": target_result["T2 Source"],
+        "T2 Reward/Risk": target_result["T2 Reward/Risk"],
+        "Target Quality": target_result["Target Quality"],
+        "Target Status": target_result["Target Status"],
         "Quantity": quantity,
         "Capital Required": capital,
         "Planned Risk": planned_risk,
