@@ -471,6 +471,40 @@ def scan_stock(kite, symbol):
         elif resistance_upside >= 5:
             score += 3
             reasons.append("Good resistance room +3")
+            
+    # Calculate stop-loss and dynamic target quality
+    swing_low = float(daily["low"].tail(10).min())
+    trade_atr = float(latest["ATR"])
+
+    stop_candidate = round(
+        swing_low - (0.5 * trade_atr), 2
+    )
+
+    stop = None
+    risk_per_share = 0
+
+    if 0 < stop_candidate < entry_trigger:
+        stop = stop_candidate
+        risk_per_share = entry_trigger - stop
+
+        target_result = calculate_targets(
+            daily,
+            entry_trigger,
+            stop,
+            existing_resistance=resistance
+        )
+    else:
+        target_result = {
+            "T1": None,
+            "T1 Source": "UNAVAILABLE",
+            "T1 Reward/Risk": None,
+            "T2": None,
+            "T2 Source": "UNAVAILABLE",
+            "T2 Reward/Risk": None,
+            "Target Quality": "AVOID",
+            "Target Status": "INVALID STOP-LOSS"
+        }
+
     # Entry readiness
     breakout_exception = (
         breakout_status == "CONFIRMED BREAKOUT"
