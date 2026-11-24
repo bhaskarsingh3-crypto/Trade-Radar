@@ -288,22 +288,28 @@ def scan_stock(kite, symbol):
     )
 
     
+    
     daily_trend = ema20 > ema50
     price_above_ema20 = price > ema20
-        # EMA20 pullback detection - initial approach zone
+
+    # EMA20 pullback detection
     ema20_distance_pct = ((price - ema20) / ema20) * 100
 
     ema20_approach = (
         -1.5 <= ema20_distance_pct <= 2
     )
-        # Check whether price tested EMA20 in the last 3 sessions
+
+    # Check whether price tested EMA20 in the last 5 sessions
     recent_ema20_test = (
-        daily["low"].tail(3) <= daily["EMA20"].tail(3) * 1.01
+        daily["low"].tail(5) <= daily["EMA20"].tail(5) * 1.01
     ).any()
 
     pullback_support_test = (
-        ema20_approach and recent_ema20_test
+        recent_ema20_test
+        and -3 <= ema20_distance_pct <= 6
     )
+
+
         # Check for a bullish recovery candle
     pullback_recovery = (
         pullback_support_test
