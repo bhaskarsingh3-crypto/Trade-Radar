@@ -707,8 +707,10 @@ def scan_stock(kite, symbol):
         "Rank Explanation": "; ".join(reasons)
     }
     
-    try:
-        token = get_instrument_token(kite, symbol)
+    def analyze_stock_for_learning(kite, symbol):
+        try:
+            token =
+     get_instrument_token(kite, symbol)       
 
         if not token:
             return None, f"Instrument token not found for {symbol}"
