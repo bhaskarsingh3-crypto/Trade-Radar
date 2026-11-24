@@ -706,12 +706,12 @@ def scan_stock(kite, symbol):
         "Volume Confirmation": "PASS" if volume_ok else "WAIT",
         "Rank Explanation": "; ".join(reasons)
     }
-    def analyze_stock_for_learning(kite, symbol):
-        try:
-            token = get_instrument_token(kite, symbol)
+    
+    try:
+        token = get_instrument_token(kite, symbol)
 
-            if not token:
-                return None, f"Instrument token not found for {symbol}"
+        if not token:
+            return None, f"Instrument token not found for {symbol}"
 
         candles = get_historical_data(
             kite,
@@ -774,6 +774,7 @@ def scan_stock(kite, symbol):
 
     except Exception as e:
         return None, str(e)
+
 
 
 @st.cache_resource
