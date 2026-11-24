@@ -710,8 +710,8 @@ def scan_stock(kite, symbol):
         try:
             token = get_instrument_token(kite, symbol)
 
-        if not token:
-            return None, f"Instrument token not found for {symbol}"
+            if not token:
+                return None, f"Instrument token not found for {symbol}"
 
         candles = get_historical_data(
             kite,
