@@ -706,6 +706,79 @@ def scan_stock(kite, symbol):
         "Volume Confirmation": "PASS" if volume_ok else "WAIT",
         "Rank Explanation": "; ".join(reasons)
     }
+    def analyze_stock_for_learning(kite, symbol):
+    try:
+        token = get_instrument_token(kite, symbol)
+
+        if not token:
+            return None, f"Instrument token not found for {symbol}"
+
+        candles = get_historical_data(
+            kite,
+            token,
+            interval="day",
+            days=400
+        )
+
+        if not candles:
+            return None, "No historical data available."
+
+        daily = pd.DataFrame(candles)
+        daily["date"] = pd.to_datetime(daily["date"])
+        daily = daily.sort_values("date").reset_index(drop=True)
+
+        daily = keep_completed_daily_candles(daily)
+
+        if len(daily) < 100:
+            return None, "Insufficient completed daily data."
+
+        daily = calculate_indicators(daily)
+        daily = calculate_supertrend(daily, 10, 2)
+
+        weekly = convert_daily_to_weekly(daily)
+        weekly = calculate_indicators(weekly)
+        weekly = calculate_supertrend(weekly, 10, 2)
+
+        monthly = convert_daily_to_monthly(daily)
+        monthly = calculate_indicators(monthly)
+        monthly = calculate_supertrend(monthly, 10, 2)
+
+        if len(weekly) < 20 or len(monthly) < 5:
+            return None, "Insufficient weekly or monthly data."
+
+        latest = daily.iloc[-1]
+        week = weekly.iloc[-1]
+        month = monthly.iloc[-1]
+
+        result = {
+            "Stock": symbol,
+            "Data Date": latest["date"],
+            "Price": latest["close"],
+
+            "Daily EMA20": latest.get("EMA20"),
+            "Daily EMA50": latest.get("EMA50"),
+            "Daily RSI": latest.get("RSI"),
+            "Daily ADX": latest.get("ADX"),
+            "Daily Stoch K": latest.get("Stoch_K"),
+            "Daily Stoch D": latest.get("Stoch_D"),
+
+            "Weekly EMA20": week.get("EMA20"),
+            "Weekly EMA50": week.get("EMA50"),
+            "Weekly RSI": week.get("RSI"),
+
+            "Monthly EMA20": month.get("EMA20"),
+            "Monthly EMA50": month.get("EMA50"),
+            "Monthly RSI": month.get("RSI"),
+
+            "Daily Data": daily,
+            "Weekly Data": weekly,
+            "Monthly Data": monthly
+        }
+
+        return result, None
+
+    except Exception as e:
+        return None, str(e)
 
 
 @st.cache_resource
@@ -1059,6 +1132,116 @@ if results_df is not None:
 
 else:
     st.info("Press Run Combined Scanner to scan the Nifty 200.")
+    st.divider()
+st.subheader("📚 Stock Learning")
+
+if not connected:
+    st.info("Connect Zerodha to use Stock Learning.")
+
+else:
+    learning_stocks = get_nifty200_stocks()
+
+    selected_learning_stock = st.selectbox(
+        "Select a Nifty 200 stock",
+        learning_stocks,
+        key="stock_learning_symbol"
+    )
+
+    if st.button("Analyze Selected Stock", key="analyze_learning_stock"):
+        with st.spinner(f"Analyzing {selected_learning_stock}..."):
+            learning_result, learning_error = analyze_stock_for_learning(
+                kite,
+                selected_learning_stock
+            )
+
+            if learning_error:
+                st.error(learning_error)
+                st.session_state.pop("stock_learning_result", None)
+            else:
+                st.session_state["stock_learning_result"] = learning_result
+
+    if "stock_learning_result" in st.session_state:
+        data = st.session_state["stock_learning_result"]
+
+        st.markdown("### Stock Overview")
+
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Stock", data["Stock"])
+        col2.metric("Latest Price", f"₹{data['Price']:.2f}")
+        col3.metric(
+            "Data Date",
+            pd.Timestamp(data["Data Date"]).strftime("%d-%b-%Y")
+        )
+
+        st.markdown("### Trend Analysis")
+
+        trend_table = pd.DataFrame({
+            "Timeframe": ["Monthly", "Weekly", "Daily"],
+            "EMA20": [
+                data["Monthly EMA20"],
+                data["Weekly EMA20"],
+                data["Daily EMA20"]
+            ],
+            "EMA50": [
+                data["Monthly EMA50"],
+                data["Weekly EMA50"],
+                data["Daily EMA50"]
+            ],
+            "RSI": [
+                data["Monthly RSI"],
+                data["Weekly RSI"],
+                data["Daily RSI"]
+            ]
+        })
+
+        st.dataframe(
+            trend_table.round(2),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.markdown("### Daily Technical Indicators")
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric(
+            "RSI",
+            "N/A" if pd.isna(data["Daily RSI"]) else f"{data['Daily RSI']:.1f}"
+        )
+
+        col2.metric(
+            "ADX",
+            "N/A" if pd.isna(data["Daily ADX"]) else f"{data['Daily ADX']:.1f}"
+        )
+
+        col3.metric(
+            "Stoch RSI K",
+            "N/A" if pd.isna(data["Daily Stoch K"]) else f"{data['Daily Stoch K']:.1f}"
+        )
+
+        col4.metric(
+            "Stoch RSI D",
+            "N/A" if pd.isna(data["Daily Stoch D"]) else f"{data['Daily Stoch D']:.1f}"
+        )
+
+        st.markdown("### Recent Price Data")
+
+        recent_data = data["Daily Data"].tail(10)[
+            ["date", "close", "EMA20", "EMA50", "RSI"]
+        ].copy()
+
+        recent_data["date"] = recent_data["date"].dt.strftime("%d-%b-%Y")
+
+        st.dataframe(
+            recent_data.round(2),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.caption(
+            "This is an educational stock analysis. "
+            "It does not place orders or automatically recommend a trade."
+        )
     
 
 st.divider()
