@@ -707,7 +707,8 @@ def scan_stock(kite, symbol):
         "Rank Explanation": "; ".join(reasons)
     }
     
-    def analyze_stock_for_learning(kite, symbol):
+    
+def analyze_stock_for_learning(kite, symbol):
     try:
         token = get_instrument_token(kite, symbol)
 
@@ -754,18 +755,22 @@ def scan_stock(kite, symbol):
             "Stock": symbol,
             "Data Date": latest["date"],
             "Price": latest["close"],
+
             "Daily EMA20": latest.get("EMA20"),
             "Daily EMA50": latest.get("EMA50"),
             "Daily RSI": latest.get("RSI"),
             "Daily ADX": latest.get("ADX"),
             "Daily Stoch K": latest.get("Stoch_K"),
             "Daily Stoch D": latest.get("Stoch_D"),
+
             "Weekly EMA20": week.get("EMA20"),
             "Weekly EMA50": week.get("EMA50"),
             "Weekly RSI": week.get("RSI"),
+
             "Monthly EMA20": month.get("EMA20"),
             "Monthly EMA50": month.get("EMA50"),
             "Monthly RSI": month.get("RSI"),
+
             "Daily Data": daily,
             "Weekly Data": weekly,
             "Monthly Data": monthly
@@ -775,6 +780,7 @@ def scan_stock(kite, symbol):
 
     except Exception as e:
         return None, str(e)
+
 
 
 
