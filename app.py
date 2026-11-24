@@ -633,25 +633,21 @@ def scan_stock(kite, symbol):
 
 
 
+    
     # Trade plan
-    stop = None
     target = None
     quantity = 0
     capital = 0
     planned_risk = 0
-    risk_per_share = 0
 
-    if signal in ["BUY", "STRONG WATCH"]:
-        swing_low = float(daily["low"].tail(10).min())
-        atr = float(latest["ATR"])
+    # Preserve the stop-loss calculated above
+    if stop is not None and risk_per_share > 0:
 
-        stop = round(swing_low - (0.5 * atr), 2)
-        risk_per_share = entry_trigger - stop
+        target = round(
+            entry_trigger + (2 * risk_per_share), 2
+        )
 
-        if risk_per_share > 0:
-            target = round(
-                entry_trigger + (2 * risk_per_share), 2
-            )
+        if signal in ["BUY", "STRONG WATCH"]:
 
             quantity = int(3000 / risk_per_share)
 
@@ -663,6 +659,7 @@ def scan_stock(kite, symbol):
                 planned_risk = round(
                     quantity * risk_per_share, 2
                 )
+
 
     return {
         "Rank Score": score,
