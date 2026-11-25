@@ -1,13 +1,9 @@
+
 import pandas as pd
 import numpy as np
 
 
 def prepare_backtest_data(data):
-    """
-    Prepare historical daily stock data
-    for Swing Trade backtesting.
-    """
-
     if data is None or len(data) == 0:
         return None
 
@@ -21,10 +17,8 @@ def prepare_backtest_data(data):
         return None
 
     df["date"] = pd.to_datetime(df["date"])
-
     df = df.sort_values("date").reset_index(drop=True)
 
-    # Daily moving averages
     df["EMA20"] = df["close"].ewm(
         span=20, adjust=False
     ).mean()
@@ -33,10 +27,8 @@ def prepare_backtest_data(data):
         span=50, adjust=False
     ).mean()
 
-    # Average volume
     df["Volume_Avg20"] = df["volume"].rolling(20).mean()
 
-    # True Range and ATR
     previous_close = df["close"].shift(1)
 
     tr1 = df["high"] - df["low"]
@@ -49,43 +41,37 @@ def prepare_backtest_data(data):
 
     df["ATR14"] = df["TR"].rolling(14).mean()
 
-    # Previous 20-day resistance, excluding current day
     df["Resistance20"] = (
         df["high"].shift(1).rolling(20).max()
     )
 
     return df
-    
-def detect_breakout_signals(df):
 
+
+def detect_breakout_signals(df):
     if df is None or df.empty:
         return None
 
     df = df.copy()
 
-    # Previous 20-day average volume
     df["Previous_Volume_Avg20"] = (
         df["volume"].shift(1).rolling(20).mean()
     )
 
-    # Breakout above previous 20-day resistance
     df["Breakout"] = (
         df["close"] > df["Resistance20"]
     )
 
-    # Volume confirmation
     df["Volume_Confirmed"] = (
         df["volume"] >=
         1.5 * df["Previous_Volume_Avg20"]
     )
 
-    # Avoid excessively extended entries
     df["Not_Extended"] = (
         (df["close"] - df["EMA20"]) <=
         (2 * df["ATR14"])
     )
 
-    # Final breakout candidate
     df["Breakout_Signal"] = (
         df["Breakout"]
         & df["Volume_Confirmed"]
@@ -93,14 +79,14 @@ def detect_breakout_signals(df):
     )
 
     return df
-    
+
+
 def simulate_breakout_trade(
     df,
     signal_index,
     target_r=1.5,
     max_holding=10
 ):
-
     if signal_index + 1 >= len(df):
         return None
 
@@ -140,7 +126,6 @@ def simulate_breakout_trade(
     exit_index = None
 
     for i in range(signal_index + 1, last_index + 1):
-
         candle = df.iloc[i]
 
         if candle["open"] <= stop:
@@ -196,12 +181,13 @@ def simulate_breakout_trade(
         "Return R": pnl_per_share / risk,
         "Holding Days": exit_index - signal_index
     }
-    def run_breakout_backtest(
+
+
+def run_breakout_backtest(
     data,
     target_r=1.5,
     max_risk=500
 ):
-
     df = prepare_backtest_data(data)
 
     if df is None:
@@ -213,7 +199,6 @@ def simulate_breakout_trade(
     next_available_index = 0
 
     for i in range(len(df)):
-
         if i < next_available_index:
             continue
 
@@ -230,7 +215,6 @@ def simulate_breakout_trade(
             continue
 
         risk_per_share = trade["Risk Per Share"]
-
         quantity = int(max_risk / risk_per_share)
 
         if quantity < 1:
@@ -249,11 +233,14 @@ def simulate_breakout_trade(
 
         trades.append(trade)
 
-        # Prevent overlapping trades in this stock
-        next_available_index = i + trade["Holding Days"] + 1
-        
-def breakout_performance_report(trades):
+        next_available_index = (
+            i + trade["Holding Days"] + 1
+        )
 
+    return pd.DataFrame(trades)
+
+
+def breakout_performance_report(trades):
     if trades is None or trades.empty:
         return {
             "Total Trades": 0,
@@ -298,4 +285,3 @@ def breakout_performance_report(trades):
         ),
         "Maximum Drawdown": round(drawdown.min(), 2)
     }
-    
