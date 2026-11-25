@@ -271,9 +271,15 @@ def breakout_performance_report(trades):
     if gross_loss > 0:
         profit_factor = gross_profit / gross_loss
     else:
-        profit_factor = float("inf") if gross_profit > 0 else 0
+        profit_factor = (
+            float("inf") if gross_profit > 0 else 0
+        )
 
-    equity = pnl.cumsum()
+    equity = pd.concat([
+        pd.Series([0]),
+        pnl.reset_index(drop=True)
+    ], ignore_index=True)
+
     running_peak = equity.cummax()
     drawdown = equity - running_peak
 
@@ -292,6 +298,4 @@ def breakout_performance_report(trades):
         ),
         "Maximum Drawdown": round(drawdown.min(), 2)
     }
-    
-    return pd.DataFrame(trades)
     
