@@ -1,4 +1,4 @@
-import pandas as pd
+4import pandas as pd
 import numpy as np
 
 
@@ -93,3 +93,110 @@ def detect_breakout_signals(df):
     )
 
     return df
+    
+def simulate_breakout_trade(
+    df,
+    signal_index,
+    target_r=1.5,
+    max_holding=10
+):
+
+    if signal_index + 1 >= len(df):
+        return None
+
+    signal = df.iloc[signal_index]
+    next_day = df.iloc[signal_index + 1]
+
+    resistance = signal["Resistance20"]
+    atr = signal["ATR14"]
+
+    if pd.isna(resistance) or pd.isna(atr):
+        return None
+
+    # Entry on next trading day's open
+    entry = float(next_day["open"])
+
+    # Skip invalid gap-up or gap-down entries
+    if entry < resistance:
+        return None
+
+    if entry > resistance + atr:
+        return None
+
+    # Initial stop-loss
+    stop = float(signal["low"] - 0.25 * atr)
+
+    risk = entry - stop
+
+    if risk <= 0:
+        return None
+
+    target = entry + (risk * target_r)
+
+    last_index = min(
+        signal_index + max_holding,
+        len(df) - 1
+    )
+
+    exit_price = None
+    exit_date = None
+    exit_reason = None
+
+    for i in range(signal_index + 1, last_index + 1):
+
+        candle = df.iloc[i]
+
+        # Stop-loss gap: exit at opening price
+        if candle["open"] <= stop:
+            exit_price = float(candle["open"])
+            exit_reason = "STOP GAP"
+            exit_date = candle["date"]
+            break
+
+        # Target gap: exit at target price
+        if candle["open"] >= target:
+            exit_price = target
+            exit_reason = "TARGET"
+            exit_date = candle["date"]
+            break
+
+        stop_hit = candle["low"] <= stop
+        target_hit = candle["high"] >= target
+
+        # Conservative assumption: stop first
+        if stop_hit:
+            exit_price = stop
+            exit_reason = "STOP LOSS"
+            exit_date = candle["date"]
+            break
+
+        if target_hit:
+            exit_price = target
+            exit_reason = "TARGET"
+            exit_date = candle["date"]
+            break
+
+    # Time-based exit
+    if exit_price is None:
+        candle = df.iloc[last_index]
+        exit_price = float(candle["close"])
+        exit_date = candle["date"]
+        exit_reason = "TIME EXIT"
+
+    pnl_per_share = exit_price - entry
+
+    return {
+        "Entry Date": next_day["date"],
+        "Entry Price": entry,
+        "Stop Loss": stop,
+        "Target": target,
+        "Exit Date": exit_date,
+        "Exit Price": exit_price,
+        "Exit Reason": exit_reason,
+        "Risk Per Share": risk,
+        "P&L Per Share": pnl_per_share,
+        "Return R": pnl_per_share / risk,
+        "Holding Days": (
+            last_index - signal_index
+        )
+    }
