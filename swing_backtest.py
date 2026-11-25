@@ -85,7 +85,8 @@ def simulate_breakout_trade(
     df,
     signal_index,
     target_r=1.5,
-    max_holding=10
+    max_holding=10,
+    slippage_pct=0.001
 ):
     if signal_index + 1 >= len(df):
         return None
@@ -99,16 +100,23 @@ def simulate_breakout_trade(
     if pd.isna(resistance) or pd.isna(atr):
         return None
 
-    entry = float(next_day["open"])
+    market_entry = float(next_day["open"])
 
-    if entry < resistance:
+    if market_entry < resistance:
         return None
 
-    if entry > resistance + atr:
+    if market_entry > resistance + atr:
         return None
+
+    # Slippage makes a buy entry slightly more expensive.
+    entry = market_entry * (1 + slippage_pct)
 
     stop = float(signal["low"] - 0.25 * atr)
-    risk = entry - stop
+
+    # Estimate the stop execution after sell-side slippage.
+    estimated_stop_exit = stop * (1 - slippage_pct)
+
+    risk = entry - estimated_stop_exit
 
     if risk <= 0:
         return None
@@ -120,7 +128,7 @@ def simulate_breakout_trade(
         len(df) - 1
     )
 
-    exit_price = None
+    market_exit = None
     exit_date = None
     exit_reason = None
     exit_index = None
@@ -128,16 +136,19 @@ def simulate_breakout_trade(
     for i in range(signal_index + 1, last_index + 1):
         candle = df.iloc[i]
 
+        # Stop gap: use actual opening price.
         if candle["open"] <= stop:
-            exit_price = float(candle["open"])
+            market_exit = float(candle["open"])
             exit_reason = "STOP GAP"
             exit_date = candle["date"]
             exit_index = i
             break
 
+        # Target gap: use actual opening price,
+        # which is better than the target for a long trade.
         if candle["open"] >= target:
-            exit_price = target
-            exit_reason = "TARGET"
+            market_exit = float(candle["open"])
+            exit_reason = "TARGET GAP"
             exit_date = candle["date"]
             exit_index = i
             break
@@ -145,35 +156,42 @@ def simulate_breakout_trade(
         stop_hit = candle["low"] <= stop
         target_hit = candle["high"] >= target
 
+        # Conservative assumption: stop first if both
+        # stop and target are touched on the same day.
         if stop_hit:
-            exit_price = stop
+            market_exit = stop
             exit_reason = "STOP LOSS"
             exit_date = candle["date"]
             exit_index = i
             break
 
         if target_hit:
-            exit_price = target
+            market_exit = target
             exit_reason = "TARGET"
             exit_date = candle["date"]
             exit_index = i
             break
 
-    if exit_price is None:
+    if market_exit is None:
         candle = df.iloc[last_index]
-        exit_price = float(candle["close"])
+        market_exit = float(candle["close"])
         exit_date = candle["date"]
         exit_reason = "TIME EXIT"
         exit_index = last_index
+
+    # Sell-side slippage reduces the actual exit price.
+    exit_price = market_exit * (1 - slippage_pct)
 
     pnl_per_share = exit_price - entry
 
     return {
         "Entry Date": next_day["date"],
+        "Market Entry Price": market_entry,
         "Entry Price": entry,
         "Stop Loss": stop,
         "Target": target,
         "Exit Date": exit_date,
+        "Market Exit Price": market_exit,
         "Exit Price": exit_price,
         "Exit Reason": exit_reason,
         "Risk Per Share": risk,
@@ -186,7 +204,9 @@ def simulate_breakout_trade(
 def run_breakout_backtest(
     data,
     target_r=1.5,
-    max_risk=500
+    max_risk=500,
+    slippage_pct=0.001,
+    charges_pct=0.001
 ):
     df = prepare_backtest_data(data)
 
@@ -208,7 +228,8 @@ def run_breakout_backtest(
         trade = simulate_breakout_trade(
             df,
             i,
-            target_r=target_r
+            target_r=target_r,
+            slippage_pct=slippage_pct
         )
 
         if trade is None:
@@ -221,15 +242,29 @@ def run_breakout_backtest(
             continue
 
         trade["Quantity"] = quantity
+
         trade["Capital Required"] = (
             quantity * trade["Entry Price"]
         )
+
         trade["Planned Risk"] = (
             quantity * risk_per_share
         )
-        trade["Total P&L"] = (
+
+        gross_pnl = (
             quantity * trade["P&L Per Share"]
         )
+
+        trade["Total P&L"] = gross_pnl
+
+        turnover = quantity * (
+            trade["Entry Price"] + trade["Exit Price"]
+        )
+
+        estimated_charges = turnover * charges_pct
+
+        trade["Estimated Charges"] = estimated_charges
+        trade["Net P&L"] = gross_pnl - estimated_charges
 
         trades.append(trade)
 
@@ -247,13 +282,19 @@ def breakout_performance_report(trades):
             "Message": "No trades found"
         }
 
-    pnl = trades["Total P&L"]
+    # Use net P&L when available.
+    pnl_column = (
+        "Net P&L" if "Net P&L" in trades.columns
+        else "Total P&L"
+    )
+
+    pnl = trades[pnl_column]
 
     winners = trades[pnl > 0]
     losers = trades[pnl < 0]
 
-    gross_profit = winners["Total P&L"].sum()
-    gross_loss = abs(losers["Total P&L"].sum())
+    gross_profit = winners[pnl_column].sum()
+    gross_loss = abs(losers[pnl_column].sum())
 
     if gross_loss > 0:
         profit_factor = gross_profit / gross_loss
@@ -277,7 +318,13 @@ def breakout_performance_report(trades):
         "Win Rate %": round(
             len(winners) / len(trades) * 100, 2
         ),
-        "Total P&L": round(pnl.sum(), 2),
+        "Gross P&L": round(
+            trades["Total P&L"].sum(), 2
+        ),
+        "Estimated Charges": round(
+            trades["Estimated Charges"].sum(), 2
+        ) if "Estimated Charges" in trades.columns else 0,
+        "Net P&L": round(pnl.sum(), 2),
         "Average P&L": round(pnl.mean(), 2),
         "Profit Factor": round(profit_factor, 2),
         "Average Return R": round(
