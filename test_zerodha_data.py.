@@ -1,1 +1,49 @@
 
+import pandas as pd
+
+from zerodha_data import (
+    connect_zerodha,
+    get_historical_data
+)
+
+from instruments import get_instrument_token
+
+
+def test_zerodha_connection():
+    kite, profile = connect_zerodha()
+
+    if kite is None:
+        print("ZERODHA CONNECTION FAILED")
+        return
+
+    print("ZERODHA CONNECTION SUCCESSFUL")
+
+    symbol = "HINDALCO"
+
+    token = get_instrument_token(kite, symbol)
+
+    if token is None:
+        print("INSTRUMENT TOKEN NOT FOUND")
+        return
+
+    print("Instrument token found:", token)
+
+    candles = get_historical_data(
+        kite,
+        token,
+        interval="day",
+        days=30
+    )
+
+    df = pd.DataFrame(candles)
+
+    if df.empty:
+        print("NO HISTORICAL DATA RECEIVED")
+        return
+
+    print("HISTORICAL DATA SUCCESSFUL")
+    print(df.tail(5))
+
+
+if __name__ == "__main__":
+    test_zerodha_connection()
