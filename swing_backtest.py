@@ -196,3 +196,61 @@ def simulate_breakout_trade(
         "Return R": pnl_per_share / risk,
         "Holding Days": exit_index - signal_index
     }
+    def run_breakout_backtest(
+    data,
+    target_r=1.5,
+    max_risk=500
+):
+
+    df = prepare_backtest_data(data)
+
+    if df is None:
+        return pd.DataFrame()
+
+    df = detect_breakout_signals(df)
+
+    trades = []
+    next_available_index = 0
+
+    for i in range(len(df)):
+
+        if i < next_available_index:
+            continue
+
+        if not df.iloc[i]["Breakout_Signal"]:
+            continue
+
+        trade = simulate_breakout_trade(
+            df,
+            i,
+            target_r=target_r
+        )
+
+        if trade is None:
+            continue
+
+        risk_per_share = trade["Risk Per Share"]
+
+        quantity = int(max_risk / risk_per_share)
+
+        if quantity < 1:
+            continue
+
+        trade["Quantity"] = quantity
+        trade["Capital Required"] = (
+            quantity * trade["Entry Price"]
+        )
+        trade["Planned Risk"] = (
+            quantity * risk_per_share
+        )
+        trade["Total P&L"] = (
+            quantity * trade["P&L Per Share"]
+        )
+
+        trades.append(trade)
+
+        # Prevent overlapping trades in this stock
+        next_available_index = i + trade["Holding Days"] + 1
+
+    return pd.DataFrame(trades)
+    
