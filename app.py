@@ -511,7 +511,9 @@ def scan_stock(kite, symbol):
             "Target Status": "INVALID STOP-LOSS"
         }
 
+    
     # Entry readiness
+
     breakout_exception = (
         breakout_status == "CONFIRMED BREAKOUT"
         and volume_ok
@@ -533,11 +535,25 @@ def scan_stock(kite, symbol):
         and 2 <= distance_atr < 3
     )
 
-    if not weekly_pass:
-        readiness = "WAIT - WEEKLY TREND"
-    elif not daily_trend:
-        readiness = "WAIT - DAILY TREND"
-    elif breakout_not_holding:
+    # Independent EMA20 recovery setup
+    recovery_setup = (
+        pullback_recovery
+        and not stoch_overbought
+        and extension_status != "EXTREME EXTENSION"
+    )
+
+    # Regular daily trend setup
+    daily_setup = (
+        daily_trend
+        and price_above_ema20
+        and extension_status not in [
+            "EXTENDED",
+            "EXTREME EXTENSION"
+        ]
+        and not stoch_overbought
+    )
+
+    if breakout_not_holding:
         readiness = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
         readiness = "WAIT - BREAKOUT EXTENDED"
@@ -547,6 +563,8 @@ def scan_stock(kite, symbol):
         readiness = "CAUTION - EXTENDED BREAKOUT"
     elif extension_status == "EXTREME EXTENSION":
         readiness = "AVOID - EXTREME EXTENSION"
+    elif recovery_setup:
+        readiness = "READY - EMA20 RECOVERY"
     elif extension_status == "EXTENDED" and not breakout_exception:
         readiness = "WAIT - EMA20 PULLBACK"
     elif distance < -2:
@@ -557,30 +575,19 @@ def scan_stock(kite, symbol):
         readiness = "CAUTION - OVERBOUGHT"
     elif resistance_upside is not None and resistance_upside < 3:
         readiness = "WAIT - RESISTANCE"
-    elif stoch_strong or stoch_positive:
-        readiness = "READY"
+    elif daily_setup or breakout_exception:
+        readiness = "READY - DAILY SETUP"
     elif stoch_recovering:
         readiness = "EARLY WATCH - RECOVERING"
     else:
         readiness = "EARLY WATCH - MOMENTUM"
 
-    
-    
-    
     # Signal
-    if not weekly_pass and near_qualifier:
-        signal = "NEAR QUALIFIER"
-    elif not weekly_pass:
-        signal = "AVOID"
-    elif not daily_trend:
-        signal = "WAIT - DAILY TREND"
-    elif breakout_not_holding:
+    if breakout_not_holding:
         signal = "WAIT - BREAKOUT NOT HOLDING"
     elif breakout_extended:
         signal = "EXTENDED"
-    elif breakout_wait_retest:
-        signal = "PULLBACK WATCH"
-    elif breakout_caution:
+    elif breakout_wait_retest or breakout_caution:
         signal = "PULLBACK WATCH"
     elif extension_status == "EXTREME EXTENSION":
         signal = "EXTENDED"
@@ -590,13 +597,19 @@ def scan_stock(kite, symbol):
         signal = "WAIT - PRICE"
     elif not price_above_ema20:
         signal = "PULLBACK WATCH"
+    elif stoch_overbought:
+        signal = "STRONG WATCH"
     elif resistance_upside is not None and resistance_upside < 3:
         signal = "WAIT - RESISTANCE"
-    elif stoch_strong or stoch_positive:
-        if volume_ok:
-            signal = "BUY"
-        else:
+    elif recovery_setup or daily_setup or breakout_exception:
+        # Breakouts still require volume confirmation.
+        if (
+            breakout_status == "CONFIRMED BREAKOUT"
+            and not volume_ok
+        ):
             signal = "STRONG WATCH"
+        else:
+            signal = "BUY"
     else:
         signal = "STRONG WATCH"
 
@@ -620,8 +633,6 @@ def scan_stock(kite, symbol):
         elif target_rr < 1.5:
             signal = "AVOID - POOR REWARD/RISK"
             readiness = "AVOID - POOR REWARD/RISK"
-
-        
 
         elif target_rr < 2:
             signal = "STRONG WATCH"
