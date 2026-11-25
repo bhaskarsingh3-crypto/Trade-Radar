@@ -251,6 +251,47 @@ def simulate_breakout_trade(
 
         # Prevent overlapping trades in this stock
         next_available_index = i + trade["Holding Days"] + 1
+        
+def breakout_performance_report(trades):
 
+    if trades is None or trades.empty:
+        return {
+            "Total Trades": 0,
+            "Message": "No trades found"
+        }
+
+    pnl = trades["Total P&L"]
+
+    winners = trades[pnl > 0]
+    losers = trades[pnl < 0]
+
+    gross_profit = winners["Total P&L"].sum()
+    gross_loss = abs(losers["Total P&L"].sum())
+
+    if gross_loss > 0:
+        profit_factor = gross_profit / gross_loss
+    else:
+        profit_factor = float("inf") if gross_profit > 0 else 0
+
+    equity = pnl.cumsum()
+    running_peak = equity.cummax()
+    drawdown = equity - running_peak
+
+    return {
+        "Total Trades": len(trades),
+        "Winning Trades": len(winners),
+        "Losing Trades": len(losers),
+        "Win Rate %": round(
+            len(winners) / len(trades) * 100, 2
+        ),
+        "Total P&L": round(pnl.sum(), 2),
+        "Average P&L": round(pnl.mean(), 2),
+        "Profit Factor": round(profit_factor, 2),
+        "Average Return R": round(
+            trades["Return R"].mean(), 2
+        ),
+        "Maximum Drawdown": round(drawdown.min(), 2)
+    }
+    
     return pd.DataFrame(trades)
     
