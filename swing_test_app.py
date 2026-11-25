@@ -1,7 +1,7 @@
 
 import streamlit as st
 import pandas as pd
-from datetime import datetime, time
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from zerodha_data import (
@@ -68,15 +68,22 @@ if st.button("Run Historical Backtest", type="primary"):
 
     df = pd.DataFrame(candles)
 
-    now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
+    # Exclude today's potentially incomplete daily candle
+    today = datetime.now(
+        ZoneInfo("Asia/Kolkata")
+    ).date()
 
-    if now_ist.time() < time(15, 45):
-        today = now_ist.date()
-        df = df[
-            pd.to_datetime(df["date"]).dt.date < today
-        ].copy()
+    df = df[
+        pd.to_datetime(df["date"]).dt.date < today
+    ].copy()
 
-    st.success(f"Downloaded {len(df)} daily candles.")
+    if df.empty:
+        st.error("No completed historical candles available.")
+        st.stop()
+
+    st.success(
+        f"Downloaded {len(df)} completed daily candles."
+    )
 
     prepared = prepare_backtest_data(df)
 
