@@ -113,19 +113,15 @@ def simulate_breakout_trade(
     if pd.isna(resistance) or pd.isna(atr):
         return None
 
-    # Entry on next trading day's open
     entry = float(next_day["open"])
 
-    # Skip invalid gap-up or gap-down entries
     if entry < resistance:
         return None
 
     if entry > resistance + atr:
         return None
 
-    # Initial stop-loss
     stop = float(signal["low"] - 0.25 * atr)
-
     risk = entry - stop
 
     if risk <= 0:
@@ -141,47 +137,49 @@ def simulate_breakout_trade(
     exit_price = None
     exit_date = None
     exit_reason = None
+    exit_index = None
 
     for i in range(signal_index + 1, last_index + 1):
 
         candle = df.iloc[i]
 
-        # Stop-loss gap: exit at opening price
         if candle["open"] <= stop:
             exit_price = float(candle["open"])
             exit_reason = "STOP GAP"
             exit_date = candle["date"]
+            exit_index = i
             break
 
-        # Target gap: exit at target price
         if candle["open"] >= target:
             exit_price = target
             exit_reason = "TARGET"
             exit_date = candle["date"]
+            exit_index = i
             break
 
         stop_hit = candle["low"] <= stop
         target_hit = candle["high"] >= target
 
-        # Conservative assumption: stop first
         if stop_hit:
             exit_price = stop
             exit_reason = "STOP LOSS"
             exit_date = candle["date"]
+            exit_index = i
             break
 
         if target_hit:
             exit_price = target
             exit_reason = "TARGET"
             exit_date = candle["date"]
+            exit_index = i
             break
 
-    # Time-based exit
     if exit_price is None:
         candle = df.iloc[last_index]
         exit_price = float(candle["close"])
         exit_date = candle["date"]
         exit_reason = "TIME EXIT"
+        exit_index = last_index
 
     pnl_per_share = exit_price - entry
 
@@ -196,7 +194,5 @@ def simulate_breakout_trade(
         "Risk Per Share": risk,
         "P&L Per Share": pnl_per_share,
         "Return R": pnl_per_share / risk,
-        "Holding Days": (
-            last_index - signal_index
-        )
+        "Holding Days": exit_index - signal_index
     }
