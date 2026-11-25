@@ -1,7 +1,8 @@
 
-
 import streamlit as st
 import pandas as pd
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
 
 from zerodha_data import (
     connect_zerodha,
@@ -36,7 +37,6 @@ symbol = st.text_input(
 if st.button("Run Historical Backtest", type="primary"):
 
     with st.spinner("Connecting to Zerodha..."):
-
         kite, profile = connect_zerodha()
 
     if kite is None:
@@ -46,7 +46,6 @@ if st.button("Run Historical Backtest", type="primary"):
     st.success("Zerodha connected successfully.")
 
     with st.spinner("Finding instrument token..."):
-
         token = get_instrument_token(kite, symbol)
 
     if token is None:
@@ -56,7 +55,6 @@ if st.button("Run Historical Backtest", type="primary"):
     st.write("Instrument token:", token)
 
     with st.spinner("Downloading approximately 5 years of data..."):
-
         candles = get_historical_data(
             kite,
             token,
@@ -70,16 +68,13 @@ if st.button("Run Historical Backtest", type="primary"):
 
     df = pd.DataFrame(candles)
 
-from datetime import datetime, time
-from zoneinfo import ZoneInfo
+    now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
 
-now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
-
-if now_ist.time() < time(15, 45):
-    today = now_ist.date()
-    df = df[
-        pd.to_datetime(df["date"]).dt.date < today
-    ].copy()
+    if now_ist.time() < time(15, 45):
+        today = now_ist.date()
+        df = df[
+            pd.to_datetime(df["date"]).dt.date < today
+        ].copy()
 
     st.success(f"Downloaded {len(df)} daily candles.")
 
@@ -104,7 +99,6 @@ if now_ist.time() < time(15, 45):
     report = breakout_performance_report(trades)
 
     st.divider()
-
     st.subheader("Backtest Summary")
 
     col1, col2, col3 = st.columns(3)
@@ -119,7 +113,6 @@ if now_ist.time() < time(15, 45):
         st.write(f"**{key}:** {value}")
 
     st.divider()
-
     st.subheader("Trade History")
 
     if not trades.empty:
