@@ -68,9 +68,11 @@ def detect_breakout_signals(df):
     )
 
     df["Not_Extended"] = (
-        (df["close"] - df["EMA20"]) <=
-        (2 * df["ATR14"])
-    )
+    (df["close"] > df["EMA20"])
+    &
+    ((df["close"] - df["EMA20"]) <=
+     (2 * df["ATR14"]))
+)
 
     df["Breakout_Signal"] = (
         df["Breakout"]
