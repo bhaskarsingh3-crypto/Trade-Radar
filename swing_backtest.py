@@ -55,3 +55,41 @@ def prepare_backtest_data(data):
     )
 
     return df
+    
+def detect_breakout_signals(df):
+
+    if df is None or df.empty:
+        return None
+
+    df = df.copy()
+
+    # Previous 20-day average volume
+    df["Previous_Volume_Avg20"] = (
+        df["volume"].shift(1).rolling(20).mean()
+    )
+
+    # Breakout above previous 20-day resistance
+    df["Breakout"] = (
+        df["close"] > df["Resistance20"]
+    )
+
+    # Volume confirmation
+    df["Volume_Confirmed"] = (
+        df["volume"] >=
+        1.5 * df["Previous_Volume_Avg20"]
+    )
+
+    # Avoid excessively extended entries
+    df["Not_Extended"] = (
+        (df["close"] - df["EMA20"]) <=
+        (2 * df["ATR14"])
+    )
+
+    # Final breakout candidate
+    df["Breakout_Signal"] = (
+        df["Breakout"]
+        & df["Volume_Confirmed"]
+        & df["Not_Extended"]
+    )
+
+    return df
