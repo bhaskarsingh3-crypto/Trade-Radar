@@ -70,6 +70,17 @@ if st.button("Run Historical Backtest", type="primary"):
 
     df = pd.DataFrame(candles)
 
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
+
+if now_ist.time() < time(15, 45):
+    today = now_ist.date()
+    df = df[
+        pd.to_datetime(df["date"]).dt.date < today
+    ].copy()
+
     st.success(f"Downloaded {len(df)} daily candles.")
 
     prepared = prepare_backtest_data(df)
