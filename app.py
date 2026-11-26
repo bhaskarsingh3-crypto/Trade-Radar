@@ -1114,7 +1114,7 @@ if results_df is not None:
     if len(daily_shortlist) > 0:
 
         
-    shortlist_columns = [
+        shortlist_columns = [
         "Stock",
         "Signal",
         "Rank Score",
