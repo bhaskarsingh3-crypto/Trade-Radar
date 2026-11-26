@@ -1000,6 +1000,24 @@ if results_df is not None:
     col5.metric("BUY Blocked", int(blocked_buy_count))
     col6.metric("BUY Remaining", int(remaining_buy_count))
 
+    
+
+    st.write("### Stocks blocked by Weekly Filter")
+
+    blocked_stocks = results_df[
+        results_df["Weekly Gate Applied"] == "YES"
+    ]
+
+    st.dataframe(
+        blocked_stocks[
+            ["Stock", "Price", "Rank Score",
+             "Weekly", "Weekly RSI",
+             "Signal", "Entry Readiness"]
+        ],
+        use_container_width=True,
+        hide_index=True
+    )
+
 
     priority_df = results_df.copy()
 
