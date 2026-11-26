@@ -1070,7 +1070,7 @@ if results_df is not None:
         "Dynamic T1",
         "T1 Source",
         "T1 Reward/Risk",
-        "T2",
+        "Dynamic T2",
         "T2 Source",
         "T2 Reward/Risk",
         "Target Quality",
