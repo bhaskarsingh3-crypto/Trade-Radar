@@ -961,6 +961,45 @@ if results_df is not None:
     
     
     st.subheader("⭐ Today's Trading Priority")
+    
+    # Weekly Filter Validation Panel
+    st.divider()
+    st.subheader("📊 Weekly Filter Validation")
+
+    total_stocks = len(results_df)
+
+    weekly_pass_count = (
+        results_df["Weekly"].astype(str) == "PASS"
+    ).sum()
+
+    weekly_fail_count = (
+        results_df["Weekly"].astype(str) == "FAIL"
+    ).sum()
+
+    close_watch_count = (
+        results_df["Weekly Qualification"].astype(str) == "CLOSE WATCH"
+    ).sum()
+
+    blocked_buy_count = (
+        results_df["Weekly Gate Applied"].astype(str) == "YES"
+    ).sum()
+
+    remaining_buy_count = (
+        results_df["Signal"].astype(str) == "BUY"
+    ).sum()
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Total Stocks", total_stocks)
+    col2.metric("Weekly PASS", int(weekly_pass_count))
+    col3.metric("Weekly FAIL", int(weekly_fail_count))
+
+    col4, col5, col6 = st.columns(3)
+
+    col4.metric("Close Watch", int(close_watch_count))
+    col5.metric("BUY Blocked", int(blocked_buy_count))
+    col6.metric("BUY Remaining", int(remaining_buy_count))
+
 
     priority_df = results_df.copy()
 
