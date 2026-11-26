@@ -280,6 +280,23 @@ def scan_stock(kite, symbol):
         and weekly_st
         and weekly_rsi > 50
     )
+    
+    weekly_failure_reasons = []
+
+    if weekly_ema20 <= weekly_ema50:
+        weekly_failure_reasons.append("EMA20 BELOW EMA50")
+
+    if not weekly_st:
+        weekly_failure_reasons.append("WEEKLY SUPERTREND BEARISH")
+
+    if weekly_rsi <= 50:
+        weekly_failure_reasons.append("WEEKLY RSI BELOW 50")
+
+    weekly_failure_reason = (
+        "PASS" if not weekly_failure_reasons
+        else "; ".join(weekly_failure_reasons)
+    )
+
 
     near_qualifier = (
         weekly_ema20 > weekly_ema50
@@ -722,6 +739,7 @@ def scan_stock(kite, symbol):
         "Resistance Status": resistance_status,
         "Stoch Momentum": momentum,
         "Weekly": "PASS" if weekly_pass else "FAIL",
+        "Weekly Failure Reason": weekly_failure_reason,
         "Weekly Gate Applied": "YES" if weekly_gate_applied else "NO",
         "Weekly Qualification": "PASS" if weekly_pass else ("CLOSE WATCH" if near_qualifier else "FAIL"),
         "Weekly EMA20": round(weekly_ema20, 2),
