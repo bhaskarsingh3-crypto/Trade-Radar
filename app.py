@@ -1046,7 +1046,7 @@ if results_df is not None:
     )  
     st.subheader("⭐ Today's Trading Priority")
     st.divider()
-    st.subheader("🎯 Daily Trading Shortlist")
+    
 
     daily_shortlist = priority_df[
         priority_df["Signal"].isin([
