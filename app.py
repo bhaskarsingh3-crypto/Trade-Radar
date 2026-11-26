@@ -612,6 +612,20 @@ def scan_stock(kite, symbol):
             signal = "BUY"
     else:
         signal = "STRONG WATCH"
+        
+    # Weekly trend qualification gate
+    # Only confirmed bullish weekly trends can qualify for BUY.
+
+    if signal == "BUY" and not weekly_pass:
+
+        if near_qualifier:
+            signal = "CLOSE WATCH"
+            readiness = "CLOSE WATCH - WEEKLY NOT CONFIRMED"
+
+        else:
+            signal = "WAIT - WEEKLY TREND"
+            readiness = "WAIT - WEEKLY TREND"
+
 
     # Final trade quality filter
     if signal in ["BUY", "STRONG WATCH"]:
