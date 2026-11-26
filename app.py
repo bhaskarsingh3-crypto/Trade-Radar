@@ -1112,13 +1112,23 @@ if results_df is not None:
     ].copy()
 
     
-    if len(daily_shortlist) > 0:
+        if len(daily_shortlist) > 0:
 
         shortlist_columns = [
-            "Stock", "Signal", "Rank Score",
-            "Price", "Entry Readiness",
-            "Entry Trigger", "Stop Loss",
-            "Target 1", "Risk Reward"
+            "Stock",
+            "Signal",
+            "Rank Score",
+            "Price",
+            "Entry Readiness",
+            "Entry Trigger",
+            "Stop-Loss",
+            "Dynamic T1",
+            "T1 Source",
+            "T1 Reward/Risk",
+            "Target Quality",
+            "Quantity",
+            "Capital Required",
+            "Planned Risk"
         ]
 
         available_columns = [
