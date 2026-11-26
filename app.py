@@ -1111,8 +1111,7 @@ if results_df is not None:
         ])
     ].copy()
 
-    
-        if len(daily_shortlist) > 0:
+    if len(daily_shortlist) > 0:
 
         shortlist_columns = [
             "Stock",
