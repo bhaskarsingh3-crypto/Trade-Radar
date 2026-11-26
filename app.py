@@ -978,8 +978,9 @@ if results_df is not None:
     
     
     
-    st.subheader("⭐ Today's Trading Priority")
     
+    st.subheader("⭐ Today's Trading Priority")
+
     # Weekly Filter Validation Panel
     st.divider()
     st.subheader("📊 Weekly Filter Validation")
@@ -1018,16 +1019,7 @@ if results_df is not None:
     col5.metric("BUY Blocked", int(blocked_buy_count))
     col6.metric("BUY Remaining", int(remaining_buy_count))
 
-    
-
     st.write("### Stocks blocked by Weekly Filter")
-
-    blocked_stocks = results_df[
-        results_df["Weekly Gate Applied"] == "YES"
-    ]
-
-    
-            st.write("### Stocks blocked by Weekly Filter")
 
     blocked_stocks = results_df[
         results_df["Weekly Gate Applied"] == "YES"
@@ -1044,9 +1036,7 @@ if results_df is not None:
         use_container_width=True,
         hide_index=True
     )
-        use_container_width=True,
-        hide_index=True
-    )
+
 
 
 
