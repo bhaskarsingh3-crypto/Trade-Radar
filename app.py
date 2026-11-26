@@ -1111,24 +1111,43 @@ if results_df is not None:
         ])
     ].copy()
 
+    
     if len(daily_shortlist) > 0:
 
+        shortlist_columns = [
+            "Stock", "Signal", "Rank Score",
+            "Price", "Entry Readiness",
+            "Entry Trigger", "Stop Loss",
+            "Target 1", "Risk Reward"
+        ]
+
+        available_columns = [
+            col for col in shortlist_columns
+            if col in daily_shortlist.columns
+        ]
+
+        missing_columns = [
+            col for col in shortlist_columns
+            if col not in daily_shortlist.columns
+        ]
+
         st.dataframe(
-            daily_shortlist[
-                ["Stock", "Signal", "Rank Score",
-                 "Price", "Entry Readiness",
-                 "Entry Trigger", "Stop Loss",
-                 "Target 1", "Risk Reward"]
-            ],
+            daily_shortlist[available_columns],
             use_container_width=True,
             hide_index=True
         )
+
+        if missing_columns:
+            st.warning(
+                f"Display columns not found: {missing_columns}"
+            )
 
     else:
         st.info(
             "No BUY, STRONG WATCH or PULLBACK WATCH stocks today. "
             "Do not force a trade."
         )
+
 
 
     
