@@ -1161,40 +1161,6 @@ if results_df is not None:
             "Do not force a trade."
         )
 
-
-
-    
-    # Mobile-friendly opportunity cards
-    mobile_priority_df = priority_df[
-        priority_df["Priority"] <= 7
-    ].head(10)
-
-    st.caption(
-        "Top opportunities in priority order. "
-        "See All Scanner Results for complete technical details."
-    )
-
-    if not mobile_priority_df.empty:
-
-        for _, row in mobile_priority_df.iterrows():
-            st.markdown(f"### Priority {int(row['Priority'])} — {row['Stock']}")
-            st.write(f"Signal: {row['Signal']} | Rank: {row['Rank Score']}")
-            st.write("Today's Action: {}".format(row["Today's Action"]))
-            st.write(f"Price: {row['Price']} | Stop-Loss: {row['Stop-Loss']}")
-            st.write(f"Target (2:1): {row['Target (2:1)']}")
-
-    else:
-        st.info("No actionable opportunities in today's scan.")
-
-
-    st.caption(
-        "Priority is a screening order, not an automatic buy recommendation. "
-        "Check entry, quantity and risk/reward before trading."
-    )
-
-
-
-
     st.divider()
 
     signal_options = ["ALL"] + sorted(
