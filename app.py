@@ -1113,22 +1113,27 @@ if results_df is not None:
 
     if len(daily_shortlist) > 0:
 
-        shortlist_columns = [
-            "Stock",
-            "Signal",
-            "Rank Score",
-            "Price",
-            "Entry Readiness",
-            "Entry Trigger",
-            "Stop-Loss",
-            "Dynamic T1",
-            "T1 Source",
-            "T1 Reward/Risk",
-            "Target Quality",
-            "Quantity",
-            "Capital Required",
-            "Planned Risk"
-        ]
+        
+    shortlist_columns = [
+        "Stock",
+        "Signal",
+        "Rank Score",
+        "Price",
+        "Entry Readiness",
+        "Entry Trigger",
+        "Stop-Loss",
+        "Dynamic T1",
+        "T1 Source",
+        "T1 Reward/Risk",
+        "T2",
+        "T2 Source",
+        "T2 Reward/Risk",
+        "Target Quality",
+        "Quantity",
+        "Capital Required",
+        "Planned Risk"
+    ]
+
 
         available_columns = [
             col for col in shortlist_columns
