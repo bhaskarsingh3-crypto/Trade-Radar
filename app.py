@@ -616,7 +616,11 @@ def scan_stock(kite, symbol):
     # Weekly trend qualification gate
     # Only confirmed bullish weekly trends can qualify for BUY.
 
+    weekly_gate_applied = False
+
     if signal == "BUY" and not weekly_pass:
+
+        weekly_gate_applied = True
 
         if near_qualifier:
             signal = "CLOSE WATCH"
@@ -625,6 +629,7 @@ def scan_stock(kite, symbol):
         else:
             signal = "WAIT - WEEKLY TREND"
             readiness = "WAIT - WEEKLY TREND"
+
 
 
     # Final trade quality filter
@@ -717,6 +722,8 @@ def scan_stock(kite, symbol):
         "Resistance Status": resistance_status,
         "Stoch Momentum": momentum,
         "Weekly": "PASS" if weekly_pass else "FAIL",
+        "Weekly Gate Applied": "YES" if weekly_gate_applied else "NO",
+        "Weekly Qualification": "PASS" if weekly_pass else ("CLOSE WATCH" if near_qualifier else "FAIL"),
         "Weekly EMA20": round(weekly_ema20, 2),
         "Weekly EMA50": round(weekly_ema50, 2),
         "Weekly RSI": round(weekly_rsi, 2),
