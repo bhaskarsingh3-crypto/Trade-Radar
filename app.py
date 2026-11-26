@@ -1098,6 +1098,38 @@ if results_df is not None:
         by=["Priority", "Rank Score"],
         ascending=[True, False]
     )
+    
+    # Daily Trading Shortlist
+    st.divider()
+    st.subheader("🎯 Daily Trading Shortlist")
+
+    daily_shortlist = priority_df[
+        priority_df["Signal"].isin([
+            "BUY",
+            "STRONG WATCH",
+            "PULLBACK WATCH"
+        ])
+    ].copy()
+
+    if len(daily_shortlist) > 0:
+
+        st.dataframe(
+            daily_shortlist[
+                ["Stock", "Signal", "Rank Score",
+                 "Price", "Entry Readiness",
+                 "Entry Trigger", "Stop Loss",
+                 "Target 1", "Risk Reward"]
+            ],
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+        st.info(
+            "No BUY, STRONG WATCH or PULLBACK WATCH stocks today. "
+            "Do not force a trade."
+        )
+
 
     
     # Mobile-friendly opportunity cards
