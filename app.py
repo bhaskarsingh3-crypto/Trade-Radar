@@ -981,61 +981,7 @@ if results_df is not None:
     
     
 
-    # Weekly Filter Validation Panel
-    st.divider()
-    st.subheader("📊 Weekly Filter Validation")
-
-    total_stocks = len(results_df)
-
-    weekly_pass_count = (
-        results_df["Weekly"].astype(str) == "PASS"
-    ).sum()
-
-    weekly_fail_count = (
-        results_df["Weekly"].astype(str) == "FAIL"
-    ).sum()
-
-    close_watch_count = (
-        results_df["Weekly Qualification"].astype(str) == "CLOSE WATCH"
-    ).sum()
-
-    blocked_buy_count = (
-        results_df["Weekly Gate Applied"].astype(str) == "YES"
-    ).sum()
-
-    remaining_buy_count = (
-        results_df["Signal"].astype(str) == "BUY"
-    ).sum()
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric("Total Stocks", total_stocks)
-    col2.metric("Weekly PASS", int(weekly_pass_count))
-    col3.metric("Weekly FAIL", int(weekly_fail_count))
-
-    col4, col5, col6 = st.columns(3)
-
-    col4.metric("Close Watch", int(close_watch_count))
-    col5.metric("BUY Blocked", int(blocked_buy_count))
-    col6.metric("BUY Remaining", int(remaining_buy_count))
-
-    st.write("### Stocks blocked by Weekly Filter")
-
-    blocked_stocks = results_df[
-        results_df["Weekly Gate Applied"] == "YES"
-    ]
-
-    st.dataframe(
-        blocked_stocks[
-            ["Stock", "Price", "Rank Score",
-             "Weekly", "Weekly Failure Reason", "Weekly RSI",
-             "Weekly EMA20", "Weekly EMA50",
-             "Daily EMA Trend",
-             "Signal", "Entry Readiness"]
-        ],
-        use_container_width=True,
-        hide_index=True
-    )
+    
 
 
 
