@@ -1027,7 +1027,13 @@ if results_df is not None:
     ]
 
     
-        st.dataframe(
+            st.write("### Stocks blocked by Weekly Filter")
+
+    blocked_stocks = results_df[
+        results_df["Weekly Gate Applied"] == "YES"
+    ]
+
+    st.dataframe(
         blocked_stocks[
             ["Stock", "Price", "Rank Score",
              "Weekly", "Weekly Failure Reason", "Weekly RSI",
