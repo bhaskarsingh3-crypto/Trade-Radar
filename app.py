@@ -1148,22 +1148,24 @@ if results_df is not None:
             filtered_df["EMA20 Pullback Status"] == selected_pullback
         ].copy()
 
-    st.subheader("All Scanner Results")
-    st.write(f"Showing {len(filtered_df)} stocks")
+    
+    with st.expander("📋 All Scanner Results — Full Nifty 200", expanded=False):
 
-    st.dataframe(
-        filtered_df,
-        use_container_width=True,
-        hide_index=True
-    )
+        st.write(f"Showing {len(filtered_df)} stocks")
 
+        st.dataframe(
+            filtered_df,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.download_button(
-        "Download Scanner Results CSV",
-        data=filtered_df.to_csv(index=False).encode("utf-8"),
-        file_name="trade_radar_results.csv",
-        mime="text/csv"
-    )
+        st.download_button(
+            "Download Scanner Results CSV",
+            data=filtered_df.to_csv(index=False).encode("utf-8"),
+            file_name="trade_radar_results.csv",
+            mime="text/csv"
+        )
+
 
 else:
     st.info("Press Run Combined Scanner to scan the Nifty 200.")
