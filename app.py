@@ -979,7 +979,7 @@ if results_df is not None:
     
     
     
-    st.subheader("⭐ Today's Trading Priority")
+    
 
     # Weekly Filter Validation Panel
     st.divider()
@@ -1097,9 +1097,8 @@ if results_df is not None:
     priority_df = priority_df.sort_values(
         by=["Priority", "Rank Score"],
         ascending=[True, False]
-    )
-    
-    # Daily Trading Shortlist
+    )  
+    st.subheader("⭐ Today's Trading Priority")
     st.divider()
     st.subheader("🎯 Daily Trading Shortlist")
 
