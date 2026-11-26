@@ -198,14 +198,13 @@ def get_recent_breakout(daily_df, lookback=3):
         breakout_age,
         "CONFIRMED BREAKOUT"
     )
-    
+
 
 def keep_completed_daily_candles(daily):
     """
     Exclude today's candle before market data is expected
     to be complete. Include it after 3:45 PM IST if available.
     """
-
     now = pd.Timestamp.now(tz="Asia/Kolkata")
     today = now.date()
 
@@ -243,7 +242,6 @@ def scan_stock(kite, symbol):
 
     daily["date"] = pd.to_datetime(daily["date"])
     daily = daily.sort_values("date").reset_index(drop=True)
-
     daily = keep_completed_daily_candles(daily)
 
     if len(daily) < 100:
@@ -280,7 +278,7 @@ def scan_stock(kite, symbol):
         and weekly_st
         and weekly_rsi > 50
     )
-    
+
     weekly_failure_reasons = []
 
     if weekly_ema20 <= weekly_ema50:
@@ -297,15 +295,12 @@ def scan_stock(kite, symbol):
         else "; ".join(weekly_failure_reasons)
     )
 
-
     near_qualifier = (
         weekly_ema20 > weekly_ema50
         and weekly_st
         and 45 <= weekly_rsi <= 50
     )
 
-    
-    
     daily_trend = ema20 > ema50
     price_above_ema20 = price > ema20
 
@@ -326,16 +321,15 @@ def scan_stock(kite, symbol):
         and -3 <= ema20_distance_pct <= 6
     )
 
-
-        # Check for a bullish recovery candle
+    # Check for a bullish recovery candle
     pullback_recovery = (
         pullback_support_test
         and price > ema20
         and float(latest["close"]) > float(latest["open"])
         and float(latest["close"]) > float(previous["close"])
     )
-    distance = ((price - ema20) / ema20) * 100
 
+    distance = ((price - ema20) / ema20) * 100
     atr = float(latest["ATR"])
 
     if np.isfinite(atr) and atr > 0:
@@ -364,7 +358,6 @@ def scan_stock(kite, symbol):
         float(latest["EMA50"]) > float(five_days_ago["EMA50"])
     )
 
-
     k = float(latest["Stoch_K"])
     d = float(latest["Stoch_D"])
     prev_k = float(previous["Stoch_K"])
@@ -392,13 +385,15 @@ def scan_stock(kite, symbol):
     volume_ok = (
         float(latest["volume"]) > float(latest["Volume_Avg20"])
     )
-        # Final EMA20 pullback confirmation
+
+    # Final EMA20 pullback confirmation
     pullback_confirmed = (
         pullback_recovery
         and volume_ok
         and daily_trend
     )
-        # EMA20 pullback status
+
+    # EMA20 pullback status
     if pullback_confirmed:
         pullback_status = "RECOVERY CONFIRMED"
     elif pullback_support_test:
@@ -494,7 +489,7 @@ def scan_stock(kite, symbol):
         elif resistance_upside >= 5:
             score += 3
             reasons.append("Good resistance room +3")
-            
+
     # Calculate stop-loss and dynamic target quality
     swing_low = float(daily["low"].tail(10).min())
     trade_atr = float(latest["ATR"])
@@ -528,9 +523,7 @@ def scan_stock(kite, symbol):
             "Target Status": "INVALID STOP-LOSS"
         }
 
-    
     # Entry readiness
-
     breakout_exception = (
         breakout_status == "CONFIRMED BREAKOUT"
         and volume_ok
@@ -629,29 +622,23 @@ def scan_stock(kite, symbol):
             signal = "BUY"
     else:
         signal = "STRONG WATCH"
-        
+
     # Weekly trend qualification gate
     # Only confirmed bullish weekly trends can qualify for BUY.
-
     weekly_gate_applied = False
 
     if signal == "BUY" and not weekly_pass:
-
         weekly_gate_applied = True
 
         if near_qualifier:
             signal = "CLOSE WATCH"
             readiness = "CLOSE WATCH - WEEKLY NOT CONFIRMED"
-
         else:
             signal = "WAIT - WEEKLY TREND"
             readiness = "WAIT - WEEKLY TREND"
 
-
-
     # Final trade quality filter
     if signal in ["BUY", "STRONG WATCH"]:
-
         target_rr = target_result.get("T1 Reward/Risk")
 
         if resistance_upside is None:
@@ -677,10 +664,6 @@ def scan_stock(kite, symbol):
         else:
             readiness = "READY - TARGET QUALITY CONFIRMED"
 
-
-
-
-    
     # Trade plan
     target = None
     quantity = 0
@@ -689,13 +672,11 @@ def scan_stock(kite, symbol):
 
     # Preserve the stop-loss calculated above
     if stop is not None and risk_per_share > 0:
-
         target = round(
             entry_trigger + (2 * risk_per_share), 2
         )
 
         if signal in ["BUY", "STRONG WATCH"]:
-
             quantity = int(3000 / risk_per_share)
 
             if quantity > 0:
@@ -706,7 +687,6 @@ def scan_stock(kite, symbol):
                 planned_risk = round(
                     quantity * risk_per_share, 2
                 )
-
 
     return {
         "Rank Score": score,
@@ -747,7 +727,7 @@ def scan_stock(kite, symbol):
         "Weekly RSI": round(weekly_rsi, 2),
         "Daily EMA Trend": "Bullish" if daily_trend else "Bearish",
         "Daily EMA20": round(ema20, 2),
-        "Daily EMA50 Rising": "YES" if ema50_rising else "NO",           
+        "Daily EMA50 Rising": "YES" if ema50_rising else "NO",
         "Daily ST": "Bullish" if daily_st else "Bearish",
         "EMA20 Distance %": round(distance, 2),
         "EMA20 Distance ATR": round(distance_atr, 2) if np.isfinite(distance_atr) else "-",
@@ -759,8 +739,8 @@ def scan_stock(kite, symbol):
         "Volume Confirmation": "PASS" if volume_ok else "WAIT",
         "Rank Explanation": "; ".join(reasons)
     }
-    
-    
+
+
 def analyze_stock_for_learning(kite, symbol):
     try:
         token = get_instrument_token(kite, symbol)
@@ -835,8 +815,6 @@ def analyze_stock_for_learning(kite, symbol):
         return None, str(e)
 
 
-
-
 @st.cache_resource
 def get_scan_store():
     return {
@@ -888,8 +866,9 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
             results_df = pd.DataFrame(results)
 
             results_df = results_df.sort_values(
-            "Rank Score", ascending=False
-            ).reset_index(drop=True)                 
+                "Rank Score", ascending=False
+            ).reset_index(drop=True)
+
             scan_store["results"] = results_df
             scan_store["stocks_count"] = len(stocks)
             scan_store["scan_time"] = pd.Timestamp.now(
@@ -913,17 +892,20 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
                 (results_df["Signal"] == "ERROR").sum()
             )
 
-        
-
-
         except Exception as e:
             st.error(f"Scanner could not start: {e}")
 
 
+# --------------------------------------------------
+# TRADE RADAR DASHBOARD
 # Display previously saved results after every page refresh
+# --------------------------------------------------
+
 results_df = scan_store["results"]
 
 if results_df is not None:
+
+    # Scan freshness
     st.subheader("🕒 Scan Freshness")
 
     scan_time = scan_store.get("scan_time")
@@ -936,22 +918,15 @@ if results_df is not None:
         "Last Scan (IST)",
         scan_time if scan_time else "Not recorded"
     )
-
-    col2.metric(
-        "Latest Market Data",
-        data_date
-    )
-
-    col3.metric(
-        "Stocks with Errors",
-        error_count
-    )
+    col2.metric("Latest Market Data", data_date)
+    col3.metric("Stocks with Errors", error_count)
 
     if error_count > 0:
         st.warning(
             f"{error_count} stocks could not be scanned. "
-            "Review their ERROR entries before relying on the rankings."
+            "Review ERROR entries before relying on rankings."
         )
+
     successful = len(
         results_df[results_df["Signal"] != "ERROR"]
     )
@@ -961,204 +936,279 @@ if results_df is not None:
         f"{successful} / {scan_store['stocks_count']}"
     )
 
-    
-    st.subheader("Scanner Dashboard")
+    # Add safe defaults for fields used by dashboard display.
+    dashboard_df = results_df.copy()
 
-    buy_count = len(results_df[results_df["Signal"] == "BUY"])
-    watch_count = len(results_df[results_df["Signal"] == "STRONG WATCH"])
-    pullback_count = len(results_df[results_df["Signal"] == "PULLBACK WATCH"])
-    extended_count = len(results_df[results_df["Signal"] == "EXTENDED"])
+    required_columns = [
+        "Signal",
+        "EMA20 Pullback Status",
+        "Breakout Status",
+        "Entry Readiness",
+        "Extension Status",
+        "Rank Score"
+    ]
 
-    col1, col2, col3, col4 = st.columns(4)
+    for column in required_columns:
+        if column not in dashboard_df.columns:
+            dashboard_df[column] = ""
 
-    col1.metric("BUY", buy_count)
-    col2.metric("STRONG WATCH", watch_count)
-    col3.metric("PULLBACK WATCH", pullback_count)
-    col4.metric("EXTENDED", extended_count)
-    
-    
-    
-    
-    
+    signal = dashboard_df["Signal"].fillna("").astype(str)
+    pullback = dashboard_df["EMA20 Pullback Status"].fillna("").astype(str)
+    breakout = dashboard_df["Breakout Status"].fillna("").astype(str)
+    readiness = dashboard_df["Entry Readiness"].fillna("").astype(str)
 
-    
+    # Describe the setup pattern independently from the action category.
+    dashboard_df["Setup Type"] = "REGULAR TREND"
 
+    dashboard_df.loc[
+        pullback == "EMA20 APPROACH",
+        "Setup Type"
+    ] = "EMA20 APPROACH"
 
+    dashboard_df.loc[
+        pullback == "SUPPORT TESTED - WAIT",
+        "Setup Type"
+    ] = "EMA20 SUPPORT TEST"
 
+    dashboard_df.loc[
+        pullback == "RECOVERY CONFIRMED",
+        "Setup Type"
+    ] = "EMA20 SUPPORT BOUNCE"
 
-    priority_df = results_df.copy()
+    dashboard_df.loc[
+        breakout == "CONFIRMED BREAKOUT",
+        "Setup Type"
+    ] = "FRESH BREAKOUT"
 
-    # Default priority
-    priority_df["Priority"] = 8
-    priority_df["Today's Action"] = "NO IMMEDIATE ACTION"
+    dashboard_df.loc[
+        readiness == "WAIT - BREAKOUT RETEST",
+        "Setup Type"
+    ] = "BREAKOUT RETEST PENDING"
 
-    # Priority 7: Extended breakout - don't chase
-    extended_breakout = (
-        (priority_df["Breakout Status"] == "CONFIRMED BREAKOUT")
-        & (priority_df["Signal"] == "EXTENDED")
+    # Assign exactly one primary dashboard category to each stock.
+    conditions = [
+        signal == "BUY",
+        signal == "STRONG WATCH",
+        pullback == "RECOVERY CONFIRMED",
+        (
+            (breakout == "CONFIRMED BREAKOUT")
+            & (readiness == "WAIT - BREAKOUT RETEST")
+        ),
+        pullback == "SUPPORT TESTED - WAIT"
+    ]
+
+    categories = [
+        "BUY NOW",
+        "STRONG WATCH",
+        "EMA20 SUPPORT BOUNCE",
+        "BREAKOUT - WAIT FOR RETEST",
+        "EMA20 SUPPORT TEST"
+    ]
+
+    dashboard_df["Dashboard Category"] = np.select(
+        conditions,
+        categories,
+        default="WAIT / AVOID"
     )
-    priority_df.loc[extended_breakout, "Priority"] = 7
-    priority_df.loc[extended_breakout, "Today's Action"] = "WAIT - DON'T CHASE"
 
-    # Priority 6: EMA20 approach
-    mask = priority_df["EMA20 Pullback Status"] == "EMA20 APPROACH"
-    priority_df.loc[mask, "Priority"] = 6
-    priority_df.loc[mask, "Today's Action"] = "WATCH EMA20 SUPPORT"
+    action_map = {
+        "BUY NOW": "REVIEW BUY - CHECK RISK",
+        "STRONG WATCH": "WAIT FOR ENTRY TRIGGER",
+        "EMA20 SUPPORT BOUNCE": "REVIEW BOUNCE - CHECK ENTRY",
+        "BREAKOUT - WAIT FOR RETEST": "WAIT FOR RETEST CONFIRMATION",
+        "EMA20 SUPPORT TEST": "WAIT FOR BULLISH RECOVERY",
+        "WAIT / AVOID": "NO VALID IMMEDIATE SETUP"
+    }
 
-    # Priority 5: Support tested - wait
-    mask = priority_df["EMA20 Pullback Status"] == "SUPPORT TESTED - WAIT"
-    priority_df.loc[mask, "Priority"] = 5
-    priority_df.loc[mask, "Today's Action"] = "WAIT FOR RECOVERY"
-
-    # Priority 4: Confirmed breakout waiting for retest
-    mask = (
-        (priority_df["Breakout Status"] == "CONFIRMED BREAKOUT")
-        & (priority_df["Signal"] == "PULLBACK WATCH")
+    dashboard_df["Today's Action"] = (
+        dashboard_df["Dashboard Category"].map(action_map)
     )
-    priority_df.loc[mask, "Priority"] = 4
-    priority_df.loc[mask, "Today's Action"] = "WAIT FOR BREAKOUT RETEST"
 
-    # Priority 3: EMA20 recovery confirmed
-    mask = priority_df["EMA20 Pullback Status"] == "RECOVERY CONFIRMED"
-    priority_df.loc[mask, "Priority"] = 3
-    priority_df.loc[mask, "Today's Action"] = "REVIEW ENTRY CONDITIONS"
+    category_order = {
+        "BUY NOW": 1,
+        "STRONG WATCH": 2,
+        "EMA20 SUPPORT BOUNCE": 3,
+        "BREAKOUT - WAIT FOR RETEST": 4,
+        "EMA20 SUPPORT TEST": 5,
+        "WAIT / AVOID": 6
+    }
 
-    # Priority 2: Fresh confirmed breakout with volume
-    mask = (
-        (priority_df["Breakout Status"] == "CONFIRMED BREAKOUT")
-        & (priority_df["Volume Confirmation"] == "PASS")
-        & (priority_df["Signal"] == "STRONG WATCH")
-        & (priority_df["Extension Status"] != "EXTENDED")
-        & (priority_df["Extension Status"] != "EXTREME EXTENSION")
+    dashboard_df["Dashboard Priority"] = (
+        dashboard_df["Dashboard Category"].map(category_order)
     )
-    priority_df.loc[mask, "Priority"] = 2
-    priority_df.loc[mask, "Today's Action"] = "REVIEW BREAKOUT"
 
-    # Priority 1: BUY signals
-    mask = priority_df["Signal"] == "BUY"
-    priority_df.loc[mask, "Priority"] = 1
-    priority_df.loc[mask, "Today's Action"] = "REVIEW BUY - CHECK RISK"
+    dashboard_df["Rank Score"] = pd.to_numeric(
+        dashboard_df["Rank Score"],
+        errors="coerce"
+    ).fillna(0)
 
-    # Sort by priority and rank
-    priority_df = priority_df.sort_values(
-        by=["Priority", "Rank Score"],
+    dashboard_df = dashboard_df.sort_values(
+        by=["Dashboard Priority", "Rank Score"],
         ascending=[True, False]
-    )  
-    st.subheader("⭐ Today's Trading Priority")
-    st.divider()
-    
+    ).reset_index(drop=True)
 
-    daily_shortlist = priority_df[
-        priority_df["Signal"].isin([
-            "BUY",
-            "STRONG WATCH",
-            "PULLBACK WATCH"
-        ])
+    # Dashboard summary
+    st.divider()
+    st.subheader("⭐ Today's Trading Priority")
+    st.caption(
+        "One primary category per stock. Rank Score orders stocks "
+        "within each category. Watch and setup categories are not BUY signals."
+    )
+
+    counts = dashboard_df["Dashboard Category"].value_counts()
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("BUY NOW", int(counts.get("BUY NOW", 0)))
+    col2.metric("STRONG WATCH", int(counts.get("STRONG WATCH", 0)))
+    col3.metric(
+        "EMA20 BOUNCE",
+        int(counts.get("EMA20 SUPPORT BOUNCE", 0))
+    )
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric(
+        "BREAKOUT RETEST",
+        int(counts.get("BREAKOUT - WAIT FOR RETEST", 0))
+    )
+    col2.metric(
+        "EMA20 SUPPORT TEST",
+        int(counts.get("EMA20 SUPPORT TEST", 0))
+    )
+    col3.metric(
+        "WAIT / AVOID",
+        int(counts.get("WAIT / AVOID", 0))
+    )
+
+    # Main opportunity shortlist
+    st.subheader("📊 Opportunity Shortlist")
+
+    opportunity_df = dashboard_df[
+        dashboard_df["Dashboard Category"] != "WAIT / AVOID"
     ].copy()
 
-    if len(daily_shortlist) > 0:
-
-        
-        shortlist_columns = [
+    display_columns = [
+        "Dashboard Category",
         "Stock",
         "Signal",
+        "Setup Type",
         "Rank Score",
         "Price",
         "Entry Readiness",
         "Entry Trigger",
         "Stop-Loss",
         "Dynamic T1",
-        "T1 Source",
         "T1 Reward/Risk",
         "Dynamic T2",
-        "T2 Source",
         "T2 Reward/Risk",
         "Target Quality",
         "Quantity",
         "Capital Required",
-        "Planned Risk"
+        "Planned Risk",
+        "Today's Action"
     ]
 
+    available_columns = [
+        column for column in display_columns
+        if column in opportunity_df.columns
+    ]
 
-        available_columns = [
-            col for col in shortlist_columns
-            if col in daily_shortlist.columns
+    if not opportunity_df.empty:
+        st.dataframe(
+            opportunity_df[available_columns],
+            use_container_width=True,
+            hide_index=True
+        )
+    else:
+        st.info(
+            "No active opportunities today. "
+            "Do not force a trade."
+        )
+
+    # Wait / avoid list
+    wait_df = dashboard_df[
+        dashboard_df["Dashboard Category"] == "WAIT / AVOID"
+    ].copy()
+
+    with st.expander(
+        f"⏳ WAIT / AVOID — {len(wait_df)} Stocks",
+        expanded=False
+    ):
+        wait_columns = [
+            "Stock",
+            "Signal",
+            "Entry Readiness",
+            "Setup Type",
+            "Price",
+            "EMA20 Distance %",
+            "Extension Status",
+            "Resistance Status",
+            "Weekly Failure Reason",
+            "Today's Action"
         ]
 
-        missing_columns = [
-            col for col in shortlist_columns
-            if col not in daily_shortlist.columns
+        available_wait_columns = [
+            column for column in wait_columns
+            if column in wait_df.columns
         ]
 
         st.dataframe(
-            daily_shortlist[available_columns],
+            wait_df[available_wait_columns],
             use_container_width=True,
             hide_index=True
         )
 
-        if missing_columns:
-            st.warning(
-                f"Display columns not found: {missing_columns}"
-            )
-
-    else:
-        st.info(
-            "No BUY, STRONG WATCH or PULLBACK WATCH stocks today. "
-            "Do not force a trade."
-        )
-
+    # Full scanner filters
     st.divider()
+    st.subheader("🔎 Full Scanner Filters")
 
     signal_options = ["ALL"] + sorted(
-        results_df["Signal"].dropna().unique().tolist()
+        results_df["Signal"].dropna().astype(str).unique().tolist()
     )
 
     selected_signal = st.selectbox(
         "Filter by Signal",
-        signal_options
+        signal_options,
+        key="dashboard_signal_filter"
+    )
+
+    pullback_source = (
+        results_df["EMA20 Pullback Status"]
+        if "EMA20 Pullback Status" in results_df.columns
+        else pd.Series(dtype=str)
     )
 
     pullback_options = ["ALL"] + sorted(
-        results_df["EMA20 Pullback Status"].dropna().unique().tolist()
+        pullback_source.dropna().astype(str).unique().tolist()
     )
 
     selected_pullback = st.selectbox(
         "Filter by EMA20 Pullback Status",
-        pullback_options
+        pullback_options,
+        key="dashboard_pullback_filter"
     )
 
-    if selected_signal == "ALL":
-        filtered_df = results_df.copy()
-    else:
-        filtered_df = results_df[
-            results_df["Signal"] == selected_signal
-        ].copy()
+    filtered_df = results_df.copy()
 
-    
-    
-    
-
-
-        
-
-    st.divider()
-
-    if selected_pullback != "ALL":
+    if selected_signal != "ALL":
         filtered_df = filtered_df[
-            filtered_df["EMA20 Pullback Status"] == selected_pullback
+            filtered_df["Signal"].astype(str) == selected_signal
         ].copy()
 
-    
-    with st.expander("📋 All Scanner Results — Full Nifty 200", expanded=False):
+    if selected_pullback != "ALL" and "EMA20 Pullback Status" in filtered_df.columns:
+        filtered_df = filtered_df[
+            filtered_df["EMA20 Pullback Status"].astype(str) == selected_pullback
+        ].copy()
 
+    with st.expander(
+        "📋 All Scanner Results — Full Nifty 200",
+        expanded=False
+    ):
         st.write(f"Showing {len(filtered_df)} stocks")
-
         st.dataframe(
             filtered_df,
             use_container_width=True,
             hide_index=True
         )
-
         st.download_button(
             "Download Scanner Results CSV",
             data=filtered_df.to_csv(index=False).encode("utf-8"),
@@ -1166,10 +1216,15 @@ if results_df is not None:
             mime="text/csv"
         )
 
-
 else:
     st.info("Press Run Combined Scanner to scan the Nifty 200.")
     st.divider()
+
+
+# --------------------------------------------------
+# STOCK LEARNING
+# --------------------------------------------------
+
 st.subheader("📚 Stock Learning")
 
 if not connected:
@@ -1279,7 +1334,11 @@ else:
             "This is an educational stock analysis. "
             "It does not place orders or automatically recommend a trade."
         )
-    
+
+
+# --------------------------------------------------
+# DYNAMIC TARGET ENGINE TEST
+# --------------------------------------------------
 
 st.divider()
 st.subheader("🧪 Dynamic Target Engine Test")
@@ -1291,20 +1350,22 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
 
     else:
         test_stocks = [
-    "KARURVYSYA",
-    "DLF",
-    "FEDERALBNK",
-    "AUROPHARMA"
-]
+            "KARURVYSYA",
+            "DLF",
+            "FEDERALBNK",
+            "AUROPHARMA"
+        ]
 
         target_results = []
 
         for symbol in test_stocks:
-
             st.markdown(f"### {symbol}")
 
             try:
                 token = get_instrument_token(kite, symbol)
+
+                if not token:
+                    raise ValueError("Instrument token not found")
 
                 candles = get_historical_data(
                     kite,
@@ -1330,7 +1391,6 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 ).reset_index(drop=True)
 
                 # Exclude today's incomplete candle.
-                
                 stock_df = keep_completed_daily_candles(stock_df)
 
                 if len(stock_df) < 50:
@@ -1347,7 +1407,6 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 )
 
                 latest = stock_df.iloc[-1]
-
                 entry = float(latest["close"])
 
                 swing_low = float(
@@ -1373,7 +1432,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                     )
                     continue
 
-                                # Calculate existing daily and weekly resistance.
+                # Calculate existing daily and weekly resistance.
                 test_weekly = convert_daily_to_completed_weekly(
                     stock_df
                 )
@@ -1397,7 +1456,6 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                 st.write("Existing Resistance:", resistance)
                 st.write("Resistance Upside %:", resistance_upside)
                 st.write("Resistance Status:", resistance_status)
-                
 
                 st.write("Latest completed date:", latest["date"].date())
                 st.write("Test entry:", round(entry, 2))
@@ -1405,8 +1463,6 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
 
                 st.write("T1:", target_result["T1"])
                 st.write("T1 Source:", target_result["T1 Source"])
-
-                
                 st.write(
                     "T1 Reward/Risk:",
                     target_result["T1 Reward/Risk"]
@@ -1421,7 +1477,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
 
                 st.write(
                     "2R Benchmark:",
-                    target_result["2R Benchmark"]
+                    target_result.get("2R Benchmark")
                 )
 
                 st.write(
@@ -1444,7 +1500,7 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
                     "T2": target_result["T2"],
                     "T2 Source": target_result["T2 Source"],
                     "T2 R:R": target_result["T2 Reward/Risk"],
-                    "2R Benchmark": target_result["2R Benchmark"],
+                    "2R Benchmark": target_result.get("2R Benchmark"),
                     "Quality": target_result["Target Quality"],
                     "Status": target_result["Target Status"]
                 })
@@ -1456,13 +1512,10 @@ if st.button("Test Dynamic Targets - 4 Stocks"):
 
         if target_results:
             st.markdown("### 📊 Four-Stock Target Comparison")
-
             st.dataframe(
                 pd.DataFrame(target_results),
                 use_container_width=True
             )
-
             st.success(
                 "Dynamic target test completed."
             )
-
