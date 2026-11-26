@@ -1010,10 +1010,12 @@ if results_df is not None:
 
     st.dataframe(
         blocked_stocks[
-            ["Stock", "Price", "Rank Score",
-             "Weekly", "Weekly RSI",
-             "Signal", "Entry Readiness"]
-        ],
+    ["Stock", "Price", "Rank Score",
+     "Weekly", "Weekly RSI",
+     "Weekly EMA20", "Weekly EMA50",
+     "Daily EMA Trend",
+     "Signal", "Entry Readiness"]
+]
         use_container_width=True,
         hide_index=True
     )
