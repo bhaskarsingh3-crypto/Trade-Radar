@@ -1444,6 +1444,20 @@ if results_df is not None:
                     """,
                     unsafe_allow_html=True
                 )
+                score_label = "WEAK"
+                score_color = "red"
+
+                if score_value >= 80:
+                    score_label = "EXCELLENT"
+                    score_color = "green"
+                elif score_value >= 65:
+                    score_label = "GOOD"
+                    score_color = "blue"
+                elif score_value >= 50:
+                    score_label = "MODERATE"
+                    score_color = "orange"
+
+                st.badge(score_label, color=score_color)
 
                 st.progress(score_value / 100)
 
