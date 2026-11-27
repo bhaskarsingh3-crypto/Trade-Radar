@@ -1041,10 +1041,82 @@ if results_df is not None:
         dashboard_df["Rank Score"],
         errors="coerce"
     ).fillna(0)
+        # Opportunity Priority Score (0-100)
+    weekly_points = np.where(
+        dashboard_df["Weekly"].astype(str) == "PASS", 25, 0
+    )
 
+    daily_ema_points = np.where(
+        dashboard_df["Daily EMA Trend"].astype(str) == "Bullish", 10, 0
+    )
+
+    daily_st_points = np.where(
+        dashboard_df["Daily ST"].astype(str) == "Bullish", 10, 0
+    )
+
+    pullback_status = dashboard_df["EMA20 Pullback Status"].astype(str)
+    readiness_status = dashboard_df["Entry Readiness"].astype(str)
+
+    entry_points = np.select(
+        [
+            pullback_status == "RECOVERY CONFIRMED",
+            readiness_status == "WAIT - BREAKOUT RETEST",
+            pullback_status == "SUPPORT TESTED - WAIT"
+        ],
+        [20, 12, 6],
+        default=0
+    )
+
+    volume_points = np.where(
+        dashboard_df["Volume Confirmation"].astype(str) == "PASS", 10, 0
+    )
+
+    resistance_values = pd.to_numeric(
+        dashboard_df["Resistance Upside %"],
+        errors="coerce"
+    )
+
+    resistance_points = np.select(
+        [
+            resistance_values >= 8,
+            resistance_values >= 5,
+            resistance_values >= 3
+        ],
+        [10, 8, 5],
+        default=0
+    )
+
+    rr_values = pd.to_numeric(
+        dashboard_df["T1 Reward/Risk"],
+        errors="coerce"
+    )
+
+    reward_risk_points = np.select(
+        [
+            rr_values >= 2,
+            rr_values >= 1.5,
+            rr_values >= 1
+        ],
+        [15, 10, 5],
+        default=0
+    )
+
+    dashboard_df["Opportunity Priority Score"] = (
+        weekly_points
+        + daily_ema_points
+        + daily_st_points
+        + entry_points
+        + volume_points
+        + resistance_points
+        + reward_risk_points
+    )   
     dashboard_df = dashboard_df.sort_values(
-        by=["Dashboard Priority", "Rank Score"],
-        ascending=[True, False]
+        by=[
+            "Dashboard Priority",
+            "Opportunity Priority Score",
+            "Rank Score"
+        ],
+       ascending=[True, False, False]
     ).reset_index(drop=True)
 
     # Dashboard summary
