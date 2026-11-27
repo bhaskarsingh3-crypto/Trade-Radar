@@ -1471,7 +1471,8 @@ if results_df is not None:
 
                     st.markdown("**ENTRY TRIGGER**")
                     st.markdown(
-                        f"### <span style='color:#2563EB'>"
+                        f"<span style='color:#2563EB;font-size:22px;"
+                        f"font-weight:800;'>"
                         f"{card_value(row.get('Entry Trigger'), prefix='₹')}"
                         f"</span>",
                         unsafe_allow_html=True
