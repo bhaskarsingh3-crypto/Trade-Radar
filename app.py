@@ -1180,13 +1180,14 @@ if results_df is not None:
         + t2_return_points
     )
 
-    dashboard_df = dashboard_df.sort_values(
+    
+        dashboard_df = dashboard_df.sort_values(
         by=[
-            "Dashboard Priority",
             "Opportunity Priority Score",
+            "Dashboard Priority",
             "Rank Score"
         ],
-       ascending=[True, False, False]
+        ascending=[False, True, False]
     ).reset_index(drop=True)
 
     # Dashboard summary
