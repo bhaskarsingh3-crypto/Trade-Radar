@@ -1407,11 +1407,9 @@ if results_df is not None:
                     0 if pd.isna(score)
                     else max(0, min(100, float(score)))
                 )
-
-               st.markdown(f"### {stock}")
+                st.markdown(f"### {stock}")
 
                 badge_color = "gray"
-
                 if category == "BUY NOW":
                     badge_color = "green"
                 elif category == "STRONG WATCH":
