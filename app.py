@@ -1409,7 +1409,20 @@ if results_df is not None:
                 )
 
                 st.markdown(f"### {stock}")
-                st.markdown(f"**{category}**")
+                                badge_color = "gray"
+
+                if category == "BUY NOW":
+                    badge_color = "green"
+                elif category == "STRONG WATCH":
+                    badge_color = "orange"
+                elif category == "EMA20 SUPPORT TEST":
+                    badge_color = "blue"
+                elif category == "BREAKOUT RETEST":
+                    badge_color = "violet"
+                elif category == "WAIT / AVOID":
+                    badge_color = "red"
+
+                st.badge(category, color=badge_color)
                 st.caption(f"Setup: {setup}")
 
                 st.markdown(
