@@ -1413,33 +1413,8 @@ if results_df is not None:
                     else max(0, min(100, float(score)))
                 )
 
-                st.markdown(
-                    f"""
-                    <div style="
-                        display:flex;
-                        justify-content:space-between;
-                        align-items:center;
-                        flex-wrap:wrap;
-                        gap:8px;
-                    ">
-                        <div style="
-                            font-size:23px;
-                            font-weight:800;
-                            color:#17365D;
-                        ">{stock}</div>
-
-                        <div style="
-                            background:{badge_bg};
-                            color:{badge_text};
-                            padding:6px 11px;
-                            border-radius:20px;
-                            font-size:12px;
-                            font-weight:700;
-                        ">{category}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
+                                st.markdown(f"### {stock}")
+                st.markdown(f"**{category}**")
 
                 st.caption(f"Setup: {setup}")
 
