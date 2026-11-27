@@ -1403,17 +1403,12 @@ if results_df is not None:
                     ("#E2E8F0", "#334155")
                 )
 
-                score = pd.to_numeric(
-                    row.get("Opportunity Priority Score"),
-                    errors="coerce"
-                )
-
-                score_value = (
+                                score_value = (
                     0 if pd.isna(score)
                     else max(0, min(100, float(score)))
                 )
 
-                                st.markdown(f"### {stock}")
+                st.markdown(f"### {stock}")
                 st.markdown(f"**{category}**")
 
                 st.caption(f"Setup: {setup}")
