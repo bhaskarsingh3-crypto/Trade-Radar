@@ -1408,8 +1408,9 @@ if results_df is not None:
                     else max(0, min(100, float(score)))
                 )
 
-                st.markdown(f"### {stock}")
-                                badge_color = "gray"
+               st.markdown(f"### {stock}")
+
+                badge_color = "gray"
 
                 if category == "BUY NOW":
                     badge_color = "green"
