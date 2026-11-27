@@ -1156,7 +1156,27 @@ if results_df is not None:
 
     opportunity_df = dashboard_df[
         dashboard_df["Dashboard Category"] != "WAIT / AVOID"
-    ].copy()
+    ].copy()   
+    # Calculate potential upside from current market price
+    current_price = pd.to_numeric(
+        opportunity_df["Price"], errors="coerce"
+    )
+
+    target_1 = pd.to_numeric(
+        opportunity_df["Dynamic T1"], errors="coerce"
+    )
+
+    target_2 = pd.to_numeric(
+        opportunity_df["Dynamic T2"], errors="coerce"
+    )
+
+    opportunity_df["T1 Upside %"] = (
+        (target_1 - current_price) / current_price * 100
+    ).round(2)
+
+    opportunity_df["T2 Upside %"] = (
+        (target_2 - current_price) / current_price * 100
+    ).round(2)
 
     display_columns = [
         "Dashboard Category",
