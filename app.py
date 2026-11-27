@@ -27,6 +27,85 @@ st.set_page_config(
     layout="wide"
 )
 
+# ==========================================
+# TRADE RADAR - DARK PRO THEME
+# ==========================================
+
+st.markdown("""
+<style>
+    .stApp {
+        background-color: #101827;
+        color: #E8EEF7;
+    }
+
+    [data-testid="stHeader"] {
+        background-color: #101827;
+    }
+
+    [data-testid="stSidebar"] {
+        background-color: #17263B;
+    }
+
+    h1, h2, h3 {
+        color: #F1F5FC !important;
+    }
+
+    p, label, .stMarkdown {
+        color: #D5DFEC;
+    }
+
+    [data-testid="stMetric"] {
+        background-color: #17263B;
+        border: 1px solid #2B405B;
+        padding: 14px;
+        border-radius: 12px;
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: #A9BCD2 !important;
+    }
+
+    [data-testid="stMetricValue"] {
+        color: #75DDB5 !important;
+    }
+
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #17263B;
+        border: 1px solid #30445F;
+        border-radius: 14px;
+    }
+
+    [data-testid="stExpander"] {
+        background-color: #17263B;
+        border: 1px solid #30445F;
+        border-radius: 12px;
+    }
+
+    .stButton button {
+        background-color: #2563EB;
+        color: white;
+        border: none;
+        border-radius: 10px;
+    }
+
+    .stButton button:hover {
+        background-color: #1D4ED8;
+        color: white;
+        border: none;
+    }
+
+    [data-testid="stDataFrame"] {
+        border: 1px solid #30445F;
+        border-radius: 10px;
+    }
+
+    hr {
+        border-color: #30445F;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+
 st.title("📈 Trade Radar")
 st.subheader("Nifty 200 Swing & Positional Scanner")
 
