@@ -1372,6 +1372,7 @@ if results_df is not None:
     
     if not opportunity_df.empty:
 
+        
         def card_value(value, prefix="", suffix="", decimals=2):
             if pd.isna(value):
                 return "—"
@@ -1380,66 +1381,177 @@ if results_df is not None:
             except (TypeError, ValueError):
                 return str(value)
 
+        category_colors = {
+            "BUY NOW": ("#DCFCE7", "#166534"),
+            "STRONG WATCH": ("#FEF3C7", "#92400E"),
+            "EMA20 SUPPORT BOUNCE": ("#CCFBF1", "#115E59"),
+            "BREAKOUT RETEST": ("#EDE9FE", "#5B21B6"),
+            "EMA20 SUPPORT TEST": ("#DBEAFE", "#1E40AF"),
+            "WAIT / AVOID": ("#FEE2E2", "#991B1B")
+        }
+
         for _, row in opportunity_df.iterrows():
 
             with st.container(border=True):
 
-                st.markdown(
-                    f"### {row.get('Stock', '—')}"
+                stock = row.get("Stock", "—")
+                category = str(row.get("Dashboard Category", "—"))
+                setup = row.get("Setup Type", "—")
+
+                badge_bg, badge_text = category_colors.get(
+                    category,
+                    ("#E2E8F0", "#334155")
                 )
 
-                st.caption(
-                    f"{row.get('Dashboard Category', '—')} "
-                    f"· {row.get('Setup Type', '—')}"
+                score = pd.to_numeric(
+                    row.get("Opportunity Priority Score"),
+                    errors="coerce"
                 )
 
-                st.markdown(
-                    f"**Opportunity Score:** "
-                    f"{card_value(row.get('Opportunity Priority Score'), suffix='/100', decimals=0)}"
-                )
-
-                st.markdown(
-                    f"**Current Price:** "
-                    f"{card_value(row.get('Price'), prefix='₹')}"
-                )
-
-                st.markdown(
-                    f"**Entry Trigger:** "
-                    f"{card_value(row.get('Entry Trigger'), prefix='₹')}"
+                score_value = (
+                    0 if pd.isna(score)
+                    else max(0, min(100, float(score)))
                 )
 
                 st.markdown(
-                    f"**Stop-Loss:** "
-                    f"{card_value(row.get('Stop-Loss'), prefix='₹')}"
+                    f"""
+                    <div style="
+                        display:flex;
+                        justify-content:space-between;
+                        align-items:center;
+                        flex-wrap:wrap;
+                        gap:8px;
+                    ">
+                        <div style="
+                            font-size:23px;
+                            font-weight:800;
+                            color:#17365D;
+                        ">{stock}</div>
+
+                        <div style="
+                            background:{badge_bg};
+                            color:{badge_text};
+                            padding:6px 11px;
+                            border-radius:20px;
+                            font-size:12px;
+                            font-weight:700;
+                        ">{category}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
                 )
+
+                st.caption(f"Setup: {setup}")
+
+                st.markdown(
+                    f"""
+                    <div style="
+                        display:flex;
+                        justify-content:space-between;
+                        align-items:center;
+                        margin-top:8px;
+                    ">
+                        <span style="color:#526782;font-size:13px;">
+                            OPPORTUNITY SCORE
+                        </span>
+                        <span style="
+                            color:#087F68;
+                            font-size:22px;
+                            font-weight:800;
+                        ">{score_value:.0f}/100</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
+
+                st.progress(score_value / 100)
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    st.markdown("**CURRENT PRICE**")
+                    st.markdown(
+                        f"### {card_value(row.get('Price'), prefix='₹')}"
+                    )
+
+                    st.markdown("**ENTRY TRIGGER**")
+                    st.markdown(
+                        f"### <span style='color:#2563EB'>"
+                        f"{card_value(row.get('Entry Trigger'), prefix='₹')}"
+                        f"</span>",
+                        unsafe_allow_html=True
+                    )
+
+                with col2:
+                    st.markdown("**STOP-LOSS**")
+                    st.markdown(
+                        f"### <span style='color:#DC2626'>"
+                        f"{card_value(row.get('Stop-Loss'), prefix='₹')}"
+                        f"</span>",
+                        unsafe_allow_html=True
+                    )
+
+                    st.markdown("**QUANTITY**")
+                    st.markdown(
+                        f"### {card_value(row.get('Quantity'), decimals=0)} shares"
+                    )
 
                 st.divider()
 
                 st.markdown(
-                    f"**T1:** {card_value(row.get('Dynamic T1'), prefix='₹')} "
-                    f"· Upside: {card_value(row.get('T1 Upside %'), suffix='%')} "
-                    f"· R/R: {card_value(row.get('T1 Reward/Risk'))}"
+                    """
+                    <div style="
+                        color:#087F68;
+                        font-weight:800;
+                        font-size:15px;
+                    ">TARGET LEVELS</div>
+                    """,
+                    unsafe_allow_html=True
                 )
 
-                st.markdown(
-                    f"**T2:** {card_value(row.get('Dynamic T2'), prefix='₹')} "
-                    f"· Upside: {card_value(row.get('T2 Upside %'), suffix='%')} "
-                    f"· R/R: {card_value(row.get('T2 Reward/Risk'))}"
-                )
+                col1, col2 = st.columns(2)
 
-                st.divider()
+                with col1:
+                    st.markdown("**T1 TARGET**")
+                    st.markdown(
+                        f"### <span style='color:#087F68'>"
+                        f"{card_value(row.get('Dynamic T1'), prefix='₹')}"
+                        f"</span>",
+                        unsafe_allow_html=True
+                    )
+                    st.caption(
+                        f"Upside: {card_value(row.get('T1 Upside %'), suffix='%')}"
+                    )
+                    st.caption(
+                        f"R/R: {card_value(row.get('T1 Reward/Risk'))}"
+                    )
 
-                st.markdown(
-                    f"**Quantity:** {card_value(row.get('Quantity'), decimals=0)} shares"
-                )
+                with col2:
+                    st.markdown("**T2 TARGET**")
+                    st.markdown(
+                        f"### <span style='color:#087F68'>"
+                        f"{card_value(row.get('Dynamic T2'), prefix='₹')}"
+                        f"</span>",
+                        unsafe_allow_html=True
+                    )
+                    st.caption(
+                        f"Upside: {card_value(row.get('T2 Upside %'), suffix='%')}"
+                    )
+                    st.caption(
+                        f"R/R: {card_value(row.get('T2 Reward/Risk'))}"
+                    )
 
-                st.markdown(
-                    f"**Capital:** {card_value(row.get('Capital Required'), prefix='₹')}"
-                )
+                col1, col2 = st.columns(2)
 
-                st.markdown(
-                    f"**Planned Risk:** {card_value(row.get('Planned Risk'), prefix='₹')}"
-                )
+                with col1:
+                    st.caption(
+                        f"Capital: {card_value(row.get('Capital Required'), prefix='₹')}"
+                    )
+
+                with col2:
+                    st.caption(
+                        f"Planned Risk: {card_value(row.get('Planned Risk'), prefix='₹')}"
+                    )
 
                 with st.expander("Technical Details"):
                     st.write(
@@ -1472,6 +1584,7 @@ if results_df is not None:
             "No active opportunities today. "
             "Do not force a trade."
         )
+
 
 
     # Wait / avoid list
