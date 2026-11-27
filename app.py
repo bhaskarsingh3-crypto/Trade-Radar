@@ -1,4 +1,4 @@
-import streamlit as st
+⁸import streamlit as st
 import pandas as pd
 import numpy as np
 
@@ -1163,6 +1163,7 @@ if results_df is not None:
         "Stock",
         "Signal",
         "Setup Type",
+        "Opportunity Priority Score",
         "Rank Score",
         "Price",
         "Entry Readiness",
