@@ -149,7 +149,6 @@ def calculate_targets(
 
     for high_index, high_price in swing_highs:
 
-        # The swing high must be reasonably recent.
         if high_index < 5:
             continue
 
@@ -174,11 +173,9 @@ def calculate_targets(
         if swing_range <= 0 or low_price <= 0:
             continue
 
-        # Reject small or weak swings.
         if swing_range / low_price < 0.08:
             continue
 
-        # Price must remain near the swing-high area.
         if latest_close < high_price * 0.95:
             continue
 
@@ -190,7 +187,6 @@ def calculate_targets(
         ))
 
     if valid_swings:
-        # Use the most recent valid swing.
         valid_swings.sort(
             key=lambda item: item[0],
             reverse=True
@@ -299,19 +295,22 @@ def calculate_targets(
 
     result["T1 Reward/Risk"] = round(t1_rr, 2)
 
+    # Updated Target Quality classification.
     if t1_rr >= 2:
-        result["Target Quality"] = "ATTRACTIVE"
+        result["Target Quality"] = "EXCELLENT"
         result["Target Status"] = "T1 REWARD/RISK >= 2"
 
     elif t1_rr >= 1.5:
-        result["Target Quality"] = "CONDITIONAL"
+        result["Target Quality"] = "GOOD"
         result["Target Status"] = "T1 REWARD/RISK 1.5-2"
+
+    elif t1_rr >= 1:
+        result["Target Quality"] = "CONDITIONAL"
+        result["Target Status"] = "T1 REWARD/RISK 1-1.5"
 
     else:
         result["Target Quality"] = "AVOID"
-        result["Target Status"] = (
-            "T1 REWARD/RISK BELOW 1.5"
-        )
+        result["Target Status"] = "T1 REWARD/RISK BELOW 1"
 
     # T2: next distinct target cluster.
     if len(unique_candidates) >= 2:
