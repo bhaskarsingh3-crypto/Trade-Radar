@@ -1041,36 +1041,46 @@ if results_df is not None:
         dashboard_df["Rank Score"],
         errors="coerce"
     ).fillna(0)
-        # Opportunity Priority Score (0-100)
+        
+    # Opportunity Priority Score (0-100)
+
+    # 1. Weekly trend: maximum 15
     weekly_points = np.where(
-        dashboard_df["Weekly"].astype(str) == "PASS", 25, 0
+        dashboard_df["Weekly"].astype(str) == "PASS", 15, 0
     )
 
+    # 2. Daily trend: maximum 15
     daily_ema_points = np.where(
-        dashboard_df["Daily EMA Trend"].astype(str) == "Bullish", 10, 0
+        dashboard_df["Daily EMA Trend"].astype(str) == "Bullish", 8, 0
     )
 
     daily_st_points = np.where(
-        dashboard_df["Daily ST"].astype(str) == "Bullish", 10, 0
+        dashboard_df["Daily ST"].astype(str) == "Bullish", 7, 0
     )
 
+    # 3. Entry setup quality: maximum 15
     pullback_status = dashboard_df["EMA20 Pullback Status"].astype(str)
     readiness_status = dashboard_df["Entry Readiness"].astype(str)
+    signal_status = dashboard_df["Signal"].astype(str)
 
     entry_points = np.select(
         [
+            signal_status == "BUY",
+            signal_status == "STRONG WATCH",
             pullback_status == "RECOVERY CONFIRMED",
             readiness_status == "WAIT - BREAKOUT RETEST",
             pullback_status == "SUPPORT TESTED - WAIT"
         ],
-        [20, 12, 6],
+        [15, 12, 10, 6, 5],
         default=0
     )
 
+    # 4. Volume confirmation: maximum 5
     volume_points = np.where(
-        dashboard_df["Volume Confirmation"].astype(str) == "PASS", 10, 0
+        dashboard_df["Volume Confirmation"].astype(str) == "PASS", 5, 0
     )
 
+    # 5. Resistance upside: maximum 10
     resistance_values = pd.to_numeric(
         dashboard_df["Resistance Upside %"],
         errors="coerce"
@@ -1086,6 +1096,7 @@ if results_df is not None:
         default=0
     )
 
+    # 6. T1 Reward/Risk: maximum 15
     rr_values = pd.to_numeric(
         dashboard_df["T1 Reward/Risk"],
         errors="coerce"
@@ -1101,6 +1112,62 @@ if results_df is not None:
         default=0
     )
 
+    # 7. Calculate target returns from planned entry
+    entry_price = pd.to_numeric(
+        dashboard_df["Entry Trigger"], errors="coerce"
+    )
+
+    target_1 = pd.to_numeric(
+        dashboard_df["Dynamic T1"], errors="coerce"
+    )
+
+    target_2 = pd.to_numeric(
+        dashboard_df["Dynamic T2"], errors="coerce"
+    )
+
+    dashboard_df["T1 Return from Entry %"] = np.where(
+        entry_price > 0,
+        ((target_1 - entry_price) / entry_price * 100).round(2),
+        np.nan
+    )
+
+    dashboard_df["T2 Return from Entry %"] = np.where(
+        entry_price > 0,
+        ((target_2 - entry_price) / entry_price * 100).round(2),
+        np.nan
+    )
+
+    # 8. T1 return potential: maximum 15
+    t1_return = dashboard_df["T1 Return from Entry %"]
+
+    t1_return_points = np.select(
+        [
+            t1_return >= 8,
+            t1_return >= 6,
+            t1_return >= 4,
+            t1_return >= 2,
+            t1_return > 0
+        ],
+        [15, 12, 9, 6, 3],
+        default=0
+    )
+
+    # 9. T2 return potential: maximum 10
+    t2_return = dashboard_df["T2 Return from Entry %"]
+
+    t2_return_points = np.select(
+        [
+            t2_return >= 12,
+            t2_return >= 8,
+            t2_return >= 5,
+            t2_return >= 2,
+            t2_return > 0
+        ],
+        [10, 8, 6, 3, 1],
+        default=0
+    )
+
+    # Final opportunity score
     dashboard_df["Opportunity Priority Score"] = (
         weekly_points
         + daily_ema_points
@@ -1109,7 +1176,10 @@ if results_df is not None:
         + volume_points
         + resistance_points
         + reward_risk_points
-    )   
+        + t1_return_points
+        + t2_return_points
+    )
+
     dashboard_df = dashboard_df.sort_values(
         by=[
             "Dashboard Priority",
