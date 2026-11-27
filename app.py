@@ -637,6 +637,7 @@ def scan_stock(kite, symbol):
             signal = "WAIT - WEEKLY TREND"
             readiness = "WAIT - WEEKLY TREND"
 
+    
     # Final trade quality filter
     if signal in ["BUY", "STRONG WATCH"]:
         target_rr = target_result.get("T1 Reward/Risk")
@@ -653,13 +654,17 @@ def scan_stock(kite, symbol):
             signal = "AVOID - TARGET UNAVAILABLE"
             readiness = "AVOID - TARGET UNAVAILABLE"
 
-        elif target_rr < 1.5:
+        elif target_rr < 1:
             signal = "AVOID - POOR REWARD/RISK"
             readiness = "AVOID - POOR REWARD/RISK"
 
-        elif target_rr < 2:
+        elif target_rr < 1.5:
             signal = "STRONG WATCH"
             readiness = "CONDITIONAL - TARGET REWARD/RISK"
+
+        elif target_rr < 2:
+            signal = "STRONG WATCH"
+            readiness = "GOOD - TARGET REWARD/RISK"
 
         else:
             readiness = "READY - TARGET QUALITY CONFIRMED"
