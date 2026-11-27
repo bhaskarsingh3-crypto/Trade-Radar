@@ -1207,17 +1207,110 @@ if results_df is not None:
         if column in opportunity_df.columns
     ]
 
+    
     if not opportunity_df.empty:
-        st.dataframe(
-            opportunity_df[available_columns],
-            use_container_width=True,
-            hide_index=True
-        )
+
+        def card_value(value, prefix="", suffix="", decimals=2):
+            if pd.isna(value):
+                return "—"
+            try:
+                return f"{prefix}{float(value):,.{decimals}f}{suffix}"
+            except (TypeError, ValueError):
+                return str(value)
+
+        for _, row in opportunity_df.iterrows():
+
+            with st.container(border=True):
+
+                st.markdown(
+                    f"### {row.get('Stock', '—')}"
+                )
+
+                st.caption(
+                    f"{row.get('Dashboard Category', '—')} "
+                    f"· {row.get('Setup Type', '—')}"
+                )
+
+                st.markdown(
+                    f"**Opportunity Score:** "
+                    f"{card_value(row.get('Opportunity Priority Score'), suffix='/100', decimals=0)}"
+                )
+
+                st.markdown(
+                    f"**Current Price:** "
+                    f"{card_value(row.get('Price'), prefix='₹')}"
+                )
+
+                st.markdown(
+                    f"**Entry Trigger:** "
+                    f"{card_value(row.get('Entry Trigger'), prefix='₹')}"
+                )
+
+                st.markdown(
+                    f"**Stop-Loss:** "
+                    f"{card_value(row.get('Stop-Loss'), prefix='₹')}"
+                )
+
+                st.divider()
+
+                st.markdown(
+                    f"**T1:** {card_value(row.get('Dynamic T1'), prefix='₹')} "
+                    f"· Upside: {card_value(row.get('T1 Upside %'), suffix='%')} "
+                    f"· R/R: {card_value(row.get('T1 Reward/Risk'))}"
+                )
+
+                st.markdown(
+                    f"**T2:** {card_value(row.get('Dynamic T2'), prefix='₹')} "
+                    f"· Upside: {card_value(row.get('T2 Upside %'), suffix='%')} "
+                    f"· R/R: {card_value(row.get('T2 Reward/Risk'))}"
+                )
+
+                st.divider()
+
+                st.markdown(
+                    f"**Quantity:** {card_value(row.get('Quantity'), decimals=0)} shares"
+                )
+
+                st.markdown(
+                    f"**Capital:** {card_value(row.get('Capital Required'), prefix='₹')}"
+                )
+
+                st.markdown(
+                    f"**Planned Risk:** {card_value(row.get('Planned Risk'), prefix='₹')}"
+                )
+
+                with st.expander("Technical Details"):
+                    st.write(
+                        "**Entry Readiness:**",
+                        row.get("Entry Readiness", "—")
+                    )
+                    st.write(
+                        "**Target Quality:**",
+                        row.get("Target Quality", "—")
+                    )
+                    st.write(
+                        "**Weekly Trend:**",
+                        row.get("Weekly", "—")
+                    )
+                    st.write(
+                        "**Daily EMA Trend:**",
+                        row.get("Daily EMA Trend", "—")
+                    )
+                    st.write(
+                        "**Daily Supertrend:**",
+                        row.get("Daily ST", "—")
+                    )
+                    st.write(
+                        "**Volume Confirmation:**",
+                        row.get("Volume Confirmation", "—")
+                    )
+
     else:
         st.info(
             "No active opportunities today. "
             "Do not force a trade."
         )
+
 
     # Wait / avoid list
     wait_df = dashboard_df[
