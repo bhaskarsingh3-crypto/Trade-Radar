@@ -1167,7 +1167,7 @@ if results_df is not None:
         default=0
     )
 
-    # Final opportunity score
+        # Final opportunity score
     dashboard_df["Opportunity Priority Score"] = (
         weekly_points
         + daily_ema_points
@@ -1180,8 +1180,7 @@ if results_df is not None:
         + t2_return_points
     )
 
-    
-        dashboard_df = dashboard_df.sort_values(
+    dashboard_df = dashboard_df.sort_values(
         by=[
             "Opportunity Priority Score",
             "Dashboard Priority",
