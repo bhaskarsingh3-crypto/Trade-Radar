@@ -957,28 +957,45 @@ if results_df is not None:
     breakout = dashboard_df["Breakout Status"].fillna("").astype(str)
     readiness = dashboard_df["Entry Readiness"].fillna("").astype(str)
 
-    # Describe the setup pattern independently from the action category.
-dashboard_df["Setup Type"] = "REGULAR TREND"
+        # Describe the setup pattern independently from the action category.
+    dashboard_df["Setup Type"] = "REGULAR TREND"
 
-dashboard_df.loc[
-    pullback == "EMA20 APPROACH",
-    "Setup Type"
-] = "EMA20 APPROACH"
+    dashboard_df.loc[
+        pullback == "EMA20 APPROACH",
+        "Setup Type"
+    ] = "EMA20 APPROACH"
 
-dashboard_df.loc[
-    pullback == "SUPPORT TESTED - WAIT",
-    "Setup Type"
-] = "EMA20 SUPPORT TEST"
+    dashboard_df.loc[
+        pullback == "SUPPORT TESTED - WAIT",
+        "Setup Type"
+    ] = "EMA20 SUPPORT TEST"
 
-dashboard_df.loc[
-    breakout == "CONFIRMED BREAKOUT",
-    "Setup Type"
-] = "FRESH BREAKOUT"
+    dashboard_df.loc[
+        breakout == "CONFIRMED BREAKOUT",
+        "Setup Type"
+    ] = "FRESH BREAKOUT"
 
-dashboard_df.loc[
-    readiness == "WAIT - BREAKOUT RETEST",
-    "Setup Type"
-] = "BREAKOUT RETEST PENDING"
+    dashboard_df.loc[
+        readiness == "WAIT - BREAKOUT RETEST",
+        "Setup Type"
+    ] = "BREAKOUT RETEST PENDING"
+
+    dashboard_df.loc[
+        pullback == "RECOVERY CONFIRMED",
+        "Setup Type"
+    ] = "EMA20 SUPPORT BOUNCE"
+
+    # Assign exactly one primary dashboard category to each stock.
+    conditions = [
+        signal == "BUY",
+        signal == "STRONG WATCH",
+        pullback == "RECOVERY CONFIRMED",
+        (
+            (breakout == "CONFIRMED BREAKOUT")
+            & (readiness == "WAIT - BREAKOUT RETEST")
+        ),
+        pullback == "SUPPORT TESTED - WAIT"
+    ]
 
 # Recovery confirmation gets priority when assigning the setup label.
 dashboard_df.loc[
