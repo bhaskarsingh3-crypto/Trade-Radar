@@ -133,6 +133,45 @@ class TestVCPBacktest(unittest.TestCase):
             first_trade["Entry Price"],
             105
         )
+            @patch("pattern_backtest.detect_vcp")
+    def test_invalid_candle_does_not_misalign_entry(
+        self,
+        mock_detect
+    ):
+
+        mock_detect.return_value = {
+            "Pattern": "VCP",
+            "Status": "BREAKOUT CANDIDATE - CONFIRMED",
+            "Pivot": 100,
+            "Volume Ratio": 1.8
+        }
+
+        data = self.make_sample_data(100)
+
+        # Insert one invalid candle.
+        data.loc[10, "Close"] = np.nan
+
+        # This should be the next-session entry.
+        data.loc[71, "Open"] = 105
+
+        result = backtest_vcp(
+            data,
+            horizons=(3,)
+        )
+
+        self.assertFalse(result.empty)
+
+        first_trade = result.iloc[0]
+
+        self.assertEqual(
+            first_trade["Entry Price"],
+            105
+        )
+
+        self.assertEqual(
+            first_trade["Entry Date"],
+            data.loc[71, "Date"]
+        )
 
     def test_performance_report_empty_data(self):
 
