@@ -62,16 +62,16 @@ def backtest_vcp(
 
     df = daily_df.copy().reset_index(drop=True)
 
-    max_horizon = max(horizons)
+max_horizon = max(horizons)
 
-    if len(df) < MIN_HISTORY + max_horizon:
-        return pd.DataFrame()
+if len(df) < MIN_HISTORY + max_horizon:
+    return pd.DataFrame()
 
-    # Validate and standardise the historical data.
-    prepared = prepare_pattern_data(df)
+# Validate and standardise the historical data.
+prepared = prepare_pattern_data(df)
 
-    if prepared is None:
-        return pd.DataFrame()
+if prepared is None:
+    return pd.DataFrame()
 
     trades = []
 
