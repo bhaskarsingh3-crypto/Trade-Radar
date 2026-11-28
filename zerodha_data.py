@@ -1,17 +1,26 @@
 
+import os
 import streamlit as st
 from kiteconnect import KiteConnect
 
-
 def connect_zerodha():
+
     try:
-        api_key = st.secrets["ZERODHA_API_KEY"]
-        access_token = st.secrets["ZERODHA_ACCESS_TOKEN"]
+        api_key = os.getenv("ZERODHA_API_KEY")
+        access_token = os.getenv("ZERODHA_ACCESS_TOKEN")
+
+        if not api_key or not access_token:
+            try:
+                api_key = st.secrets["ZERODHA_API_KEY"]
+                access_token = st.secrets["ZERODHA_ACCESS_TOKEN"]
+            except Exception:
+                raise ValueError(
+                    "Zerodha credentials are not configured."
+                )
 
         kite = KiteConnect(api_key=api_key)
         kite.set_access_token(access_token)
 
-        # Verify the connection
         profile = kite.profile()
 
         return kite, profile
