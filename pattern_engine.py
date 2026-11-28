@@ -13,6 +13,7 @@ MIN_HISTORY = 70
 VOLUME_MULTIPLIER = 1.5
 
 
+
 def prepare_pattern_data(daily_df):
     """
     Standardise daily OHLCV data.
@@ -25,48 +26,59 @@ def prepare_pattern_data(daily_df):
 
     df = daily_df.copy()
 
+    # Identify original column names
     column_map = {
         str(col).strip().lower(): col
         for col in df.columns
     }
 
+    # Required OHLC columns
     required = ["open", "high", "low", "close"]
 
     if not all(col in column_map for col in required):
         return None
 
-        rename_map = {
+    # Standardise column names
+    rename_map = {
         column_map[col]: col.title()
         for col in required
     }
 
+    # Preserve and standardise date column
     if "date" in column_map:
         rename_map[column_map["date"]] = "Date"
 
+    # Preserve and standardise volume column
     if "volume" in column_map:
         rename_map[column_map["volume"]] = "Volume"
 
     df = df.rename(columns=rename_map)
 
+    # Add volume if unavailable
     if "Volume" not in df.columns:
         df["Volume"] = 0
 
+    # Convert numeric columns
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         df[col] = pd.to_numeric(
             df[col],
             errors="coerce"
         )
 
+    # Remove invalid OHLC candles
     df = df.dropna(
         subset=["Open", "High", "Low", "Close"]
     ).reset_index(drop=True)
 
+    # Minimum history requirement
     if len(df) < MIN_HISTORY:
         return None
 
+    # Reject invalid closing prices
     if (df["Close"] <= 0).any():
         return None
 
+    # EMA indicators
     df["EMA20"] = df["Close"].ewm(
         span=20,
         adjust=False
@@ -77,6 +89,7 @@ def prepare_pattern_data(daily_df):
         adjust=False
     ).mean()
 
+    # ATR calculation
     previous_close = df["Close"].shift(1)
 
     true_range = pd.concat(
@@ -90,6 +103,7 @@ def prepare_pattern_data(daily_df):
 
     df["ATR14"] = true_range.rolling(14).mean()
 
+    # Daily candle range percentage
     df["Range %"] = (
         (df["High"] - df["Low"])
         / df["Close"]
@@ -97,6 +111,7 @@ def prepare_pattern_data(daily_df):
     )
 
     return df
+
 
 
 def get_volume_ratio(df):
