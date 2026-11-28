@@ -60,21 +60,21 @@ def backtest_vcp(
     if round_trip_cost_pct < 0:
         raise ValueError("Trading costs cannot be negative.")
 
-    df = daily_df.copy().reset_index(drop=True)
+    # Standardise data once and use the same cleaned
+    # dataset for all signal and price calculations.
+    prepared = prepare_pattern_data(daily_df)
 
-max_horizon = max(horizons)
+    if prepared is None:
+        return pd.DataFrame()
 
-if len(df) < MIN_HISTORY + max_horizon:
-    return pd.DataFrame()
+    df = prepared.copy().reset_index(drop=True)
 
-# Validate and standardise the historical data.
-prepared = prepare_pattern_data(df)
+    max_horizon = max(horizons)
 
-if prepared is None:
-    return pd.DataFrame()
+    if len(df) < MIN_HISTORY + max_horizon:
+        return pd.DataFrame()
 
     trades = []
-
     # Each signal uses only data available up to that date.
     for signal_index in range(
         MIN_HISTORY - 1,
