@@ -35,10 +35,13 @@ def prepare_pattern_data(daily_df):
     if not all(col in column_map for col in required):
         return None
 
-    rename_map = {
+        rename_map = {
         column_map[col]: col.title()
         for col in required
     }
+
+    if "date" in column_map:
+        rename_map[column_map["date"]] = "Date"
 
     if "volume" in column_map:
         rename_map[column_map["volume"]] = "Volume"
