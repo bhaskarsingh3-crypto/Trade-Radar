@@ -7,7 +7,7 @@ from pattern_engine import prepare_pattern_data, detect_vcp
 
 # ==========================================
 # VCP HISTORICAL BACKTEST
-# VERSION 3 - STOP-LOSS COMPARISON
+# VERSION 4 - STOP-LOSS DIAGNOSTICS
 # ==========================================
 
 DEFAULT_HORIZONS = (3, 5, 10)
@@ -26,26 +26,12 @@ def backtest_vcp(
     signal_cooldown_sessions=10
 ):
     """
-    Tests confirmed VCP breakout candidates.
+    Tests confirmed VCP breakouts with two ATR stop models.
 
-    Signal:
-        Uses completed historical candles only.
-
-    Entry:
-        Next trading session Open.
-
-    Stop models:
-        Structure Low - 0.5 ATR
-        Structure Low - 1.0 ATR
-
-    Exit:
-        Stop-loss if hit, otherwise horizon closing price.
-
-    Gap handling:
-        If Open is below stop, exit at Open.
-
-    Each accepted signal is tested independently
-    under both stop models and all horizons.
+    Entry: Next session Open.
+    Stop A: Structure Low - 0.5 ATR.
+    Stop B: Structure Low - 1.0 ATR.
+    Exit: Stop hit or holding-period close.
     """
 
     if daily_df is None or daily_df.empty:
@@ -85,6 +71,25 @@ def backtest_vcp(
     trades = []
     last_signal_index = None
 
+    # =====================================
+    # EXCLUSION DIAGNOSTICS
+    # =====================================
+
+    confirmed_signals = 0
+    cooldown_skipped = 0
+    invalid_entry_price = 0
+    invalid_signal_values = 0
+    no_valid_stops = 0
+    accepted_signals = 0
+
+    model_stop_counts = {
+        model: 0 for model in STOP_MODELS
+    }
+
+    # =====================================
+    # HISTORICAL SIGNAL SCAN
+    # =====================================
+
     for signal_index in range(
         MIN_HISTORY - 1,
         len(df) - max_horizon
@@ -112,26 +117,40 @@ def backtest_vcp(
         if signal.get("Status") != "BREAKOUT CANDIDATE - CONFIRMED":
             continue
 
+        confirmed_signals += 1
+
+        # Cooldown check
         if last_signal_index is not None:
+
             if (
                 signal_index - last_signal_index
                 < signal_cooldown_sessions
             ):
+                cooldown_skipped += 1
                 continue
 
         entry_index = signal_index + 1
         entry_candle = df.iloc[entry_index]
 
-        entry_price = float(entry_candle["Open"])
-
-        if not np.isfinite(entry_price) or entry_price <= 0:
+        # Entry price
+        try:
+            entry_price = float(entry_candle["Open"])
+        except (TypeError, ValueError):
+            invalid_entry_price += 1
             continue
 
+        if not np.isfinite(entry_price) or entry_price <= 0:
+            invalid_entry_price += 1
+            continue
+
+        # Signal values
         try:
             structure_low = float(signal["Structure Low"])
             atr = float(signal["ATR14"])
             pivot = float(signal["Pivot"])
+
         except (KeyError, TypeError, ValueError):
+            invalid_signal_values += 1
             continue
 
         if (
@@ -141,7 +160,12 @@ def backtest_vcp(
             or structure_low <= 0
             or atr <= 0
         ):
+            invalid_signal_values += 1
             continue
+
+        # =================================
+        # CALCULATE BOTH STOP MODELS
+        # =================================
 
         valid_stops = {}
 
@@ -160,6 +184,7 @@ def backtest_vcp(
                 )
 
         if not valid_stops:
+            no_valid_stops += 1
             continue
 
         signal_date = (
@@ -175,8 +200,15 @@ def backtest_vcp(
         )
 
         last_signal_index = signal_index
+        accepted_signals += 1
+
+        # =================================
+        # TEST EACH VALID STOP MODEL
+        # =================================
 
         for model_name, stop_price in valid_stops.items():
+
+            model_stop_counts[model_name] += 1
 
             for horizon in horizons:
 
@@ -200,7 +232,7 @@ def backtest_vcp(
                 exit_reason = "TIME EXIT"
                 stopped_out = False
 
-                # Check every candle for stop-loss.
+                # Check stop-loss candle by candle
                 for position, (_, candle) in enumerate(
                     future.iterrows()
                 ):
@@ -208,14 +240,14 @@ def backtest_vcp(
                     candle_open = float(candle["Open"])
                     candle_low = float(candle["Low"])
 
-                    # Gap below stop: use actual open.
+                    # Gap below stop
                     if candle_open <= stop_price:
 
                         exit_price = candle_open
                         exit_reason = "GAP STOP"
                         stopped_out = True
 
-                    # Intraday stop hit.
+                    # Intraday stop hit
                     elif candle_low <= stop_price:
 
                         exit_price = stop_price
@@ -231,8 +263,6 @@ def backtest_vcp(
                         else entry_index + position
                     )
 
-                    # Only price movement up to the exit
-                    # candle is used for MFE/MAE.
                     future = future.iloc[:position + 1]
                     break
 
@@ -246,8 +276,7 @@ def backtest_vcp(
 
                 gross_return = (
                     (exit_price - entry_price)
-                    / entry_price
-                    * 100
+                    / entry_price * 100
                 )
 
                 net_return = (
@@ -256,14 +285,12 @@ def backtest_vcp(
 
                 mfe = (
                     (highest_price - entry_price)
-                    / entry_price
-                    * 100
+                    / entry_price * 100
                 )
 
                 mae = (
                     (lowest_price - entry_price)
-                    / entry_price
-                    * 100
+                    / entry_price * 100
                 )
 
                 trades.append({
@@ -278,8 +305,7 @@ def backtest_vcp(
                     "Stop Loss": stop_price,
                     "Stop Risk %": round(
                         (entry_price - stop_price)
-                        / entry_price * 100,
-                        2
+                        / entry_price * 100, 2
                     ),
                     "Volume Ratio": signal.get("Volume Ratio"),
                     "Holding Sessions": horizon,
@@ -295,6 +321,28 @@ def backtest_vcp(
                     "MFE %": round(mfe, 2),
                     "MAE %": round(mae, 2)
                 })
+
+    # =====================================
+    # PRINT DIAGNOSTIC SUMMARY
+    # =====================================
+
+    print("\n========== VCP EXCLUSION DIAGNOSTICS ==========")
+
+    print(f"Confirmed signals detected: {confirmed_signals}")
+    print(f"Skipped by cooldown: {cooldown_skipped}")
+    print(f"Invalid entry prices: {invalid_entry_price}")
+    print(f"Invalid structure / ATR / pivot: {invalid_signal_values}")
+    print(f"Rejected because both stops invalid: {no_valid_stops}")
+    print(f"Accepted signals: {accepted_signals}")
+
+    print("\nValid stop counts:")
+
+    for model_name, count in model_stop_counts.items():
+        print(f"{model_name}: {count}")
+
+    print(f"\nTotal trade records generated: {len(trades)}")
+
+    print("================================================\n")
 
     return pd.DataFrame(trades)
 
