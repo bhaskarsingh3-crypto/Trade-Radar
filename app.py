@@ -1390,7 +1390,45 @@ if results_df is not None:
             "WAIT / AVOID": ("#FEE2E2", "#991B1B")
         }
 
-        for _, row in opportunity_df.iterrows():
+                # =====================================
+        # CLICKABLE CATEGORY FILTER
+        # =====================================
+
+        category_counts = (
+            opportunity_df["Dashboard Category"]
+            .fillna("—")
+            .astype(str)
+            .value_counts()
+            .to_dict()
+        )
+
+        filter_options = ["ALL STOCKS"] + list(category_colors.keys())
+
+        st.markdown("### FILTER STOCKS BY CATEGORY")
+
+        selected_category = st.radio(
+            "Select category",
+            options=filter_options,
+            horizontal=True,
+            key="dashboard_category_filter",
+            format_func=lambda x: (
+                f"{x} ({len(opportunity_df) if x == 'ALL STOCKS' else category_counts.get(x, 0)})"
+            ),
+            label_visibility="collapsed"
+        )
+
+        if selected_category == "ALL STOCKS":
+            filtered_opportunity_df = opportunity_df.copy()
+        else:
+            filtered_opportunity_df = opportunity_df[
+                opportunity_df["Dashboard Category"].astype(str)
+                == selected_category
+            ]
+
+        if filtered_opportunity_df.empty:
+            st.info("No stocks found in this category.")
+
+        for _, row in filtered_opportunity_df.iterrows():
 
             with st.container(border=True):
 
