@@ -7,11 +7,16 @@ from pattern_engine import prepare_pattern_data, detect_vcp
 
 # ==========================================
 # VCP HISTORICAL BACKTEST
-# VERSION 2 - DUPLICATE CONTROL
+# VERSION 3 - STOP-LOSS COMPARISON
 # ==========================================
 
 DEFAULT_HORIZONS = (3, 5, 10)
 MIN_HISTORY = 70
+
+STOP_MODELS = {
+    "MODEL A - 0.5 ATR": 0.5,
+    "MODEL B - 1.0 ATR": 1.0
+}
 
 
 def backtest_vcp(
@@ -24,23 +29,23 @@ def backtest_vcp(
     Tests confirmed VCP breakout candidates.
 
     Signal:
-        Detected using completed candle data only.
+        Uses completed historical candles only.
 
     Entry:
-        Next trading session's Open.
+        Next trading session Open.
+
+    Stop models:
+        Structure Low - 0.5 ATR
+        Structure Low - 1.0 ATR
 
     Exit:
-        Closing price after each holding period.
+        Stop-loss if hit, otherwise horizon closing price.
 
-    Duplicate control:
-        Ignores repeated confirmed signals during
-        the cooldown period.
+    Gap handling:
+        If Open is below stop, exit at Open.
 
-    MFE:
-        Maximum favourable movement.
-
-    MAE:
-        Maximum adverse movement.
+    Each accepted signal is tested independently
+    under both stop models and all horizons.
     """
 
     if daily_df is None or daily_df.empty:
@@ -65,7 +70,6 @@ def backtest_vcp(
             "Signal cooldown must be a non-negative integer."
         )
 
-    # Standardise data once.
     prepared = prepare_pattern_data(daily_df)
 
     if prepared is None:
@@ -79,11 +83,8 @@ def backtest_vcp(
         return pd.DataFrame()
 
     trades = []
-
-    # Track the last accepted signal.
     last_signal_index = None
 
-    # Each signal uses only historical data.
     for signal_index in range(
         MIN_HISTORY - 1,
         len(df) - max_horizon
@@ -102,35 +103,63 @@ def backtest_vcp(
 
         try:
             signal = detect_vcp(pattern_data)
-
         except (ValueError, TypeError, KeyError, IndexError):
             continue
 
         if signal is None:
             continue
 
-        # Only confirmed volume breakouts.
-        if signal["Status"] != "BREAKOUT CANDIDATE - CONFIRMED":
+        if signal.get("Status") != "BREAKOUT CANDIDATE - CONFIRMED":
             continue
 
-        # Suppress repeated signals.
         if last_signal_index is not None:
-
-            sessions_since_last_signal = (
+            if (
                 signal_index - last_signal_index
-            )
-
-            if sessions_since_last_signal < signal_cooldown_sessions:
+                < signal_cooldown_sessions
+            ):
                 continue
 
-        # Entry on next trading session.
         entry_index = signal_index + 1
+        entry_candle = df.iloc[entry_index]
 
-        entry_price = float(
-            df.iloc[entry_index]["Open"]
-        )
+        entry_price = float(entry_candle["Open"])
 
         if not np.isfinite(entry_price) or entry_price <= 0:
+            continue
+
+        try:
+            structure_low = float(signal["Structure Low"])
+            atr = float(signal["ATR14"])
+            pivot = float(signal["Pivot"])
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        if (
+            not np.isfinite(structure_low)
+            or not np.isfinite(atr)
+            or not np.isfinite(pivot)
+            or structure_low <= 0
+            or atr <= 0
+        ):
+            continue
+
+        valid_stops = {}
+
+        for model_name, atr_multiplier in STOP_MODELS.items():
+
+            stop_price = (
+                structure_low - atr_multiplier * atr
+            )
+
+            if (
+                np.isfinite(stop_price)
+                and 0 < stop_price < entry_price
+            ):
+                valid_stops[model_name] = round(
+                    stop_price, 2
+                )
+
+        if not valid_stops:
             continue
 
         signal_date = (
@@ -140,75 +169,132 @@ def backtest_vcp(
         )
 
         entry_date = (
-            df.iloc[entry_index]["Date"]
+            entry_candle["Date"]
             if "Date" in df.columns
             else entry_index
         )
 
-        # Accept this signal.
         last_signal_index = signal_index
 
-        # Calculate each holding period separately.
-        for horizon in horizons:
+        for model_name, stop_price in valid_stops.items():
 
-            future = df.iloc[
-                entry_index:entry_index + horizon
-            ]
+            for horizon in horizons:
 
-            if len(future) != horizon:
-                continue
+                future = df.iloc[
+                    entry_index:entry_index + horizon
+                ].copy()
 
-            exit_price = float(
-                future.iloc[-1]["Close"]
-            )
+                if len(future) != horizon:
+                    continue
 
-            highest_price = float(
-                future["High"].max()
-            )
+                exit_price = float(
+                    future.iloc[-1]["Close"]
+                )
 
-            lowest_price = float(
-                future["Low"].min()
-            )
+                exit_date = (
+                    future.iloc[-1]["Date"]
+                    if "Date" in future.columns
+                    else entry_index + horizon - 1
+                )
 
-            gross_return = (
-                (exit_price - entry_price)
-                / entry_price
-                * 100
-            )
+                exit_reason = "TIME EXIT"
+                stopped_out = False
 
-            net_return = (
-                gross_return - round_trip_cost_pct
-            )
+                # Check every candle for stop-loss.
+                for position, (_, candle) in enumerate(
+                    future.iterrows()
+                ):
 
-            mfe = (
-                (highest_price - entry_price)
-                / entry_price
-                * 100
-            )
+                    candle_open = float(candle["Open"])
+                    candle_low = float(candle["Low"])
 
-            mae = (
-                (lowest_price - entry_price)
-                / entry_price
-                * 100
-            )
+                    # Gap below stop: use actual open.
+                    if candle_open <= stop_price:
 
-            trades.append({
-                "Pattern": "VCP",
-                "Signal Date": signal_date,
-                "Entry Date": entry_date,
-                "Entry Price": round(entry_price, 2),
-                "Pivot": signal["Pivot"],
-                "Volume Ratio": signal["Volume Ratio"],
-                "Holding Sessions": horizon,
-                "Exit Price": round(exit_price, 2),
-                "Gross Return %": round(gross_return, 2),
-                "Estimated Cost %": round(
-                    round_trip_cost_pct, 3
-                ),
-                "Net Return %": round(net_return, 2),
-                "MFE %": round(mfe, 2),
-                "MAE %": round(mae, 2)
-            })
+                        exit_price = candle_open
+                        exit_reason = "GAP STOP"
+                        stopped_out = True
+
+                    # Intraday stop hit.
+                    elif candle_low <= stop_price:
+
+                        exit_price = stop_price
+                        exit_reason = "STOP LOSS"
+                        stopped_out = True
+
+                    else:
+                        continue
+
+                    exit_date = (
+                        candle["Date"]
+                        if "Date" in future.columns
+                        else entry_index + position
+                    )
+
+                    # Only price movement up to the exit
+                    # candle is used for MFE/MAE.
+                    future = future.iloc[:position + 1]
+                    break
+
+                highest_price = float(
+                    future["High"].max()
+                )
+
+                lowest_price = float(
+                    future["Low"].min()
+                )
+
+                gross_return = (
+                    (exit_price - entry_price)
+                    / entry_price
+                    * 100
+                )
+
+                net_return = (
+                    gross_return - round_trip_cost_pct
+                )
+
+                mfe = (
+                    (highest_price - entry_price)
+                    / entry_price
+                    * 100
+                )
+
+                mae = (
+                    (lowest_price - entry_price)
+                    / entry_price
+                    * 100
+                )
+
+                trades.append({
+                    "Pattern": "VCP",
+                    "Stop Model": model_name,
+                    "Signal Date": signal_date,
+                    "Entry Date": entry_date,
+                    "Entry Price": round(entry_price, 2),
+                    "Pivot": round(pivot, 2),
+                    "Structure Low": round(structure_low, 2),
+                    "ATR14": round(atr, 2),
+                    "Stop Loss": stop_price,
+                    "Stop Risk %": round(
+                        (entry_price - stop_price)
+                        / entry_price * 100,
+                        2
+                    ),
+                    "Volume Ratio": signal.get("Volume Ratio"),
+                    "Holding Sessions": horizon,
+                    "Exit Date": exit_date,
+                    "Exit Price": round(exit_price, 2),
+                    "Exit Reason": exit_reason,
+                    "Stopped Out": stopped_out,
+                    "Gross Return %": round(gross_return, 2),
+                    "Estimated Cost %": round(
+                        round_trip_cost_pct, 3
+                    ),
+                    "Net Return %": round(net_return, 2),
+                    "MFE %": round(mfe, 2),
+                    "MAE %": round(mae, 2)
+                })
 
     return pd.DataFrame(trades)
 
@@ -234,9 +320,21 @@ def vcp_performance_report(trades):
 
     reports = []
 
-    for horizon, group in trades.groupby(
-        "Holding Sessions"
-    ):
+    group_columns = ["Holding Sessions"]
+
+    if "Stop Model" in trades.columns:
+        group_columns = [
+            "Stop Model",
+            "Holding Sessions"
+        ]
+
+    for group_key, group in trades.groupby(group_columns):
+
+        if len(group_columns) == 2:
+            model_name, horizon = group_key
+        else:
+            horizon = group_key
+            model_name = "NO STOP MODEL"
 
         returns = pd.to_numeric(
             group["Net Return %"],
@@ -249,9 +347,7 @@ def vcp_performance_report(trades):
         winners = returns[returns > 0]
         losers = returns[returns < 0]
 
-        win_rate = (
-            len(winners) / len(returns) * 100
-        )
+        win_rate = len(winners) / len(returns) * 100
 
         average_win = (
             winners.mean() if not winners.empty else 0
@@ -270,24 +366,24 @@ def vcp_performance_report(trades):
                 float("inf") if not winners.empty else 0
             )
 
+        stopped_count = (
+            int(group["Stopped Out"].sum())
+            if "Stopped Out" in group.columns
+            else 0
+        )
+
         reports.append({
+            "Stop Model": model_name,
             "Holding Sessions": int(horizon),
             "Total Trades": len(returns),
+            "Stopped Out": stopped_count,
             "Winning Trades": len(winners),
             "Losing Trades": len(losers),
             "Win Rate %": round(win_rate, 2),
-            "Average Return %": round(
-                returns.mean(), 2
-            ),
-            "Average Win %": round(
-                average_win, 2
-            ),
-            "Average Loss %": round(
-                average_loss, 2
-            ),
-            "Profit Factor": round(
-                profit_factor, 2
-            ),
+            "Average Return %": round(returns.mean(), 2),
+            "Average Win %": round(average_win, 2),
+            "Average Loss %": round(average_loss, 2),
+            "Profit Factor": round(profit_factor, 2),
             "Average MFE %": round(
                 group["MFE %"].mean(), 2
             ),
@@ -299,18 +395,7 @@ def vcp_performance_report(trades):
     return pd.DataFrame(reports)
 
 
-# ==========================================
-# EXAMPLE USAGE
-# ==========================================
-
 if __name__ == "__main__":
 
-    print(
-        "VCP backtest module loaded successfully."
-    )
-
-    print(
-        "Import backtest_vcp() and "
-        "vcp_performance_report() to test "
-        "historical stock data."
-    )
+    print("VCP backtest module loaded successfully.")
+    print("Stop-loss comparison: 0.5 ATR vs 1.0 ATR.")
