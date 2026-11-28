@@ -26,7 +26,7 @@ def connect_zerodha():
         return kite, profile
 
     except Exception as e:
-        st.error(f"Zerodha connection failed: {e}")
+        print(f"ZERODHA CONNECTION ERROR: {e}")
         return None, None
 
 
