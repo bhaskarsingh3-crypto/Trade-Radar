@@ -1,5 +1,4 @@
 
-
 import pandas as pd
 import numpy as np
 
@@ -8,130 +7,12 @@ from pattern_engine import prepare_pattern_data, detect_vcp
 
 # ==========================================
 # VCP HISTORICAL BACKTEST
-# VERSION 1
+# VERSION 2 - DUPLICATE CONTROL
 # ==========================================
 
 DEFAULT_HORIZONS = (3, 5, 10)
 MIN_HISTORY = 70
 
-
-def backtest_vcp(
-    daily_df,
-    horizons=DEFAULT_HORIZONS,
-    round_trip_cost_pct=0.0
-):
-    """
-    Tests confirmed VCP breakout candidates.
-
-    Signal:
-        Detected using completed candle data only.
-
-    Entry:
-        Next trading session's Open.
-
-    Exit:
-        Closing price after 3, 5 or 10 sessions.
-
-    MFE:
-        Maximum favourable movement during the period.
-
-    MAE:
-        Maximum adverse movement during the period.
-
-    round_trip_cost_pct:
-        Optional estimated total entry + exit cost
-        as a percentage of entry price.
-
-    Returns:
-        DataFrame containing individual trades.
-    """
-
-    if daily_df is None or daily_df.empty:
-        return pd.DataFrame()
-
-    if not isinstance(horizons, (tuple, list)):
-        raise ValueError("Horizons must be a tuple or list.")
-
-    horizons = tuple(sorted(set(int(x) for x in horizons)))
-
-    if not horizons or any(x <= 0 for x in horizons):
-        raise ValueError("Horizons must contain positive integers.")
-
-    if round_trip_cost_pct < 0:
-        raise ValueError("Trading costs cannot be negative.")
-
-    # Standardise data once and use the same cleaned
-    # dataset for all signal and price calculations.
-    prepared = prepare_pattern_data(daily_df)
-
-    if prepared is None:
-        return pd.DataFrame()
-
-    df = prepared.copy().reset_index(drop=True)
-
-    max_horizon = max(horizons)
-
-    if len(df) < MIN_HISTORY + max_horizon:
-        return pd.DataFrame()
-
-    trades = []
-    # Each signal uses only data available up to that date.
-    for signal_index in range(
-        MIN_HISTORY - 1,
-        len(prepared) - max_horizon
-    ):
-
-        historical_data = df.iloc[
-            :signal_index + 1
-        ].copy()
-
-        pattern_data = prepare_pattern_data(
-            historical_data
-        )
-
-        if pattern_data is None:
-            continue
-
-        try:
-            signal = detect_vcp(pattern_data)
-
-        except (ValueError, TypeError, KeyError, IndexError):
-            continue
-
-        if signal is None:
-            continue
-
-        # Only test volume-confirmed breakout candidates.
-        if signal["Status"] != "BREAKOUT CANDIDATE - CONFIRMED":
-            continue
-
-        # Entry is next session's Open.
-        entry_index = signal_index + 1
-
-        entry_price = float(
-            prepared.iloc[entry_index]["Open"]
-        )
-
-        if not np.isfinite(entry_price) or entry_price <= 0:
-            continue
-
-        signal_date = (
-            df.iloc[signal_index]["Date"]
-            if "Date" in df.columns
-            else signal_index
-        )
-
-        entry_date = (
-            df.iloc[entry_index]["Date"]
-            if "Date" in df.columns
-            else entry_index
-        )
-
-        # Store a separate result for each holding period.
-        for horizon in horizons:
-
-            future = prepared.iloc[
-                entry_index:entry_index + horizon
 
 def backtest_vcp(
     daily_df,
@@ -153,13 +34,13 @@ def backtest_vcp(
 
     Duplicate control:
         Ignores repeated confirmed signals during
-        the cooldown period after an accepted signal.
+        the cooldown period.
 
     MFE:
-        Maximum favourable movement during the period.
+        Maximum favourable movement.
 
     MAE:
-        Maximum adverse movement during the period.
+        Maximum adverse movement.
     """
 
     if daily_df is None or daily_df.empty:
@@ -199,10 +80,10 @@ def backtest_vcp(
 
     trades = []
 
-    # Track the last accepted VCP signal.
+    # Track the last accepted signal.
     last_signal_index = None
 
-    # Each signal uses only data available up to that date.
+    # Each signal uses only historical data.
     for signal_index in range(
         MIN_HISTORY - 1,
         len(df) - max_horizon
@@ -228,11 +109,11 @@ def backtest_vcp(
         if signal is None:
             continue
 
-        # Only test volume-confirmed breakout candidates.
+        # Only confirmed volume breakouts.
         if signal["Status"] != "BREAKOUT CANDIDATE - CONFIRMED":
             continue
 
-        # Ignore repeated signals during cooldown.
+        # Suppress repeated signals.
         if last_signal_index is not None:
 
             sessions_since_last_signal = (
@@ -242,7 +123,7 @@ def backtest_vcp(
             if sessions_since_last_signal < signal_cooldown_sessions:
                 continue
 
-        # Entry is next session's Open.
+        # Entry on next trading session.
         entry_index = signal_index + 1
 
         entry_price = float(
@@ -264,10 +145,10 @@ def backtest_vcp(
             else entry_index
         )
 
-        # Accept this signal and start cooldown.
+        # Accept this signal.
         last_signal_index = signal_index
 
-        # Store a separate result for each holding period.
+        # Calculate each holding period separately.
         for horizon in horizons:
 
             future = df.iloc[
@@ -330,7 +211,6 @@ def backtest_vcp(
             })
 
     return pd.DataFrame(trades)
-
 
 
 # ==========================================
