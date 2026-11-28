@@ -133,7 +133,7 @@ class TestVCPBacktest(unittest.TestCase):
             first_trade["Entry Price"],
             105
         )
-            @patch("pattern_backtest.detect_vcp")
+    @patch("pattern_backtest.detect_vcp")
     def test_invalid_candle_does_not_misalign_entry(
         self,
         mock_detect
