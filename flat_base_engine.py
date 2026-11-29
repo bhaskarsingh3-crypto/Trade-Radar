@@ -4,7 +4,7 @@ import numpy as np
 
 
 # ==========================================
-# FLAT BASE ENGINE - VERSION 1
+# FLAT BASE ENGINE - VERSION 2
 # WEEKLY BASE + DAILY CONFIRMATION
 # ==========================================
 
@@ -129,7 +129,7 @@ def prepare_daily_data(daily_df):
 
 
 # ==========================================
-# 2. PREPARE COMPLETED WEEKLY DATA
+# 2. PREPARE WEEKLY DATA
 # ==========================================
 
 def prepare_weekly_data(daily_df):
@@ -148,21 +148,6 @@ def prepare_weekly_data(daily_df):
         "Close": "last",
         "Volume": "sum"
     }).dropna()
-
-    # Exclude incomplete current week
-    today = pd.Timestamp.now(
-        tz="Asia/Kolkata"
-    ).tz_localize(None).normalize()
-
-    current_week_end = today + pd.Timedelta(
-        days=(4 - today.weekday()) % 7
-    )
-
-    if (
-        len(weekly) > 0
-        and weekly.index[-1].normalize() >= current_week_end
-    ):
-        weekly = weekly.iloc[:-1]
 
     if len(weekly) < MIN_WEEKLY_HISTORY:
         return None
@@ -208,9 +193,11 @@ def get_daily_volume_ratio(df):
 
 def detect_flat_base(daily_df):
     """
-    Weekly base detection with daily breakout confirmation.
+    Detect weekly flat bases and confirm breakouts
+    using completed daily candles.
 
-    Only completed daily and weekly candles are used.
+    The breakout week is excluded from weekly
+    trend calculations and historical base.
     """
 
     daily = prepare_daily_data(daily_df)
@@ -224,9 +211,28 @@ def detect_flat_base(daily_df):
         return None
 
     latest_daily = daily.iloc[-1]
-    latest_weekly = weekly.iloc[-1]
 
-    # Weekly trend confirmation
+    # Identify the Friday ending the signal week
+    signal_date = latest_daily["Date"]
+
+    signal_week_end = (
+        signal_date
+        + pd.Timedelta(
+            days=(4 - signal_date.weekday()) % 7
+        )
+    )
+
+    # Use only weeks completed before signal week
+    weekly_before_signal = weekly[
+        weekly["Date"] < signal_week_end
+    ].copy()
+
+    if len(weekly_before_signal) < MIN_WEEKLY_HISTORY:
+        return None
+
+    latest_weekly = weekly_before_signal.iloc[-1]
+
+    # Weekly trend confirmation using prior week
     weekly_trend_ok = (
         latest_weekly["Close"] > latest_weekly["EMA20"]
         and latest_weekly["EMA20"] > latest_weekly["EMA50"]
@@ -239,18 +245,19 @@ def detect_flat_base(daily_df):
 
     for length in BASE_LENGTHS_WEEKS:
 
-        if len(weekly) < length + 1:
+        if len(weekly_before_signal) < length:
             continue
 
-        # Exclude the latest completed week.
-        # This prevents the breakout week from
-        # contaminating the historical base.
-        base = weekly.iloc[-(length + 1):-1]
+        # Base ends before the signal week
+        base = weekly_before_signal.iloc[-length:]
 
         base_high = float(base["High"].max())
         base_low = float(base["Low"].min())
 
         if base_low <= 0:
+            continue
+
+        if base_high <= base_low:
             continue
 
         base_width = (
@@ -262,10 +269,7 @@ def detect_flat_base(daily_df):
         if base_width > MAX_BASE_WIDTH_PCT:
             continue
 
-        if base_high <= base_low:
-            continue
-
-        # Price position within the base
+        # Price position within historical base
         base_position = (
             (latest_weekly["Close"] - base_low)
             / (base_high - base_low)
@@ -329,6 +333,7 @@ def detect_flat_base(daily_df):
             )
         }
 
+        # Prefer the tightest qualifying base
         if (
             best_setup is None
             or result["Base Width %"] < best_setup["Base Width %"]
