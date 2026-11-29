@@ -1,1 +1,476 @@
 
+
+import pandas as pd
+
+from flat_base_engine import (
+    detect_flat_base
+)
+
+
+# ==========================================
+# FLAT BASE HISTORICAL BACKTEST
+# VERSION 1
+# ==========================================
+
+DEFAULT_HORIZONS = (5, 10, 20, 40)
+
+STOP_MODELS = {
+    "MODEL A - 0.5 ATR": 0.5,
+    "MODEL B - 1.0 ATR": 1.0
+}
+
+MIN_SIGNAL_HISTORY = 350
+
+
+# ==========================================
+# 1. PREPARE BACKTEST DATA
+# ==========================================
+
+def prepare_backtest_data(daily_df):
+
+    if daily_df is None or daily_df.empty:
+        return None
+
+    df = daily_df.copy()
+
+    column_map = {
+        str(col).strip().lower(): col
+        for col in df.columns
+    }
+
+    required = [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+    ]
+
+    if not all(col in column_map for col in required):
+        return None
+
+    rename_map = {
+        column_map[col]: col.title()
+        for col in required
+    }
+
+    df = df.rename(columns=rename_map)
+
+    df["Date"] = pd.to_datetime(
+        df["Date"],
+        errors="coerce"
+    )
+
+    if df["Date"].dt.tz is not None:
+        df["Date"] = (
+            df["Date"]
+            .dt.tz_convert("Asia/Kolkata")
+            .dt.tz_localize(None)
+        )
+
+    for col in [
+        "Open",
+        "High",
+        "Low",
+        "Close",
+        "Volume"
+    ]:
+
+        df[col] = pd.to_numeric(
+            df[col],
+            errors="coerce"
+        )
+
+    df = df.dropna(
+        subset=[
+            "Date",
+            "Open",
+            "High",
+            "Low",
+            "Close",
+            "Volume"
+        ]
+    )
+
+    df = df.sort_values("Date")
+
+    df = df.drop_duplicates(
+        subset=["Date"],
+        keep="last"
+    ).reset_index(drop=True)
+
+    df = df[
+        (df["Close"] > 0)
+        & (df["Open"] > 0)
+        & (df["High"] > 0)
+        & (df["Low"] > 0)
+    ].reset_index(drop=True)
+
+    if len(df) < MIN_SIGNAL_HISTORY + 1:
+        return None
+
+    return df
+
+
+# ==========================================
+# 2. BACKTEST FLAT BASE
+# ==========================================
+
+def backtest_flat_base(
+    daily_df,
+    horizons=DEFAULT_HORIZONS,
+    round_trip_cost_pct=0.25
+):
+
+    if not horizons:
+        raise ValueError("At least one horizon is required.")
+
+    if any(
+        not isinstance(h, int) or h <= 0
+        for h in horizons
+    ):
+        raise ValueError("Horizons must be positive integers.")
+
+    if round_trip_cost_pct < 0:
+        raise ValueError("Trading cost cannot be negative.")
+
+    df = prepare_backtest_data(daily_df)
+
+    if df is None:
+        return pd.DataFrame()
+
+    trades = []
+
+    # Each holding period and stop model
+    # is tested independently.
+    for model_name, atr_multiplier in STOP_MODELS.items():
+
+        for horizon in horizons:
+
+            next_available_index = MIN_SIGNAL_HISTORY
+
+            for signal_index in range(
+                MIN_SIGNAL_HISTORY,
+                len(df) - 1
+            ):
+
+                if signal_index < next_available_index:
+                    continue
+
+                historical_data = df.iloc[
+                    :signal_index + 1
+                ].copy()
+
+                # Detect only from data available
+                # at the historical signal date.
+                setup = detect_flat_base(
+                    historical_data
+                )
+
+                if setup is None:
+                    continue
+
+                if setup["Status"] != "BREAKOUT CONFIRMED":
+                    continue
+
+                pivot = setup.get("Base High")
+                atr = setup.get("Daily ATR14")
+
+                if pivot is None or atr is None:
+                    continue
+
+                if pd.isna(pivot) or pd.isna(atr):
+                    continue
+
+                if pivot <= 0 or atr <= 0:
+                    continue
+
+                # Entry on next session's open
+                entry_index = signal_index + 1
+
+                entry_price = float(
+                    df.iloc[entry_index]["Open"]
+                )
+
+                stop_price = (
+                    float(pivot)
+                    - atr_multiplier * float(atr)
+                )
+
+                if entry_price <= 0 or stop_price <= 0:
+                    continue
+
+                if stop_price >= entry_price:
+                    continue
+
+                # Require complete holding-period data
+                final_index = entry_index + horizon - 1
+
+                if final_index >= len(df):
+                    continue
+
+                exit_price = None
+                exit_date = None
+                exit_reason = None
+                stopped_out = False
+
+                # Check each session for stop loss
+                for day_index in range(
+                    entry_index,
+                    final_index + 1
+                ):
+
+                    candle = df.iloc[day_index]
+
+                    session_open = float(candle["Open"])
+                    session_low = float(candle["Low"])
+
+                    if session_open <= stop_price:
+
+                        exit_price = session_open
+                        exit_date = candle["Date"]
+                        exit_reason = "GAP STOP"
+                        stopped_out = True
+                        break
+
+                    elif session_low <= stop_price:
+
+                        exit_price = stop_price
+                        exit_date = candle["Date"]
+                        exit_reason = "STOP LOSS"
+                        stopped_out = True
+                        break
+
+                # No stop hit: exit at horizon close
+                if exit_price is None:
+
+                    exit_candle = df.iloc[final_index]
+
+                    exit_price = float(
+                        exit_candle["Close"]
+                    )
+
+                    exit_date = exit_candle["Date"]
+                    exit_reason = "TIME EXIT"
+
+                gross_return = (
+                    (exit_price - entry_price)
+                    / entry_price
+                    * 100
+                )
+
+                net_return = (
+                    gross_return - round_trip_cost_pct
+                )
+
+                actual_holding_sessions = (
+                    len(
+                        df.loc[
+                            entry_index:,
+                            "Date"
+                        ]
+                    )
+                    if not stopped_out
+                    else (
+                        df.index.get_loc(
+                            df.index[day_index]
+                        ) - entry_index + 1
+                    )
+                )
+
+                # Store trade
+                trades.append({
+
+                    "Stop Model": model_name,
+
+                    "Holding Sessions": horizon,
+
+                    "Signal Date": df.iloc[
+                        signal_index
+                    ]["Date"],
+
+                    "Entry Date": df.iloc[
+                        entry_index
+                    ]["Date"],
+
+                    "Exit Date": exit_date,
+
+                    "Pattern": setup["Pattern"],
+
+                    "Base Duration Weeks": setup[
+                        "Base Duration Weeks"
+                    ],
+
+                    "Base High": round(
+                        float(pivot), 2
+                    ),
+
+                    "Base Low": setup["Base Low"],
+
+                    "Base Width %": setup[
+                        "Base Width %"
+                    ],
+
+                    "Entry Price": round(
+                        entry_price, 2
+                    ),
+
+                    "Stop Loss": round(
+                        stop_price, 2
+                    ),
+
+                    "Exit Price": round(
+                        exit_price, 2
+                    ),
+
+                    "Exit Reason": exit_reason,
+
+                    "Stopped Out": stopped_out,
+
+                    "Actual Holding Sessions": actual_holding_sessions,
+
+                    "Daily Volume Ratio": setup[
+                        "Daily Volume Ratio"
+                    ],
+
+                    "Gross Return %": round(
+                        gross_return, 2
+                    ),
+
+                    "Trading Cost %": round(
+                        round_trip_cost_pct, 2
+                    ),
+
+                    "Net Return %": round(
+                        net_return, 2
+                    ),
+
+                    "Win": net_return > 0
+
+                })
+
+                # Do not take another signal while
+                # this simulated trade is open.
+                if stopped_out:
+                    next_available_index = (
+                        day_index + 1
+                    )
+                else:
+                    next_available_index = (
+                        final_index + 1
+                    )
+
+    return pd.DataFrame(trades)
+
+
+# ==========================================
+# 3. PERFORMANCE REPORT
+# ==========================================
+
+def flat_base_performance_report(trades):
+
+    if trades is None or trades.empty:
+
+        return pd.DataFrame()
+
+    results = []
+
+    grouped = trades.groupby(
+        [
+            "Stop Model",
+            "Holding Sessions"
+        ]
+    )
+
+    for (model, horizon), group in grouped:
+
+        returns = group["Net Return %"]
+
+        winning_trades = group[
+            returns > 0
+        ]
+
+        losing_trades = group[
+            returns <= 0
+        ]
+
+        gross_profit = winning_trades[
+            "Net Return %"
+        ].sum()
+
+        gross_loss = abs(
+            losing_trades[
+                "Net Return %"
+            ].sum()
+        )
+
+        profit_factor = (
+            gross_profit / gross_loss
+            if gross_loss > 0
+            else None
+        )
+
+        results.append({
+
+            "Stop Model": model,
+
+            "Holding Sessions": horizon,
+
+            "Total Trades": len(group),
+
+            "Stopped Out": int(
+                group["Stopped Out"].sum()
+            ),
+
+            "Winning Trades": len(
+                winning_trades
+            ),
+
+            "Losing Trades": len(
+                losing_trades
+            ),
+
+            "Win Rate %": round(
+                len(winning_trades)
+                / len(group)
+                * 100,
+                2
+            ),
+
+            "Average Return %": round(
+                returns.mean(),
+                2
+            ),
+
+            "Average Win %": (
+                round(
+                    winning_trades[
+                        "Net Return %"
+                    ].mean(),
+                    2
+                )
+                if not winning_trades.empty
+                else 0
+            ),
+
+            "Average Loss %": (
+                round(
+                    losing_trades[
+                        "Net Return %"
+                    ].mean(),
+                    2
+                )
+                if not losing_trades.empty
+                else 0
+            ),
+
+            "Profit Factor": (
+                round(profit_factor, 2)
+                if profit_factor is not None
+                else None
+            )
+
+        })
+
+    return pd.DataFrame(results)
