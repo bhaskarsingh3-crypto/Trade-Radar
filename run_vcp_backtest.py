@@ -48,6 +48,14 @@ def main():
     print(f"Loaded {len(stocks)} Nifty 200 stocks.")
 
     all_trades = []
+    diagnostic_totals = {
+        "confirmed_signals": 0,
+        "cooldown_skipped": 0,
+        "invalid_entry_price": 0,
+        "invalid_signal_values": 0,
+        "no_valid_stops": 0,
+        "accepted_signals": 0
+    }
     failed_stocks = []
 
     # Process each stock
@@ -86,6 +94,14 @@ def main():
                 horizons=HOLDING_PERIODS,
                 round_trip_cost_pct=ROUND_TRIP_COST_PCT
             )
+            stock_diagnostics = trades.attrs.get(
+                "diagnostics", {}
+            )
+
+            for key in diagnostic_totals:
+                diagnostic_totals[key] += stock_diagnostics.get(
+                    key, 0
+                )
 
             if not trades.empty:
 
@@ -104,9 +120,16 @@ def main():
             print(f"Failed: {symbol} - {e}")
             failed_stocks.append(symbol)
 
-    # =====================================
+        # =====================================
     # SAVE BACKTEST RESULTS
     # =====================================
+
+    print("\n========== TOTAL NIFTY 200 VCP DIAGNOSTICS ==========")
+
+    for key, value in diagnostic_totals.items():
+        print(f"{key}: {value}")
+
+    print("====================================================\n")
 
     if all_trades:
 
