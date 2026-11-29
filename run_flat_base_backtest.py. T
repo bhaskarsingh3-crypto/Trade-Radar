@@ -1,1 +1,446 @@
 
+
+import pandas as pd
+
+from pathlib import Path
+
+from zerodha_data import (
+    connect_zerodha,
+    get_historical_data
+)
+
+from instruments import get_instrument_token
+
+from flat_base_backtest import (
+    backtest_flat_base,
+    flat_base_performance_report
+)
+
+
+# ==========================================
+# FLAT BASE HISTORICAL BACKTEST RUNNER
+# VERSION 1
+# ==========================================
+
+HISTORY_DAYS = 1825
+
+HOLDING_PERIODS = (5, 10, 20, 40)
+
+ROUND_TRIP_COST_PCT = 0.25
+
+OUTPUT_DIR = Path("flat_base_backtest_results")
+
+
+# ==========================================
+# FIXED 15-STOCK PILOT BASKET
+# ==========================================
+
+PILOT_STOCKS = [
+
+    "HDFCBANK",
+    "SBIN",
+    "RELIANCE",
+    "INFY",
+    "LT",
+    "BHARTIARTL",
+    "SUNPHARMA",
+    "MARUTI",
+    "ITC",
+    "HINDALCO",
+    "ULTRACEMCO",
+    "POWERGRID",
+    "DLF",
+    "TITAN",
+    "ADANIPORTS"
+
+]
+
+
+# ==========================================
+# 1. CONNECT TO ZERODHA
+# ==========================================
+
+def connect():
+
+    print("\nConnecting to Zerodha...")
+
+    kite, profile = connect_zerodha()
+
+    if kite is None:
+
+        raise RuntimeError(
+            "Zerodha connection failed. "
+            "Check API key and access token."
+        )
+
+    print("Zerodha connection successful.")
+
+    return kite
+
+
+# ==========================================
+# 2. DOWNLOAD HISTORICAL DATA
+# ==========================================
+
+def download_stock_data(kite, symbol):
+
+    print(
+        f"\nDownloading {symbol} "
+        f"historical data..."
+    )
+
+    token = get_instrument_token(
+        kite,
+        symbol
+    )
+
+    if token is None:
+
+        raise ValueError(
+            f"Instrument token not found for {symbol}"
+        )
+
+    candles = get_historical_data(
+        kite,
+        token,
+        interval="day",
+        days=HISTORY_DAYS
+    )
+
+    if not candles:
+
+        raise ValueError(
+            f"No historical data returned for {symbol}"
+        )
+
+    df = pd.DataFrame(candles)
+
+    if df.empty:
+
+        raise ValueError(
+            f"Empty historical data for {symbol}"
+        )
+
+    # Exclude today's incomplete daily candle
+    df["date"] = pd.to_datetime(
+        df["date"],
+        errors="coerce"
+    )
+
+    if df["date"].dt.tz is not None:
+
+        df["date"] = (
+            df["date"]
+            .dt.tz_convert("Asia/Kolkata")
+            .dt.tz_localize(None)
+        )
+
+    today = pd.Timestamp.now(
+        tz="Asia/Kolkata"
+    ).tz_localize(None).normalize()
+
+    df = df[
+        df["date"].dt.normalize() < today
+    ].copy()
+
+    df = df.reset_index(drop=True)
+
+    if df.empty:
+
+        raise ValueError(
+            f"No completed daily candles for {symbol}"
+        )
+
+    print(
+        f"{symbol}: {len(df)} completed daily candles"
+    )
+
+    return df
+
+
+# ==========================================
+# 3. RUN BACKTEST FOR ONE STOCK
+# ==========================================
+
+def run_stock_backtest(symbol, daily_data):
+
+    print(
+        f"\nRunning Flat Base backtest for {symbol}..."
+    )
+
+    trades = backtest_flat_base(
+        daily_data,
+        horizons=HOLDING_PERIODS,
+        round_trip_cost_pct=ROUND_TRIP_COST_PCT
+    )
+
+    if trades.empty:
+
+        print(
+            f"No qualifying trades found for {symbol}."
+        )
+
+        return pd.DataFrame(), pd.DataFrame()
+
+    trades.insert(
+        0,
+        "Symbol",
+        symbol
+    )
+
+    summary = flat_base_performance_report(
+        trades
+    )
+
+    if not summary.empty:
+
+        summary.insert(
+            0,
+            "Symbol",
+            symbol
+        )
+
+    print(
+        f"{symbol}: {len(trades)} simulated trades"
+    )
+
+    return trades, summary
+
+
+# ==========================================
+# 4. MAIN BACKTEST
+# ==========================================
+
+def main():
+
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    print("\n====================================")
+    print("FLAT BASE HISTORICAL BACKTEST")
+    print("====================================")
+
+    print(
+        f"Stocks: {len(PILOT_STOCKS)}"
+    )
+
+    print(
+        f"Historical days: {HISTORY_DAYS}"
+    )
+
+    print(
+        f"Holding periods: {HOLDING_PERIODS}"
+    )
+
+    print(
+        f"Round-trip cost: {ROUND_TRIP_COST_PCT}%"
+    )
+
+    kite = connect()
+
+    all_trades = []
+    all_stock_summaries = []
+    failures = []
+
+    # ==================================
+    # PROCESS EACH STOCK
+    # ==================================
+
+    for position, symbol in enumerate(
+        PILOT_STOCKS,
+        start=1
+    ):
+
+        print("\n------------------------------------")
+
+        print(
+            f"STOCK {position}/{len(PILOT_STOCKS)}: "
+            f"{symbol}"
+        )
+
+        print("------------------------------------")
+
+        try:
+
+            daily_data = download_stock_data(
+                kite,
+                symbol
+            )
+
+            trades, summary = run_stock_backtest(
+                symbol,
+                daily_data
+            )
+
+            if not trades.empty:
+
+                all_trades.append(trades)
+
+            if not summary.empty:
+
+                all_stock_summaries.append(summary)
+
+        except Exception as error:
+
+            print(
+                f"ERROR processing {symbol}: {error}"
+            )
+
+            failures.append({
+
+                "Symbol": symbol,
+
+                "Error": str(error)
+
+            })
+
+    # ==================================
+    # 5. COMBINE RESULTS
+    # ==================================
+
+    if all_trades:
+
+        combined_trades = pd.concat(
+            all_trades,
+            ignore_index=True
+        )
+
+    else:
+
+        combined_trades = pd.DataFrame()
+
+    if all_stock_summaries:
+
+        stock_summary = pd.concat(
+            all_stock_summaries,
+            ignore_index=True
+        )
+
+    else:
+
+        stock_summary = pd.DataFrame()
+
+    # ==================================
+    # 6. OVERALL PERFORMANCE REPORT
+    # ==================================
+
+    if not combined_trades.empty:
+
+        overall_summary = flat_base_performance_report(
+            combined_trades
+        )
+
+    else:
+
+        overall_summary = pd.DataFrame()
+
+    # ==================================
+    # 7. SAVE CSV FILES
+    # ==================================
+
+    trades_path = (
+        OUTPUT_DIR / "flat_base_trades.csv"
+    )
+
+    overall_path = (
+        OUTPUT_DIR / "flat_base_overall_summary.csv"
+    )
+
+    stock_path = (
+        OUTPUT_DIR / "flat_base_stock_summary.csv"
+    )
+
+    failures_path = (
+        OUTPUT_DIR / "flat_base_failures.csv"
+    )
+
+    combined_trades.to_csv(
+        trades_path,
+        index=False
+    )
+
+    overall_summary.to_csv(
+        overall_path,
+        index=False
+    )
+
+    stock_summary.to_csv(
+        stock_path,
+        index=False
+    )
+
+    pd.DataFrame(failures).to_csv(
+        failures_path,
+        index=False
+    )
+
+    # ==================================
+    # 8. FINAL REPORT
+    # ==================================
+
+    print("\n====================================")
+    print("FLAT BASE BACKTEST COMPLETED")
+    print("====================================")
+
+    print(
+        f"Stocks attempted: {len(PILOT_STOCKS)}"
+    )
+
+    print(
+        f"Successful stocks: "
+        f"{len(PILOT_STOCKS) - len(failures)}"
+    )
+
+    print(
+        f"Failed stocks: {len(failures)}"
+    )
+
+    print(
+        f"Total simulated trades: "
+        f"{len(combined_trades)}"
+    )
+
+    print("\nSaved files:")
+
+    print(trades_path)
+
+    print(overall_path)
+
+    print(stock_path)
+
+    print(failures_path)
+
+    if not overall_summary.empty:
+
+        print("\nOVERALL PERFORMANCE:")
+
+        print(
+            overall_summary.to_string(
+                index=False
+            )
+        )
+
+    if failures:
+
+        print("\nSTOCK DOWNLOAD / PROCESSING FAILURES:")
+
+        for failure in failures:
+
+            print(
+                failure["Symbol"],
+                "-",
+                failure["Error"]
+            )
+
+    print("\nBacktest finished.")
+
+
+# ==========================================
+# ENTRY POINT
+# ==========================================
+
+if __name__ == "__main__":
+
+    main()
