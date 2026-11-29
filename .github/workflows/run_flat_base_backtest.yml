@@ -1,1 +1,46 @@
 
+
+name: Flat Base Historical Backtest
+
+on:
+  workflow_dispatch:
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install pandas numpy streamlit kiteconnect requests
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            flat_base_engine.py \
+            flat_base_backtest.py \
+            run_flat_base_backtest.py \
+            zerodha_data.py \
+            instruments.py
+
+      - name: Run Flat Base backtest
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python run_flat_base_backtest.py
+
+      - name: Upload Flat Base backtest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-base-backtest-results
+          path: flat_base_backtest_results/
+          if-no-files-found: warn
