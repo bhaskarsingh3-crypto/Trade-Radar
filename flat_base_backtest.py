@@ -6,7 +6,8 @@ from flat_base_engine import detect_flat_base
 
 # ==========================================
 # FLAT BASE HISTORICAL BACKTEST
-# VERSION 2
+# VERSION 2 - OPTIMISED
+# DETECT EACH HISTORICAL SIGNAL ONLY ONCE
 # ==========================================
 
 DEFAULT_HORIZONS = (5, 10, 20, 40)
@@ -36,8 +37,12 @@ def prepare_backtest_data(daily_df):
     }
 
     required = [
-        "date", "open", "high",
-        "low", "close", "volume"
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
     ]
 
     if not all(col in column_map for col in required):
@@ -63,8 +68,13 @@ def prepare_backtest_data(daily_df):
         )
 
     for col in [
-        "Open", "High", "Low", "Close", "Volume"
+        "Open",
+        "High",
+        "Low",
+        "Close",
+        "Volume"
     ]:
+
         df[col] = pd.to_numeric(
             df[col],
             errors="coerce"
@@ -72,8 +82,12 @@ def prepare_backtest_data(daily_df):
 
     df = df.dropna(
         subset=[
-            "Date", "Open", "High",
-            "Low", "Close", "Volume"
+            "Date",
+            "Open",
+            "High",
+            "Low",
+            "Close",
+            "Volume"
         ]
     )
 
@@ -98,7 +112,63 @@ def prepare_backtest_data(daily_df):
 
 
 # ==========================================
-# 2. BACKTEST FLAT BASE
+# 2. DETECT HISTORICAL SIGNALS ONCE
+# ==========================================
+
+def detect_historical_signals(df):
+
+    signals = {}
+
+    print(
+        "\nDetecting historical Flat Base signals..."
+    )
+
+    total_days = max(
+        len(df) - MIN_SIGNAL_HISTORY - 1,
+        0
+    )
+
+    for signal_index in range(
+        MIN_SIGNAL_HISTORY,
+        len(df) - 1
+    ):
+
+        historical_data = df.iloc[
+            :signal_index + 1
+        ]
+
+        setup = detect_flat_base(
+            historical_data
+        )
+
+        if (
+            setup is not None
+            and setup.get("Status") == "BREAKOUT CONFIRMED"
+        ):
+
+            signals[signal_index] = setup
+
+        completed = (
+            signal_index - MIN_SIGNAL_HISTORY + 1
+        )
+
+        if completed % 100 == 0:
+
+            print(
+                f"Signal detection: "
+                f"{completed}/{total_days} days"
+            )
+
+    print(
+        f"Historical confirmed signals found: "
+        f"{len(signals)}"
+    )
+
+    return signals
+
+
+# ==========================================
+# 3. BACKTEST FLAT BASE
 # ==========================================
 
 def backtest_flat_base(
@@ -130,7 +200,19 @@ def backtest_flat_base(
     if df is None:
         return pd.DataFrame()
 
+    # Important optimisation:
+    # Each historical date is analysed only once.
+    signals = detect_historical_signals(df)
+
+    if not signals:
+        return pd.DataFrame()
+
     trades = []
+
+    # ==================================
+    # Each model and horizon has its
+    # own independent trade sequence.
+    # ==================================
 
     for model_name, atr_multiplier in STOP_MODELS.items():
 
@@ -138,26 +220,9 @@ def backtest_flat_base(
 
             next_available_index = MIN_SIGNAL_HISTORY
 
-            for signal_index in range(
-                MIN_SIGNAL_HISTORY,
-                len(df) - 1
-            ):
+            for signal_index, setup in signals.items():
 
                 if signal_index < next_available_index:
-                    continue
-
-                historical_data = df.iloc[
-                    :signal_index + 1
-                ].copy()
-
-                setup = detect_flat_base(
-                    historical_data
-                )
-
-                if setup is None:
-                    continue
-
-                if setup["Status"] != "BREAKOUT CONFIRMED":
                     continue
 
                 pivot = setup.get("Base High")
@@ -172,6 +237,7 @@ def backtest_flat_base(
                 if pivot <= 0 or atr <= 0:
                     continue
 
+                # Entry on next session's open
                 entry_index = signal_index + 1
 
                 entry_price = float(
@@ -189,6 +255,7 @@ def backtest_flat_base(
                 if stop_price >= entry_price:
                     continue
 
+                # Required holding-period data
                 final_index = (
                     entry_index + horizon - 1
                 )
@@ -203,7 +270,7 @@ def backtest_flat_base(
 
                 actual_holding_sessions = 0
 
-                # Check stop loss on each session
+                # Check stop on every session
                 for day_index in range(
                     entry_index,
                     final_index + 1
@@ -219,6 +286,7 @@ def backtest_flat_base(
                         candle["Low"]
                     )
 
+                    # Gap-down stop
                     if session_open <= stop_price:
 
                         exit_price = session_open
@@ -232,6 +300,7 @@ def backtest_flat_base(
 
                         break
 
+                    # Normal stop
                     elif session_low <= stop_price:
 
                         exit_price = stop_price
@@ -259,6 +328,7 @@ def backtest_flat_base(
 
                     actual_holding_sessions = horizon
 
+                # Calculate returns
                 gross_return = (
                     (exit_price - entry_price)
                     / entry_price
@@ -341,7 +411,7 @@ def backtest_flat_base(
 
                 })
 
-                # Avoid overlapping trades
+                # Prevent overlapping trades
                 if stopped_out:
 
                     next_available_index = (
@@ -358,7 +428,7 @@ def backtest_flat_base(
 
 
 # ==========================================
-# 3. PERFORMANCE REPORT
+# 4. PERFORMANCE REPORT
 # ==========================================
 
 def flat_base_performance_report(trades):
