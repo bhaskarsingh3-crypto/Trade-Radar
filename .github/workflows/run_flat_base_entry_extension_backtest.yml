@@ -1,1 +1,47 @@
 
+
+name: Flat Base Entry Extension Backtest
+
+on:
+  workflow_dispatch:
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install pandas numpy streamlit kiteconnect requests
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            flat_base_engine.py \
+            flat_base_backtest.py \
+            flat_base_entry_extension_backtest.py \
+            run_flat_base_entry_extension_backtest.py \
+            zerodha_data.py \
+            instruments.py
+
+      - name: Run Entry Extension Backtest
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python -u run_flat_base_entry_extension_backtest.py
+
+      - name: Upload Entry Extension Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-base-entry-extension-results
+          path: flat_base_entry_extension_results/
+          if-no-files-found: warn
