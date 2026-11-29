@@ -1,15 +1,12 @@
 
-
 import pandas as pd
 
-from flat_base_engine import (
-    detect_flat_base
-)
+from flat_base_engine import detect_flat_base
 
 
 # ==========================================
 # FLAT BASE HISTORICAL BACKTEST
-# VERSION 1
+# VERSION 2
 # ==========================================
 
 DEFAULT_HORIZONS = (5, 10, 20, 40)
@@ -39,12 +36,8 @@ def prepare_backtest_data(daily_df):
     }
 
     required = [
-        "date",
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume"
+        "date", "open", "high",
+        "low", "close", "volume"
     ]
 
     if not all(col in column_map for col in required):
@@ -70,13 +63,8 @@ def prepare_backtest_data(daily_df):
         )
 
     for col in [
-        "Open",
-        "High",
-        "Low",
-        "Close",
-        "Volume"
+        "Open", "High", "Low", "Close", "Volume"
     ]:
-
         df[col] = pd.to_numeric(
             df[col],
             errors="coerce"
@@ -84,12 +72,8 @@ def prepare_backtest_data(daily_df):
 
     df = df.dropna(
         subset=[
-            "Date",
-            "Open",
-            "High",
-            "Low",
-            "Close",
-            "Volume"
+            "Date", "Open", "High",
+            "Low", "Close", "Volume"
         ]
     )
 
@@ -124,16 +108,22 @@ def backtest_flat_base(
 ):
 
     if not horizons:
-        raise ValueError("At least one horizon is required.")
+        raise ValueError(
+            "At least one horizon is required."
+        )
 
     if any(
         not isinstance(h, int) or h <= 0
         for h in horizons
     ):
-        raise ValueError("Horizons must be positive integers.")
+        raise ValueError(
+            "Horizons must be positive integers."
+        )
 
     if round_trip_cost_pct < 0:
-        raise ValueError("Trading cost cannot be negative.")
+        raise ValueError(
+            "Trading cost cannot be negative."
+        )
 
     df = prepare_backtest_data(daily_df)
 
@@ -142,8 +132,6 @@ def backtest_flat_base(
 
     trades = []
 
-    # Each holding period and stop model
-    # is tested independently.
     for model_name, atr_multiplier in STOP_MODELS.items():
 
         for horizon in horizons:
@@ -162,8 +150,6 @@ def backtest_flat_base(
                     :signal_index + 1
                 ].copy()
 
-                # Detect only from data available
-                # at the historical signal date.
                 setup = detect_flat_base(
                     historical_data
                 )
@@ -186,7 +172,6 @@ def backtest_flat_base(
                 if pivot <= 0 or atr <= 0:
                     continue
 
-                # Entry on next session's open
                 entry_index = signal_index + 1
 
                 entry_price = float(
@@ -204,8 +189,9 @@ def backtest_flat_base(
                 if stop_price >= entry_price:
                     continue
 
-                # Require complete holding-period data
-                final_index = entry_index + horizon - 1
+                final_index = (
+                    entry_index + horizon - 1
+                )
 
                 if final_index >= len(df):
                     continue
@@ -215,7 +201,9 @@ def backtest_flat_base(
                 exit_reason = None
                 stopped_out = False
 
-                # Check each session for stop loss
+                actual_holding_sessions = 0
+
+                # Check stop loss on each session
                 for day_index in range(
                     entry_index,
                     final_index + 1
@@ -223,8 +211,13 @@ def backtest_flat_base(
 
                     candle = df.iloc[day_index]
 
-                    session_open = float(candle["Open"])
-                    session_low = float(candle["Low"])
+                    session_open = float(
+                        candle["Open"]
+                    )
+
+                    session_low = float(
+                        candle["Low"]
+                    )
 
                     if session_open <= stop_price:
 
@@ -232,6 +225,11 @@ def backtest_flat_base(
                         exit_date = candle["Date"]
                         exit_reason = "GAP STOP"
                         stopped_out = True
+
+                        actual_holding_sessions = (
+                            day_index - entry_index + 1
+                        )
+
                         break
 
                     elif session_low <= stop_price:
@@ -240,9 +238,14 @@ def backtest_flat_base(
                         exit_date = candle["Date"]
                         exit_reason = "STOP LOSS"
                         stopped_out = True
+
+                        actual_holding_sessions = (
+                            day_index - entry_index + 1
+                        )
+
                         break
 
-                # No stop hit: exit at horizon close
+                # Time-based exit
                 if exit_price is None:
 
                     exit_candle = df.iloc[final_index]
@@ -254,6 +257,8 @@ def backtest_flat_base(
                     exit_date = exit_candle["Date"]
                     exit_reason = "TIME EXIT"
 
+                    actual_holding_sessions = horizon
+
                 gross_return = (
                     (exit_price - entry_price)
                     / entry_price
@@ -264,22 +269,6 @@ def backtest_flat_base(
                     gross_return - round_trip_cost_pct
                 )
 
-                actual_holding_sessions = (
-                    len(
-                        df.loc[
-                            entry_index:,
-                            "Date"
-                        ]
-                    )
-                    if not stopped_out
-                    else (
-                        df.index.get_loc(
-                            df.index[day_index]
-                        ) - entry_index + 1
-                    )
-                )
-
-                # Store trade
                 trades.append({
 
                     "Stop Model": model_name,
@@ -328,7 +317,9 @@ def backtest_flat_base(
 
                     "Stopped Out": stopped_out,
 
-                    "Actual Holding Sessions": actual_holding_sessions,
+                    "Actual Holding Sessions": (
+                        actual_holding_sessions
+                    ),
 
                     "Daily Volume Ratio": setup[
                         "Daily Volume Ratio"
@@ -350,13 +341,15 @@ def backtest_flat_base(
 
                 })
 
-                # Do not take another signal while
-                # this simulated trade is open.
+                # Avoid overlapping trades
                 if stopped_out:
+
                     next_available_index = (
                         day_index + 1
                     )
+
                 else:
+
                     next_available_index = (
                         final_index + 1
                     )
@@ -371,7 +364,6 @@ def backtest_flat_base(
 def flat_base_performance_report(trades):
 
     if trades is None or trades.empty:
-
         return pd.DataFrame()
 
     results = []
