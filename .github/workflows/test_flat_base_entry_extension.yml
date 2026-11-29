@@ -1,1 +1,35 @@
 
+
+name: Flat Base Entry Extension Tests
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install pandas numpy
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            flat_base_engine.py \
+            flat_base_backtest.py \
+            flat_base_entry_extension_backtest.py \
+            test_flat_base_entry_extension_backtest.py
+
+      - name: Run entry extension tests
+        run: |
+          python test_flat_base_entry_extension_backtest.py
