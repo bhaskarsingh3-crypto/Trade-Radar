@@ -32,6 +32,7 @@ class TestFlatBaseEngine(unittest.TestCase):
         })
 
     def test_empty_data(self):
+
         self.assertIsNone(
             prepare_daily_data(pd.DataFrame())
         )
@@ -132,6 +133,55 @@ class TestFlatBaseEngine(unittest.TestCase):
                 "Status",
                 result
             )
+
+    def test_confirmed_flat_base_breakout(self):
+
+        dates = pd.bdate_range(
+            start="2023-01-02",
+            periods=700
+        )
+
+        # Initial bullish advance
+        first_part = np.linspace(80, 140, 350)
+
+        # Gradual, relatively tight base
+        second_part = np.linspace(140, 150, 350)
+
+        close = np.concatenate([
+            first_part,
+            second_part
+        ])
+
+        # Create breakout on latest session
+        close[-1] = 155
+
+        df = pd.DataFrame({
+            "date": dates,
+            "open": close - 0.5,
+            "high": close + 1,
+            "low": close - 1,
+            "close": close,
+            "volume": [100000] * 699 + [200000]
+        })
+
+        result = detect_flat_base(df)
+
+        self.assertIsNotNone(result)
+
+        self.assertEqual(
+            result["Pattern"],
+            "FLAT BASE"
+        )
+
+        self.assertEqual(
+            result["Status"],
+            "BREAKOUT CONFIRMED"
+        )
+
+        self.assertGreaterEqual(
+            result["Daily Volume Ratio"],
+            1.5
+        )
 
 
 if __name__ == "__main__":
