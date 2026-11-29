@@ -344,7 +344,18 @@ def backtest_vcp(
 
     print("================================================\n")
 
-    return pd.DataFrame(trades)
+        result = pd.DataFrame(trades)
+
+    result.attrs["diagnostics"] = {
+        "confirmed_signals": confirmed_signals,
+        "cooldown_skipped": cooldown_skipped,
+        "invalid_entry_price": invalid_entry_price,
+        "invalid_signal_values": invalid_signal_values,
+        "no_valid_stops": no_valid_stops,
+        "accepted_signals": accepted_signals
+    }
+
+    return result
 
 
 # ==========================================
