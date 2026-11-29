@@ -13,6 +13,10 @@ from flat_base_engine import (
 
 class TestFlatBaseEngine(unittest.TestCase):
 
+    # =====================================
+    # SAMPLE DATA
+    # =====================================
+
     def make_sample_data(self, rows=700):
 
         dates = pd.bdate_range(
@@ -30,6 +34,50 @@ class TestFlatBaseEngine(unittest.TestCase):
             "close": close,
             "volume": [100000] * rows
         })
+
+    def make_base_scenario(
+        self,
+        breakout=False,
+        volume=100000
+    ):
+
+        dates = pd.bdate_range(
+            start="2023-01-02",
+            periods=700
+        )
+
+        # Initial bullish advance
+        first_part = np.linspace(80, 140, 350)
+
+        # Gradual price rise during base formation
+        second_part = np.linspace(140, 149, 350)
+
+        close = np.concatenate([
+            first_part,
+            second_part
+        ])
+
+        # Default final session remains below base high
+        close[-1] = 148.5
+
+        if breakout:
+            close[-1] = 152
+
+        volumes = [100000] * 700
+        volumes[-1] = volume
+
+        return pd.DataFrame({
+            "date": dates,
+            "open": close - 0.2,
+            "high": close + 0.5,
+            "low": close - 0.5,
+            "close": close,
+            "volume": volumes
+        })
+
+    # =====================================
+    # DATA PREPARATION TESTS
+    # =====================================
 
     def test_empty_data(self):
 
@@ -66,6 +114,7 @@ class TestFlatBaseEngine(unittest.TestCase):
         )
 
         self.assertIsNotNone(result)
+
         self.assertIn("EMA20", result.columns)
         self.assertIn("EMA50", result.columns)
         self.assertIn("ATR14", result.columns)
@@ -79,9 +128,15 @@ class TestFlatBaseEngine(unittest.TestCase):
         weekly = prepare_weekly_data(daily)
 
         self.assertIsNotNone(weekly)
+
         self.assertIn("EMA20", weekly.columns)
         self.assertIn("EMA50", weekly.columns)
+
         self.assertGreaterEqual(len(weekly), 65)
+
+    # =====================================
+    # VOLUME TESTS
+    # =====================================
 
     def test_volume_ratio(self):
 
@@ -89,7 +144,10 @@ class TestFlatBaseEngine(unittest.TestCase):
             self.make_sample_data(100)
         )
 
-        daily.loc[daily.index[-1], "Volume"] = 200000
+        daily.loc[
+            daily.index[-1],
+            "Volume"
+        ] = 200000
 
         result = get_daily_volume_ratio(daily)
 
@@ -105,6 +163,10 @@ class TestFlatBaseEngine(unittest.TestCase):
         self.assertIsNone(
             get_daily_volume_ratio(daily)
         )
+
+    # =====================================
+    # BASIC DETECTION TEST
+    # =====================================
 
     def test_flat_base_output(self):
 
@@ -134,35 +196,16 @@ class TestFlatBaseEngine(unittest.TestCase):
                 result
             )
 
+    # =====================================
+    # CONFIRMED BREAKOUT TEST
+    # =====================================
+
     def test_confirmed_flat_base_breakout(self):
 
-        dates = pd.bdate_range(
-            start="2023-01-02",
-            periods=700
+        df = self.make_base_scenario(
+            breakout=True,
+            volume=200000
         )
-
-        # Initial bullish advance
-        first_part = np.linspace(80, 140, 350)
-
-        # Gradual, relatively tight base
-        second_part = np.linspace(140, 150, 350)
-
-        close = np.concatenate([
-            first_part,
-            second_part
-        ])
-
-        # Create breakout on latest session
-        close[-1] = 155
-
-        df = pd.DataFrame({
-            "date": dates,
-            "open": close - 0.5,
-            "high": close + 1,
-            "low": close - 1,
-            "close": close,
-            "volume": [100000] * 699 + [200000]
-        })
 
         result = detect_flat_base(df)
 
@@ -181,6 +224,84 @@ class TestFlatBaseEngine(unittest.TestCase):
         self.assertGreaterEqual(
             result["Daily Volume Ratio"],
             1.5
+        )
+
+    # =====================================
+    # FALSE BREAKOUT TEST
+    # =====================================
+
+    def test_false_breakout(self):
+
+        df = self.make_base_scenario(
+            breakout=False,
+            volume=200000
+        )
+
+        result = detect_flat_base(df)
+
+        self.assertIsNotNone(result)
+
+        self.assertEqual(
+            result["Status"],
+            "BASE FORMING - WAIT FOR BREAKOUT"
+        )
+
+    # =====================================
+    # LOW VOLUME BREAKOUT TEST
+    # =====================================
+
+    def test_low_volume_breakout(self):
+
+        df = self.make_base_scenario(
+            breakout=True,
+            volume=120000
+        )
+
+        result = detect_flat_base(df)
+
+        self.assertIsNotNone(result)
+
+        self.assertEqual(
+            result["Status"],
+            "BREAKOUT - VOLUME NOT CONFIRMED"
+        )
+
+        self.assertLess(
+            result["Daily Volume Ratio"],
+            1.5
+        )
+
+    # =====================================
+    # WEEKLY LOOK-AHEAD TEST
+    # =====================================
+
+    def test_breakout_week_excluded_from_base(self):
+
+        df = self.make_base_scenario(
+            breakout=True,
+            volume=200000
+        )
+
+        # Make breakout week's high unusually large
+        df.loc[
+            df.index[-1],
+            "high"
+        ] = 180
+
+        result = detect_flat_base(df)
+
+        self.assertIsNotNone(result)
+
+        # Historical base must not include
+        # the breakout week's high of 180
+        self.assertLess(
+            result["Base High"],
+            180
+        )
+
+        self.assertEqual(
+            result["Status"],
+            "BREAKOUT CONFIRMED"
         )
 
 
