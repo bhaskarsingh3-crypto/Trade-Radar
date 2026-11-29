@@ -1,5 +1,4 @@
 
-
 import unittest
 import pandas as pd
 import numpy as np
@@ -33,7 +32,6 @@ class TestFlatBaseEngine(unittest.TestCase):
         })
 
     def test_empty_data(self):
-
         self.assertIsNone(
             prepare_daily_data(pd.DataFrame())
         )
@@ -62,57 +60,56 @@ class TestFlatBaseEngine(unittest.TestCase):
 
     def test_daily_data_preparation(self):
 
-        df = self.make_sample_data()
-
-        result = prepare_daily_data(df)
+        result = prepare_daily_data(
+            self.make_sample_data()
+        )
 
         self.assertIsNotNone(result)
-
         self.assertIn("EMA20", result.columns)
         self.assertIn("EMA50", result.columns)
         self.assertIn("ATR14", result.columns)
 
     def test_weekly_data_preparation(self):
 
-        df = self.make_sample_data()
-
-        daily = prepare_daily_data(df)
+        daily = prepare_daily_data(
+            self.make_sample_data()
+        )
 
         weekly = prepare_weekly_data(daily)
 
         self.assertIsNotNone(weekly)
-
         self.assertIn("EMA20", weekly.columns)
         self.assertIn("EMA50", weekly.columns)
-
         self.assertGreaterEqual(len(weekly), 65)
 
     def test_volume_ratio(self):
 
-        df = self.make_sample_data(100)
+        daily = prepare_daily_data(
+            self.make_sample_data(100)
+        )
 
-        df.loc[79, "volume"] = 200000
+        daily.loc[daily.index[-1], "Volume"] = 200000
 
-        result = get_daily_volume_ratio(df)
+        result = get_daily_volume_ratio(daily)
 
-        self.assertIsNotNone(result)
-        self.assertGreater(result, 1.0)
+        self.assertEqual(result, 2.0)
 
     def test_missing_volume_data(self):
 
         df = self.make_sample_data(100)
-
         df["volume"] = 0
 
+        daily = prepare_daily_data(df)
+
         self.assertIsNone(
-            get_daily_volume_ratio(df)
+            get_daily_volume_ratio(daily)
         )
 
-    def test_flat_base_returns_valid_result_or_none(self):
+    def test_flat_base_output(self):
 
-        df = self.make_sample_data()
-
-        result = detect_flat_base(df)
+        result = detect_flat_base(
+            self.make_sample_data()
+        )
 
         if result is not None:
 
