@@ -342,9 +342,8 @@ def backtest_vcp(
 
     print(f"\nTotal trade records generated: {len(trades)}")
 
-    print("================================================\n")
-
-        result = pd.DataFrame(trades)
+    print("================================================\n")   
+    result = pd.DataFrame(trades)
 
     result.attrs["diagnostics"] = {
         "confirmed_signals": confirmed_signals,
