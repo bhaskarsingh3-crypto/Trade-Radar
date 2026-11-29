@@ -1,3 +1,4 @@
+
 name: Swing Backtest Python Check
 
 on:
@@ -25,7 +26,7 @@ jobs:
         run: pip install pandas numpy
 
       - name: Check Python syntax
-        run: python -m py_compile swing_backtest.py test_swing_backtest.py pattern_engine.py test_pattern_engine.py pattern_backtest.py test_pattern_backtest.py
+        run: python -m py_compile swing_backtest.py test_swing_backtest.py pattern_engine.py test_pattern_engine.py pattern_backtest.py test_pattern_backtest.py flat_base_engine.py test_flat_base_engine.py
 
       - name: Test swing backtest module
         run: python test_swing_backtest.py
@@ -35,3 +36,6 @@ jobs:
 
       - name: Test VCP backtest module
         run: python test_pattern_backtest.py
+
+      - name: Test Flat Base engine
+        run: python test_flat_base_engine.py
