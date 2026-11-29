@@ -139,7 +139,7 @@ def main():
 
         try:
 
-            token = get_instrument_token(symbol)
+            token = get_instrument_token(kite, symbol)
 
             if not token:
                 raise ValueError(
