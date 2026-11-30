@@ -24,6 +24,9 @@ HORIZONS = (5, 10, 20, 40)
 ROUND_TRIP_COST_PCT = 0.25
 
 PILOT_STOCKS = [
+
+PILOT_STOCKS = [
+    # Original 15 stocks
     "HDFCBANK",
     "SBIN",
     "RELIANCE",
@@ -39,6 +42,55 @@ PILOT_STOCKS = [
     "DLF",
     "TITAN",
     "ADANIPORTS",
+
+    # Additional banking and financial stocks
+    "ICICIBANK",
+    "AXISBANK",
+    "KOTAKBANK",
+    "INDUSINDBK",
+    "BANKBARODA",
+    "CANBK",
+    "PNB",
+    "BAJFINANCE",
+    "BAJAJFINSV",
+
+    # Additional IT stocks
+    "TCS",
+    "HCLTECH",
+    "WIPRO",
+    "TECHM",
+    "LTIM",
+
+    # Energy and utilities
+    "ONGC",
+    "COALINDIA",
+    "NTPC",
+    "BPCL",
+    "IOC",
+    "GAIL",
+    "TATAPOWER",
+
+    # Automobile stocks
+    "M&M",
+    "EICHERMOT",
+    "BAJAJ-AUTO",
+    "TVSMOTOR",
+
+    # Consumer and retail
+    "HINDUNILVR",
+    "ASIANPAINT",
+    "NESTLEIND",
+    "TRENT",
+
+    # Healthcare
+    "CIPLA",
+    "DRREDDY",
+    "DIVISLAB",
+    "APOLLOHOSP",
+
+    # Industrial and defence
+    "SIEMENS",
+    "BEL",
 ]
 
 OUTPUT_DIR = Path("flat_base_entry_extension_results")
