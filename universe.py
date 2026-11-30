@@ -4,13 +4,59 @@ import requests
 from io import StringIO
 
 
-def get_nifty200_stocks():
+# Alternative API using NSE-sourced index constituents
+NIFTY200_API = (
+    "https://api.dharun.dev/v1/indices/nifty-200"
+)
 
-    urls = [
-        "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv",
-        "https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv",
-        "https://archives.nseindia.com/content/indices/ind_nifty200list.csv"
+
+def clean_symbols(symbols):
+
+    stocks = [
+        str(symbol).strip().upper()
+        for symbol in symbols
+        if symbol
     ]
+
+    stocks = list(dict.fromkeys(stocks))
+
+    if len(stocks) < 180:
+        raise ValueError(
+            f"Insufficient Nifty 200 stocks: {len(stocks)}"
+        )
+
+    return stocks
+
+
+def get_nifty200_from_api():
+
+    response = requests.get(
+        NIFTY200_API,
+        headers={"User-Agent": "TradeRadar/1.0"},
+        timeout=20
+    )
+
+    response.raise_for_status()
+
+    body = response.json()
+
+    members = body.get("data", {}).get("members", [])
+
+    if not members:
+        raise ValueError(
+            "Nifty 200 API returned no constituents"
+        )
+
+    symbols = [
+        member.get("symbol")
+        for member in members
+        if member.get("symbol")
+    ]
+
+    return clean_symbols(symbols)
+
+
+def get_nifty200_from_csv(url):
 
     headers = {
         "User-Agent": (
@@ -22,51 +68,62 @@ def get_nifty200_stocks():
         "Referer": "https://www.nseindia.com/"
     }
 
+    response = requests.get(
+        url,
+        headers=headers,
+        timeout=20
+    )
+
+    response.raise_for_status()
+
+    df = pd.read_csv(StringIO(response.text))
+
+    symbol_column = next(
+        (
+            col for col in df.columns
+            if str(col).strip().lower() == "symbol"
+        ),
+        None
+    )
+
+    if symbol_column is None:
+        raise ValueError("Symbol column not found")
+
+    return clean_symbols(df[symbol_column].dropna())
+
+
+def get_nifty200_stocks():
+
     errors = []
+
+    # Try the alternative API first.
+    try:
+        stocks = get_nifty200_from_api()
+        print(
+            f"Nifty 200 loaded from alternative API: "
+            f"{len(stocks)} stocks"
+        )
+        return stocks
+
+    except Exception as e:
+        errors.append(f"Alternative API: {str(e)}")
+
+    # Retain all three original official sources.
+    urls = [
+        "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv",
+        "https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv",
+        "https://archives.nseindia.com/content/indices/ind_nifty200list.csv"
+    ]
 
     for url in urls:
 
         try:
-            response = requests.get(
-                url,
-                headers=headers,
-                timeout=20
+            stocks = get_nifty200_from_csv(url)
+
+            print(
+                f"Nifty 200 loaded from {url}: "
+                f"{len(stocks)} stocks"
             )
-
-            response.raise_for_status()
-
-            df = pd.read_csv(StringIO(response.text))
-
-            symbol_column = next(
-                (
-                    col for col in df.columns
-                    if str(col).strip().lower() == "symbol"
-                ),
-                None
-            )
-
-            if symbol_column is None:
-                raise ValueError("Symbol column not found")
-
-            stocks = (
-                df[symbol_column]
-                .dropna()
-                .astype(str)
-                .str.strip()
-                .str.upper()
-                .unique()
-                .tolist()
-            )
-
-            stocks = [
-                stock for stock in stocks
-                if stock and stock != "NAN"
-            ]
-
-            if len(stocks) < 180:
-                raise ValueError(
-                    f"Only {len(stocks)} stocks loaded"
-                )
 
             return stocks
 
