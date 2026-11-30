@@ -1,5 +1,4 @@
 
-
 import pandas as pd
 from pathlib import Path
 
@@ -18,79 +17,24 @@ from flat_base_entry_extension_backtest import (
 # ==========================================
 
 HISTORY_DAYS = 1825
-
 HORIZONS = (5, 10, 20, 40)
-
 ROUND_TRIP_COST_PCT = 0.25
 
 PILOT_STOCKS = [
-
-PILOT_STOCKS = [
-    # Original 15 stocks
-    "HDFCBANK",
-    "SBIN",
-    "RELIANCE",
-    "INFY",
-    "LT",
-    "BHARTIARTL",
-    "SUNPHARMA",
-    "MARUTI",
-    "ITC",
-    "HINDALCO",
-    "ULTRACEMCO",
-    "POWERGRID",
-    "DLF",
-    "TITAN",
-    "ADANIPORTS",
-
-    # Additional banking and financial stocks
-    "ICICIBANK",
-    "AXISBANK",
-    "KOTAKBANK",
-    "INDUSINDBK",
-    "BANKBARODA",
-    "CANBK",
-    "PNB",
-    "BAJFINANCE",
+    "HDFCBANK", "SBIN", "RELIANCE", "INFY", "LT",
+    "BHARTIARTL", "SUNPHARMA", "MARUTI", "ITC",
+    "HINDALCO", "ULTRACEMCO", "POWERGRID", "DLF",
+    "TITAN", "ADANIPORTS",
+    "ICICIBANK", "AXISBANK", "KOTAKBANK", "INDUSINDBK",
+    "BANKBARODA", "CANBK", "PNB", "BAJFINANCE",
     "BAJAJFINSV",
-
-    # Additional IT stocks
-    "TCS",
-    "HCLTECH",
-    "WIPRO",
-    "TECHM",
-    "LTIM",
-
-    # Energy and utilities
-    "ONGC",
-    "COALINDIA",
-    "NTPC",
-    "BPCL",
-    "IOC",
-    "GAIL",
-    "TATAPOWER",
-
-    # Automobile stocks
-    "M&M",
-    "EICHERMOT",
-    "BAJAJ-AUTO",
-    "TVSMOTOR",
-
-    # Consumer and retail
-    "HINDUNILVR",
-    "ASIANPAINT",
-    "NESTLEIND",
-    "TRENT",
-
-    # Healthcare
-    "CIPLA",
-    "DRREDDY",
-    "DIVISLAB",
-    "APOLLOHOSP",
-
-    # Industrial and defence
-    "SIEMENS",
-    "BEL",
+    "TCS", "HCLTECH", "WIPRO", "TECHM", "LTIM",
+    "ONGC", "COALINDIA", "NTPC", "BPCL", "IOC",
+    "GAIL", "TATAPOWER",
+    "M&M", "EICHERMOT", "BAJAJ-AUTO", "TVSMOTOR",
+    "HINDUNILVR", "ASIANPAINT", "NESTLEIND", "TRENT",
+    "CIPLA", "DRREDDY", "DIVISLAB", "APOLLOHOSP",
+    "SIEMENS", "BEL",
 ]
 
 OUTPUT_DIR = Path("flat_base_entry_extension_results")
@@ -157,10 +101,7 @@ def create_stock_summary(trades):
 
 def main():
 
-    OUTPUT_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     print("=" * 60)
     print("STARTING FLAT BASE ENTRY EXTENSION EXPERIMENT")
@@ -185,9 +126,7 @@ def main():
     for number, symbol in enumerate(PILOT_STOCKS, start=1):
 
         print("\n" + "-" * 50)
-        print(
-            f"[{number}/{len(PILOT_STOCKS)}] Processing {symbol}"
-        )
+        print(f"[{number}/{len(PILOT_STOCKS)}] Processing {symbol}")
 
         try:
 
@@ -215,10 +154,7 @@ def main():
                 print("Empty historical dataframe.")
                 continue
 
-            print(
-                "Historical candles:",
-                len(daily_df)
-            )
+            print("Historical candles:", len(daily_df))
 
             trades = backtest_entry_extension(
                 daily_df,
@@ -231,43 +167,26 @@ def main():
                 continue
 
             trades["Symbol"] = symbol
-
             all_trades.append(trades)
 
-            print(
-                "Simulated trades:",
-                len(trades)
-            )
+            print("Simulated trades:", len(trades))
 
         except Exception as error:
 
-            print(
-                f"ERROR processing {symbol}: {error}"
-            )
+            print(f"ERROR processing {symbol}: {error}")
 
             failures.append({
                 "Symbol": symbol,
                 "Error": str(error),
             })
 
-    # ======================================
-    # COMBINE RESULTS
-    # ======================================
-
     if all_trades:
-
         combined_trades = pd.concat(
             all_trades,
             ignore_index=True
         )
-
     else:
-
         combined_trades = pd.DataFrame()
-
-    # ======================================
-    # OVERALL SUMMARY
-    # ======================================
 
     if not combined_trades.empty:
 
@@ -280,15 +199,10 @@ def main():
         )
 
     else:
-
         overall_summary = pd.DataFrame()
         stock_summary = pd.DataFrame()
 
     failures_df = pd.DataFrame(failures)
-
-    # ======================================
-    # SAVE CSV FILES
-    # ======================================
 
     combined_trades.to_csv(
         OUTPUT_DIR / "entry_extension_trades.csv",
@@ -310,18 +224,11 @@ def main():
         index=False
     )
 
-    # ======================================
-    # FINAL REPORT
-    # ======================================
-
     print("\n" + "=" * 60)
     print("ENTRY EXTENSION EXPERIMENT COMPLETED")
     print("=" * 60)
 
-    print(
-        "Stocks processed:",
-        len(PILOT_STOCKS)
-    )
+    print("Stocks processed:", len(PILOT_STOCKS))
 
     print(
         "Stocks with trades:",
@@ -330,15 +237,8 @@ def main():
         else 0
     )
 
-    print(
-        "Total simulated trades:",
-        len(combined_trades)
-    )
-
-    print(
-        "Stocks with errors:",
-        len(failures_df)
-    )
+    print("Total simulated trades:", len(combined_trades))
+    print("Stocks with errors:", len(failures_df))
 
     print("\nResults saved in:")
     print(OUTPUT_DIR)
@@ -350,7 +250,6 @@ def main():
     print("- entry_extension_failures.csv")
 
     if not overall_summary.empty:
-
         print("\nOVERALL PERFORMANCE:")
         print(overall_summary.to_string(index=False))
 
