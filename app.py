@@ -3,7 +3,7 @@ import pandas as pd
 import numpy as np
 
 from kiteconnect import KiteConnect
-from zerodha_data import connect_zerodha, get_historical_data
+from zerodha_data import connect_zerodha, get_historical_data, get_live_prices
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from strategy import (
@@ -954,6 +954,17 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
                     })
 
                 progress.progress((i + 1) / len(stocks))
+                
+            # Fetch live CMP separately after technical scanning.
+            # This does not change completed-candle calculations.
+            live_prices = get_live_prices(kite, stocks)
+
+            for result in results:
+                symbol = result.get("Stock")
+
+                if symbol:
+                    result["Live CMP"] = live_prices.get(symbol)
+
 
             results_df = pd.DataFrame(results)
 
@@ -992,7 +1003,7 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
 # TRADE RADAR DASHBOARD
 # Display previously saved results after every page refresh
 # --------------------------------------------------
-
+            
 results_df = scan_store["results"]
 
 if results_df is not None:
@@ -1501,13 +1512,28 @@ if results_df is not None:
 
                 col1, col2 = st.columns(2)
 
+                
                 with col1:
-                    st.markdown("**CURRENT PRICE**")
-                    st.markdown(
-                        f"### {card_value(row.get('Price'), prefix='₹')}"
+                    st.markdown("**LIVE CMP**")
+                    live_cmp = row.get("Live CMP")
+
+                    if pd.notna(live_cmp):
+                        st.markdown(
+                            f"### {card_value(live_cmp, prefix='₹')}"
+                        )
+                    else:
+                        st.markdown(
+                            f"### {card_value(row.get('Price'), prefix='₹')}"
+                        )
+                        st.caption("Live CMP unavailable — showing candle close")
+
+                    st.caption(
+                        f"Completed candle close: "
+                        f"{card_value(row.get('Price'), prefix='₹')}"
                     )
 
                     st.markdown("**ENTRY TRIGGER**")
+
                     st.markdown(
                         f"<span style='color:#2563EB;font-size:22px;"
                         f"font-weight:800;'>"
