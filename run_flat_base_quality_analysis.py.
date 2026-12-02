@@ -112,12 +112,17 @@ def create_overall_summary(trades):
 
     grouped = trades.groupby(
         [
+            "Base Duration Weeks",
             "Stop Model",
             "Holding Sessions"
         ]
     )
 
-    for (model, horizon), group in grouped:
+    for (
+        base_length,
+        model,
+        horizon
+    ), group in grouped:
 
         returns = group["Net Return %"]
 
@@ -134,36 +139,22 @@ def create_overall_summary(trades):
         )
 
         results.append({
-
+            "Base Duration Weeks": base_length,
             "Stop Model": model,
-
             "Holding Sessions": horizon,
-
             "Total Trades": len(group),
-
             "Winning Trades": len(winners),
-
             "Losing Trades": len(losers),
-
-            "Stopped Out": int(
-                group["Stopped Out"].sum()
-            ),
-
+            "Stopped Out": int(group["Stopped Out"].sum()),
             "Win Rate %": round(
-                len(winners) / len(group) * 100,
-                2
+                len(winners) / len(group) * 100, 2
             ),
-
-            "Average Return %": round(
-                returns.mean(), 2
-            ),
-
+            "Average Return %": round(returns.mean(), 2),
             "Profit Factor": (
                 round(profit_factor, 2)
                 if profit_factor is not None
                 else None
             )
-
         })
 
     return pd.DataFrame(results)
