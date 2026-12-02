@@ -1,46 +1,380 @@
 
+import os
+import pandas as pd
+from pathlib import Path
 
-name: Flat Base Quality Analysis
+from zerodha_data import (
+    connect_zerodha,
+    get_historical_data
+)
 
-on:
-  workflow_dispatch:
+from instruments import get_instrument_token
 
-jobs:
-  quality-analysis:
-    runs-on: ubuntu-latest
+from flat_base_quality_backtest import (
+    backtest_flat_base_quality,
+    flat_base_quality_performance_report,
+    flat_base_quality_bucket_report
+)
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
+# ==========================================
+# FLAT BASE QUALITY ANALYSIS
+# PHASE 1 - 50 STOCK RESEARCH
+# Independent research runner
+# ==========================================
 
-      - name: Install dependencies
-        run: |
-          pip install pandas numpy streamlit kiteconnect requests
+HISTORY_DAYS = 1825
 
-      - name: Check Python syntax
-        run: |
-          python -m py_compile \
-            flat_base_quality_engine.py \
-            flat_base_quality_backtest.py \
-            run_flat_base_quality_analysis.py \
-            zerodha_data.py \
-            instruments.py
+HOLDING_PERIODS = (5, 10, 20, 40)
 
-      - name: Run Flat Base Quality Analysis
-        env:
-          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
-          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
-        run: python run_flat_base_quality_analysis.py
+ROUND_TRIP_COST_PCT = 0.25
 
-      - name: Upload Quality Analysis Results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: flat-base-quality-analysis-results
-          path: flat_base_quality_results/
-          if-no-files-found: warn
+OUTPUT_DIR = Path("flat_base_quality_results")
+
+
+# ==========================================
+# FIXED 50-STOCK RESEARCH BASKET
+# ==========================================
+
+PILOT_STOCKS = [
+    "HDFCBANK", "SBIN", "RELIANCE", "INFY", "LT",
+    "BHARTIARTL", "SUNPHARMA", "MARUTI", "ITC",
+    "HINDALCO", "ULTRACEMCO", "POWERGRID", "DLF",
+    "TITAN", "ADANIPORTS",
+
+    "ICICIBANK", "AXISBANK", "KOTAKBANK", "INDUSINDBK",
+    "BANKBARODA", "CANBK", "PNB", "BAJFINANCE",
+    "BAJAJFINSV",
+
+    "TCS", "HCLTECH", "WIPRO", "TECHM", "LTIM",
+
+    "ONGC", "COALINDIA", "NTPC", "BPCL", "IOC",
+    "GAIL", "TATAPOWER",
+
+    "M&M", "EICHERMOT", "BAJAJ-AUTO", "TVSMOTOR",
+
+    "HINDUNILVR", "ASIANPAINT", "NESTLEIND", "TRENT",
+
+    "CIPLA", "DRREDDY", "DIVISLAB", "APOLLOHOSP",
+
+    "SIEMENS", "BEL"
+]
+
+
+# ==========================================
+# 1. OVERALL PERFORMANCE SUMMARY
+# ==========================================
+
+def create_overall_summary(trades):
+
+    if trades is None or trades.empty:
+        return pd.DataFrame()
+
+    results = []
+
+    grouped = trades.groupby(
+        [
+            "Base Duration Weeks",
+            "Stop Model",
+            "Holding Sessions"
+        ]
+    )
+
+    for (
+        base_length,
+        model,
+        horizon
+    ), group in grouped:
+
+        returns = group["Net Return %"]
+
+        winners = returns[returns > 0]
+        losers = returns[returns <= 0]
+
+        gross_profit = winners.sum()
+        gross_loss = abs(losers.sum())
+
+        profit_factor = (
+            gross_profit / gross_loss
+            if gross_loss > 0
+            else None
+        )
+
+        results.append({
+            "Base Duration Weeks": base_length,
+            "Stop Model": model,
+            "Holding Sessions": horizon,
+            "Total Trades": len(group),
+            "Winning Trades": len(winners),
+            "Losing Trades": len(losers),
+            "Stopped Out": int(group["Stopped Out"].sum()),
+            "Win Rate %": round(
+                len(winners) / len(group) * 100, 2
+            ),
+            "Average Return %": round(
+                returns.mean(), 2
+            ),
+            "Profit Factor": (
+                round(profit_factor, 2)
+                if profit_factor is not None
+                else None
+            )
+        })
+
+    return pd.DataFrame(results)
+
+
+# ==========================================
+# 2. MAIN ANALYSIS
+# ==========================================
+
+def main():
+
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    # Pilot control: 1, 5 or 50 stocks.
+    stock_limit = int(
+        os.getenv("QUALITY_STOCK_LIMIT", "50")
+    )
+
+    if stock_limit not in (1, 5, 50):
+        raise ValueError(
+            "QUALITY_STOCK_LIMIT must be 1, 5, or 50"
+        )
+
+    stocks_to_process = PILOT_STOCKS[:stock_limit]
+
+    print("\n====================================")
+    print("FLAT BASE QUALITY ANALYSIS")
+    print("PHASE 1 - INDEPENDENT RESEARCH")
+    print("====================================")
+
+    print("Stocks selected:", len(stocks_to_process))
+    print("Historical days:", HISTORY_DAYS)
+    print("Holding periods:", HOLDING_PERIODS)
+    print("Round-trip cost:", ROUND_TRIP_COST_PCT, "%")
+
+    print("\nConnecting to Zerodha...")
+
+    kite, profile = connect_zerodha()
+
+    if kite is None:
+        print("ERROR: Zerodha connection failed.")
+        return
+
+    print("Zerodha connected successfully.")
+
+    all_trades = []
+    all_stock_summaries = []
+    failed_stocks = []
+    no_trade_stocks = []
+
+    # ==================================
+    # PROCESS SELECTED STOCKS
+    # ==================================
+
+    for index, symbol in enumerate(
+        stocks_to_process,
+        start=1
+    ):
+
+        print(
+            f"\n[{index}/{len(stocks_to_process)}] "
+            f"Processing {symbol}...",
+            flush=True
+        )
+
+        try:
+
+            token = get_instrument_token(
+                kite,
+                symbol
+            )
+
+            if token is None:
+
+                failed_stocks.append({
+                    "Symbol": symbol,
+                    "Error": "Instrument token not found"
+                })
+
+                continue
+
+            candles = get_historical_data(
+                kite,
+                token,
+                interval="day",
+                days=HISTORY_DAYS
+            )
+
+            df = pd.DataFrame(candles)
+
+            if df.empty:
+
+                failed_stocks.append({
+                    "Symbol": symbol,
+                    "Error": "No historical data"
+                })
+
+                continue
+
+            trades = backtest_flat_base_quality(
+                df,
+                horizons=HOLDING_PERIODS,
+                round_trip_cost_pct=ROUND_TRIP_COST_PCT
+            )
+
+            if trades.empty:
+
+                no_trade_stocks.append({
+                    "Symbol": symbol,
+                    "Result": "No qualifying trades"
+                })
+
+                print("No qualifying trades found.")
+                continue
+
+            trades.insert(0, "Symbol", symbol)
+
+            all_trades.append(trades)
+
+            summary = flat_base_quality_performance_report(
+                trades
+            )
+
+            if not summary.empty:
+
+                summary.insert(0, "Symbol", symbol)
+                all_stock_summaries.append(summary)
+
+            print(
+                f"{symbol}: {len(trades)} simulated trade records",
+                flush=True
+            )
+
+        except Exception as error:
+
+            print(
+                f"ERROR processing {symbol}: {error}",
+                flush=True
+            )
+
+            failed_stocks.append({
+                "Symbol": symbol,
+                "Error": str(error)
+            })
+
+    # ==================================
+    # COMBINE RESULTS
+    # ==================================
+
+    combined_trades = (
+        pd.concat(all_trades, ignore_index=True)
+        if all_trades
+        else pd.DataFrame()
+    )
+
+    stock_summary = (
+        pd.concat(all_stock_summaries, ignore_index=True)
+        if all_stock_summaries
+        else pd.DataFrame()
+    )
+
+    # ==================================
+    # GENERATE REPORTS
+    # ==================================
+
+    overall_summary = create_overall_summary(
+        combined_trades
+    )
+
+    duration_summary = (
+        flat_base_quality_performance_report(
+            combined_trades
+        )
+    )
+
+    quality_bucket_summary = (
+        flat_base_quality_bucket_report(
+            combined_trades
+        )
+    )
+
+    # ==================================
+    # SAVE CSV RESULTS
+    # ==================================
+
+    combined_trades.to_csv(
+        OUTPUT_DIR / "quality_trades.csv",
+        index=False
+    )
+
+    overall_summary.to_csv(
+        OUTPUT_DIR / "quality_overall_summary.csv",
+        index=False
+    )
+
+    duration_summary.to_csv(
+        OUTPUT_DIR / "quality_duration_summary.csv",
+        index=False
+    )
+
+    quality_bucket_summary.to_csv(
+        OUTPUT_DIR / "quality_bucket_summary.csv",
+        index=False
+    )
+
+    stock_summary.to_csv(
+        OUTPUT_DIR / "quality_stock_summary.csv",
+        index=False
+    )
+
+    pd.DataFrame(failed_stocks).to_csv(
+        OUTPUT_DIR / "quality_failures.csv",
+        index=False
+    )
+
+    pd.DataFrame(no_trade_stocks).to_csv(
+        OUTPUT_DIR / "quality_no_trade_stocks.csv",
+        index=False
+    )
+
+    # ==================================
+    # FINAL REPORT
+    # ==================================
+
+    print("\n====================================")
+    print("QUALITY ANALYSIS COMPLETED")
+    print("====================================")
+
+    print("Stocks attempted:", len(stocks_to_process))
+    print("Stocks with errors:", len(failed_stocks))
+    print("Stocks without trades:", len(no_trade_stocks))
+    print("Stocks with trades:", len(all_trades))
+    print("Total simulated trade records:", len(combined_trades))
+
+    if not overall_summary.empty:
+
+        print("\nOVERALL PERFORMANCE:")
+        print(overall_summary.to_string(index=False))
+
+    if not duration_summary.empty:
+
+        print("\nBASE DURATION PERFORMANCE:")
+        print(duration_summary.to_string(index=False))
+
+    if failed_stocks:
+
+        print("\nFAILED STOCKS:")
+
+        for item in failed_stocks:
+            print(item["Symbol"], "-", item["Error"])
+
+    print("\nCSV files saved in:", OUTPUT_DIR)
+
+
+if __name__ == "__main__":
+    main()
