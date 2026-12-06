@@ -1,5 +1,4 @@
 
-
 import streamlit as st
 import pandas as pd
 from datetime import datetime, time
@@ -14,7 +13,7 @@ from flat_base_quality_engine import detect_flat_base_quality
 
 # ==========================================
 # FLAT BASE LIVE SCANNER
-# Independent research page
+# DIAGNOSTIC VERSION
 # Existing Trade Radar scanner untouched
 # ==========================================
 
@@ -27,12 +26,12 @@ st.set_page_config(
 st.title("Flat Base Scanner")
 st.caption(
     "Independent research scanner | 20–100 week bases | "
-    "No automatic order placement"
+    "Diagnostic mode | No automatic orders"
 )
 
 st.info(
-    "This page identifies base structures and breakout conditions. "
-    "It does not issue automatic BUY orders."
+    "This scanner reports why stocks qualify or fail. "
+    "No strategy thresholds have been relaxed."
 )
 
 
@@ -52,30 +51,25 @@ def get_kite_connection():
     except Exception:
         st.error(
             "Zerodha API credentials are missing. "
-            "Check your Streamlit secrets."
+            "Check Streamlit secrets."
         )
         return None
 
     kite = KiteConnect(api_key=api_key)
 
-    request_token = st.query_params.get(
-        "request_token"
-    )
+    request_token = st.query_params.get("request_token")
 
     if access_token:
-
         try:
             kite.set_access_token(access_token)
             kite.profile()
             return kite
-
         except Exception:
             st.warning(
                 "Saved Zerodha access token is invalid or expired."
             )
 
     if request_token:
-
         try:
             session_data = kite.generate_session(
                 request_token,
@@ -85,22 +79,17 @@ def get_kite_connection():
             new_token = session_data["access_token"]
 
             st.success(
-                "Zerodha login successful. "
-                "Update ZERODHA_ACCESS_TOKEN in Streamlit secrets "
-                "with the new access token, then reload this page."
+                "Zerodha login successful. Update "
+                "ZERODHA_ACCESS_TOKEN in Streamlit secrets."
             )
-
             st.code(new_token)
-
             return None
 
         except Exception as error:
-            st.error(
-                f"Zerodha login failed: {error}"
-            )
+            st.error(f"Zerodha login failed: {error}")
             return None
 
-    st.warning("Connect Zerodha to use the Flat Base scanner.")
+    st.warning("Connect Zerodha to use the scanner.")
 
     st.link_button(
         "Login with Zerodha",
@@ -148,10 +137,7 @@ def keep_completed_daily_candles(df):
     data[date_column] = dates
     data = data.dropna(subset=[date_column])
 
-    now = datetime.now(
-        ZoneInfo("Asia/Kolkata")
-    )
-
+    now = datetime.now(ZoneInfo("Asia/Kolkata"))
     today = pd.Timestamp(now.date())
 
     if now.time() < time(15, 45):
@@ -165,7 +151,7 @@ def keep_completed_daily_candles(df):
 
 
 # ==========================================
-# 3. NIFTY 200 SYMBOL NORMALISATION
+# 3. SYMBOL NORMALISATION
 # ==========================================
 
 def extract_symbols(raw):
@@ -219,7 +205,7 @@ def extract_symbols(raw):
 
 
 # ==========================================
-# 4. FETCH STOCK HISTORY
+# 4. FETCH STOCK HISTORY WITH REASONS
 # ==========================================
 
 def fetch_stock_data(symbol):
@@ -232,11 +218,7 @@ def fetch_stock_data(symbol):
         )
 
         if not token:
-            return None
-
-        # Calendar days, not trading sessions.
-        # Longer history is needed for 100-week bases
-        # and weekly EMA warm-up.
+            return None, "Instrument token not found"
 
         daily = get_historical_data(
             kite,
@@ -246,163 +228,78 @@ def fetch_stock_data(symbol):
         )
 
         if daily is None or daily.empty:
-            return None
+            return None, "No historical data returned"
 
-        daily = keep_completed_daily_candles(
-            daily
-        )
+        daily = keep_completed_daily_candles(daily)
 
         if daily.empty:
-            return None
+            return None, "No completed daily candles"
 
-        return daily
+        return daily, "Data fetched successfully"
 
-    except Exception:
-        return None
+    except Exception as error:
+        return None, f"Data fetch error: {str(error)[:150]}"
 
 
 # ==========================================
-# 5. RUN FLAT BASE ANALYSIS
+# 5. ANALYSE STOCK WITH DIAGNOSTICS
 # ==========================================
 
 def analyse_stock(symbol):
 
-    daily = fetch_stock_data(symbol)
+    daily, fetch_status = fetch_stock_data(symbol)
 
-    if daily is None or daily.empty:
-        return pd.DataFrame()
+    if daily is None:
+
+        return (
+            pd.DataFrame(),
+            {
+                "Symbol": symbol,
+                "Status": "DATA ERROR",
+                "Daily Candles": 0,
+                "Weekly Candles": 0,
+                "Weekly Trend": "NOT CHECKED",
+                "Duration Checks": 0,
+                "Base Position Passed": 0,
+                "Base Position Failed": 0,
+                "Failure Reason": fetch_status
+            }
+        )
 
     try:
 
-        result = detect_flat_base_quality(
-            daily
+        result, diagnostic = detect_flat_base_quality(
+            daily,
+            return_diagnostics=True
         )
 
-        if result is None or result.empty:
-            return pd.DataFrame()
-
-        result.insert(
-            0,
-            "Symbol",
-            symbol
-        )
-
-        return result
-
-    except Exception:
-        return pd.DataFrame()
-
-
-# ==========================================
-# 6. DISPLAY HELPERS
-# ==========================================
-
-def display_value(value, suffix=""):
-
-    if pd.isna(value):
-        return "N/A"
-
-    return f"{float(value):,.2f}{suffix}"
-
-
-def show_candidate(row):
-
-    symbol = row["Symbol"]
-    duration = int(row["Base Duration Weeks"])
-
-    breakout_status = row["Breakout Status"]
-
-    st.markdown("---")
-
-    st.subheader(
-        f"{symbol}  |  {duration}-Week Base"
-    )
-
-    if breakout_status == "BREAKOUT CONFIRMED":
-        st.success(breakout_status)
-
-    elif breakout_status.startswith("BREAKOUT"):
-        st.warning(breakout_status)
-
-    else:
-        st.info(breakout_status)
-
-    c1, c2, c3 = st.columns(3)
-
-    c1.metric(
-        "Daily Close",
-        display_value(row["Daily Close"])
-    )
-
-    c2.metric(
-        "Base High / Pivot",
-        display_value(row["Base High"])
-    )
-
-    c3.metric(
-        "Base Width",
-        display_value(row["Base Width %"], "%")
-    )
-
-    c4, c5, c6 = st.columns(3)
-
-    c4.metric(
-        "Base Position",
-        display_value(row["Base Position %"], "%")
-    )
-
-    c5.metric(
-        "Volume Contraction",
-        display_value(row["Volume Contraction %"], "%")
-    )
-
-    c6.metric(
-        "Progressive Tightening",
-        display_value(row["Progressive Tightening %"], "%")
-    )
-
-    c7, c8, c9 = st.columns(3)
-
-    c7.metric(
-        "Daily Volume Ratio",
-        display_value(row["Daily Volume Ratio"], "x")
-    )
-
-    c8.metric(
-        "Daily EMA20",
-        display_value(row["Daily EMA20"])
-    )
-
-    c9.metric(
-        "Daily ATR14",
-        display_value(row["Daily ATR14"])
-    )
-
-    with st.expander("More base measurements"):
-
-        details = {
-            "Signal Date": row["Signal Date"],
-            "Base Duration": f"{duration} weeks",
-            "Base Category": row["Base Duration Category"],
-            "Base High": row["Base High"],
-            "Base Low": row["Base Low"],
-            "Base Width %": row["Base Width %"],
-            "Weekly Close": row["Weekly Close"],
-            "Weekly Trend Confirmed": row["Weekly Trend Confirmed"],
-            "First Half Volume": row["First Half Volume"],
-            "Second Half Volume": row["Second Half Volume"],
-            "Volume Contraction Ratio": row["Volume Contraction Ratio"],
-            "First Half Range %": row["First Half Range %"],
-            "Second Half Range %": row["Second Half Range %"],
-            "Progressive Tightening Ratio": row["Progressive Tightening Ratio"],
-            "Breakout Status": breakout_status
+        diagnostic_row = {
+            "Symbol": symbol,
+            **diagnostic
         }
 
-        st.json(details)
+        return result, diagnostic_row
+
+    except Exception as error:
+
+        return (
+            pd.DataFrame(),
+            {
+                "Symbol": symbol,
+                "Status": "ANALYSIS ERROR",
+                "Daily Candles": len(daily),
+                "Weekly Candles": 0,
+                "Weekly Trend": "NOT CHECKED",
+                "Duration Checks": 0,
+                "Base Position Passed": 0,
+                "Base Position Failed": 0,
+                "Failure Reason": str(error)[:200]
+            }
+        )
 
 
 # ==========================================
-# 7. SCANNER CONTROLS
+# 6. SCANNER CONTROLS
 # ==========================================
 
 if kite is not None:
@@ -415,9 +312,7 @@ if kite is not None:
         )
     except Exception as error:
         symbols = []
-        st.error(
-            f"Could not load Nifty 200 universe: {error}"
-        )
+        st.error(f"Could not load Nifty 200: {error}")
 
     if not symbols:
 
@@ -429,7 +324,7 @@ if kite is not None:
     else:
 
         st.caption(
-            f"{len(symbols)} stocks available in the Nifty 200 universe"
+            f"{len(symbols)} stocks available"
         )
 
         scan_mode = st.radio(
@@ -452,7 +347,7 @@ if kite is not None:
             selected_symbols = symbols
 
         run_scan = st.button(
-            "Run Flat Base Scan",
+            "Run Flat Base Diagnostic Scan",
             type="primary",
             use_container_width=True
         )
@@ -461,36 +356,30 @@ if kite is not None:
 
             if not selected_symbols:
 
-                st.warning(
-                    "Please select at least one stock."
-                )
+                st.warning("Please select at least one stock.")
 
             else:
 
                 results = []
-                failures = []
+                diagnostic_rows = []
 
                 progress = st.progress(0)
-
                 status = st.empty()
 
                 total = len(selected_symbols)
 
-                for index, symbol in enumerate(
-                    selected_symbols
-                ):
+                for index, symbol in enumerate(selected_symbols):
 
                     status.write(
-                        f"Scanning {symbol} "
-                        f"({index + 1}/{total})"
+                        f"Scanning {symbol} ({index + 1}/{total})"
                     )
 
-                    result = analyse_stock(symbol)
+                    result, diagnostic = analyse_stock(symbol)
+
+                    diagnostic_rows.append(diagnostic)
 
                     if not result.empty:
                         results.append(result)
-                    else:
-                        failures.append(symbol)
 
                     progress.progress(
                         (index + 1) / total
@@ -500,148 +389,222 @@ if kite is not None:
                 progress.empty()
 
                 if results:
-
                     final_df = pd.concat(
                         results,
                         ignore_index=True
                     )
-
-                    final_df = final_df.sort_values(
-                        [
-                            "Breakout",
-                            "Progressive Tightening %",
-                            "Volume Contraction %"
-                        ],
-                        ascending=[False, False, False],
-                        na_position="last"
-                    ).reset_index(drop=True)
-
-                    st.session_state[
-                        "flat_base_results"
-                    ] = final_df
-
-                    st.session_state[
-                        "flat_base_failures"
-                    ] = failures
-
                 else:
+                    final_df = pd.DataFrame()
 
-                    st.session_state[
-                        "flat_base_results"
-                    ] = pd.DataFrame()
+                diagnostic_df = pd.DataFrame(
+                    diagnostic_rows
+                )
 
-                    st.session_state[
-                        "flat_base_failures"
-                    ] = failures
+                st.session_state[
+                    "flat_base_results"
+                ] = final_df
 
-        # ==================================
-        # 8. DISPLAY SCAN RESULTS
-        # ==================================
+                st.session_state[
+                    "flat_base_diagnostics"
+                ] = diagnostic_df
 
-        if "flat_base_results" in st.session_state:
 
-            final_df = st.session_state[
-                "flat_base_results"
-            ]
+# ==========================================
+# 7. DISPLAY RESULTS
+# ==========================================
 
-            failures = st.session_state.get(
-                "flat_base_failures", []
+if (
+    "flat_base_diagnostics" in st.session_state
+):
+
+    diagnostic_df = st.session_state[
+        "flat_base_diagnostics"
+    ]
+
+    final_df = st.session_state.get(
+        "flat_base_results",
+        pd.DataFrame()
+    )
+
+    st.markdown("---")
+    st.header("Diagnostic Scan Summary")
+
+    total = len(diagnostic_df)
+
+    qualified = len(
+        diagnostic_df[
+            diagnostic_df["Status"] == "QUALIFIED"
+        ]
+    )
+
+    trend_failed = len(
+        diagnostic_df[
+            diagnostic_df["Weekly Trend"] == "FAILED"
+        ]
+    )
+
+    data_errors = len(
+        diagnostic_df[
+            diagnostic_df["Status"].isin(
+                ["DATA ERROR", "ANALYSIS ERROR"]
             )
+        ]
+    )
 
-            if final_df.empty:
+    insufficient = len(
+        diagnostic_df[
+            diagnostic_df["Failure Reason"].str.contains(
+                "Insufficient",
+                case=False,
+                na=False
+            )
+        ]
+    )
 
-                st.warning(
-                    "No qualifying Flat Base structures found."
-                )
+    c1, c2, c3 = st.columns(3)
 
-            else:
+    c1.metric("Stocks Scanned", total)
+    c2.metric("Stocks Qualified", qualified)
+    c3.metric("Weekly Trend Failed", trend_failed)
 
-                confirmed = final_df[
-                    final_df["Breakout Status"]
-                    == "BREAKOUT CONFIRMED"
-                ]
+    c4, c5, c6 = st.columns(3)
 
-                low_volume = final_df[
-                    final_df["Breakout Status"]
-                    .str.startswith("BREAKOUT - LOW VOLUME")
-                ]
+    c4.metric("Data / Analysis Errors", data_errors)
+    c5.metric("Insufficient History", insufficient)
 
-                forming = final_df[
-                    final_df["Breakout Status"]
-                    == "BASE FORMING"
-                ]
+    if not diagnostic_df.empty:
+        position_failed = int(
+            diagnostic_df["Base Position Failed"]
+            .fillna(0).sum()
+        )
+    else:
+        position_failed = 0
 
-                st.markdown("### Scan Summary")
+    c6.metric("Base Position Failures", position_failed)
 
-                a, b, c, d = st.columns(4)
+    # --------------------------------------
+    # FAILURE REASON SUMMARY
+    # --------------------------------------
 
-                a.metric(
-                    "Qualifying Bases",
-                    len(final_df)
-                )
+    st.markdown("### Why stocks did not qualify")
 
-                b.metric(
-                    "Confirmed Breakouts",
-                    len(confirmed)
-                )
+    rejected = diagnostic_df[
+        diagnostic_df["Status"] != "QUALIFIED"
+    ].copy()
 
-                c.metric(
-                    "Low Volume Breakouts",
-                    len(low_volume)
-                )
+    if rejected.empty:
 
-                d.metric(
-                    "Bases Forming",
-                    len(forming)
-                )
+        st.success("All analysed stocks qualified.")
 
-                st.markdown("### Confirmed Breakouts")
+    else:
 
-                if confirmed.empty:
-                    st.info(
-                        "No confirmed breakouts in this scan."
-                    )
-                else:
-                    for _, row in confirmed.iterrows():
-                        show_candidate(row)
+        reason_summary = (
+            rejected.groupby("Failure Reason")
+            .size()
+            .reset_index(name="Stock Count")
+            .sort_values(
+                "Stock Count",
+                ascending=False
+            )
+        )
 
-                st.markdown("### Other Qualifying Bases")
+        st.dataframe(
+            reason_summary,
+            use_container_width=True,
+            hide_index=True
+        )
 
-                other = final_df[
-                    final_df["Breakout Status"]
-                    != "BREAKOUT CONFIRMED"
-                ]
+    # --------------------------------------
+    # STOCK-BY-STOCK DIAGNOSTICS
+    # --------------------------------------
 
-                if other.empty:
-                    st.info("No other qualifying bases.")
-                else:
-                    for _, row in other.iterrows():
-                        show_candidate(row)
+    st.markdown("### Stock-by-stock diagnostics")
 
-                st.download_button(
-                    "Download Full Results CSV",
-                    data=final_df.to_csv(
-                        index=False
-                    ).encode("utf-8"),
-                    file_name="flat_base_scan_results.csv",
-                    mime="text/csv",
-                    use_container_width=True
-                )
+    st.dataframe(
+        diagnostic_df,
+        use_container_width=True,
+        hide_index=True
+    )
 
-            if failures:
+    st.download_button(
+        "Download Diagnostic Results CSV",
+        data=diagnostic_df.to_csv(
+            index=False
+        ).encode("utf-8"),
+        file_name="flat_base_diagnostics.csv",
+        mime="text/csv",
+        use_container_width=True
+    )
 
-                with st.expander(
-                    f"Stocks without results / fetch errors ({len(failures)})"
-                ):
-                    st.write(", ".join(failures))
+    # --------------------------------------
+    # QUALIFYING BASES
+    # --------------------------------------
+
+    st.markdown("---")
+    st.header("Qualifying Flat Bases")
+
+    if final_df.empty:
+
+        st.warning(
+            "No qualifying Flat Base structures found. "
+            "Use the diagnostic results above to identify why."
+        )
+
+    else:
+
+        confirmed = final_df[
+            final_df["Breakout Status"]
+            == "BREAKOUT CONFIRMED"
+        ]
+
+        low_volume = final_df[
+            final_df["Breakout Status"].str.startswith(
+                "BREAKOUT - LOW VOLUME"
+            )
+        ]
+
+        forming = final_df[
+            final_df["Breakout Status"] == "BASE FORMING"
+        ]
+
+        a, b, c, d = st.columns(4)
+
+        a.metric("Qualifying Bases", len(final_df))
+        b.metric("Confirmed Breakouts", len(confirmed))
+        c.metric("Low Volume Breakouts", len(low_volume))
+        d.metric("Bases Forming", len(forming))
+
+        st.dataframe(
+            final_df.sort_values(
+                [
+                    "Breakout",
+                    "Progressive Tightening %",
+                    "Volume Contraction %"
+                ],
+                ascending=[False, False, False],
+                na_position="last"
+            ),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "Download Qualifying Bases CSV",
+            data=final_df.to_csv(
+                index=False
+            ).encode("utf-8"),
+            file_name="flat_base_qualifying_results.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
 
 else:
 
     st.info(
-        "Connect Zerodha above to start scanning."
+        "Run the diagnostic scan to see why stocks qualify or fail."
     )
 
 
 # ==========================================
-# END OF FLAT BASE SCANNER
+# END OF FLAT BASE DIAGNOSTIC SCANNER
 # ==========================================
