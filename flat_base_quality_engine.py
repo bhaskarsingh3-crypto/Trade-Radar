@@ -3,9 +3,10 @@ import pandas as pd
 import numpy as np
 
 # ==========================================
-# FLAT BASE QUALITY ENGINE
-# DIAGNOSTIC VERSION
+# FLAT BASE QUALITY ENGINE V3
+# Corrected historical base and breakout logic
 # Original qualification thresholds retained
+# Independent research module
 # ==========================================
 
 MIN_DAILY_HISTORY = 350
@@ -13,6 +14,10 @@ MIN_WEEKLY_HISTORY = 65
 
 BASE_LENGTHS_WEEKS = [20, 30, 40, 50, 60, 80, 100]
 
+
+# ==========================================
+# DAILY DATA PREPARATION
+# ==========================================
 
 def prepare_quality_daily_data(daily_df):
 
@@ -53,13 +58,19 @@ def prepare_quality_daily_data(daily_df):
         )
 
     for col in ["Open", "High", "Low", "Close", "Volume"]:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
+        df[col] = pd.to_numeric(
+            df[col], errors="coerce"
+        )
 
     df = df.dropna(
-        subset=["Date", "Open", "High", "Low", "Close", "Volume"]
+        subset=[
+            "Date", "Open", "High",
+            "Low", "Close", "Volume"
+        ]
     )
 
     df = df.sort_values("Date")
+
     df = df.drop_duplicates(
         subset=["Date"], keep="last"
     ).reset_index(drop=True)
@@ -99,6 +110,10 @@ def prepare_quality_daily_data(daily_df):
     return df
 
 
+# ==========================================
+# WEEKLY DATA PREPARATION
+# ==========================================
+
 def prepare_quality_weekly_data(daily_df):
 
     if daily_df is None or daily_df.empty:
@@ -130,19 +145,32 @@ def prepare_quality_weekly_data(daily_df):
     return weekly
 
 
+# ==========================================
+# VOLUME
+# ==========================================
+
 def calculate_daily_volume_ratio(daily_df):
 
     if daily_df is None or len(daily_df) < 21:
         return None
 
-    average_volume = daily_df["Volume"].iloc[-21:-1].mean()
+    average_volume = (
+        daily_df["Volume"].iloc[-21:-1].mean()
+    )
+
     current_volume = daily_df["Volume"].iloc[-1]
 
     if pd.isna(average_volume) or average_volume <= 0:
         return None
 
-    return round(float(current_volume / average_volume), 3)
+    return round(
+        float(current_volume / average_volume), 3
+    )
 
+
+# ==========================================
+# DURATION CATEGORY
+# ==========================================
 
 def get_duration_category(length):
 
@@ -157,6 +185,11 @@ def get_duration_category(length):
 
     return "OTHER"
 
+
+# ==========================================
+# BASE QUALITY METRICS
+# Original calculations retained in V3
+# ==========================================
 
 def calculate_base_quality_metrics(base):
 
@@ -180,16 +213,24 @@ def calculate_base_quality_metrics(base):
     first_half = base.iloc[:midpoint]
     second_half = base.iloc[midpoint:]
 
-    first_half_volume = float(first_half["Volume"].mean())
-    second_half_volume = float(second_half["Volume"].mean())
+    first_half_volume = float(
+        first_half["Volume"].mean()
+    )
+
+    second_half_volume = float(
+        second_half["Volume"].mean()
+    )
 
     if first_half_volume > 0:
+
         volume_contraction_ratio = (
             second_half_volume / first_half_volume
         )
+
         volume_contraction_pct = (
             1 - volume_contraction_ratio
         ) * 100
+
     else:
         volume_contraction_ratio = None
         volume_contraction_pct = None
@@ -213,10 +254,15 @@ def calculate_base_quality_metrics(base):
         and first_half_range_pct > 0
         and pd.notna(second_half_range_pct)
     ):
+
         tightening_ratio = (
             second_half_range_pct / first_half_range_pct
         )
-        tightening_pct = (1 - tightening_ratio) * 100
+
+        tightening_pct = (
+            1 - tightening_ratio
+        ) * 100
+
     else:
         tightening_ratio = None
         tightening_pct = None
@@ -224,36 +270,68 @@ def calculate_base_quality_metrics(base):
     return {
         "Base High": round(base_high, 2),
         "Base Low": round(base_low, 2),
-        "Base Width %": round(base_width_pct, 2),
-        "First Half Volume": round(first_half_volume, 2),
-        "Second Half Volume": round(second_half_volume, 2),
+
+        "Base Width %": round(
+            base_width_pct, 2
+        ),
+
+        "First Half Volume": round(
+            first_half_volume, 2
+        ),
+
+        "Second Half Volume": round(
+            second_half_volume, 2
+        ),
+
         "Volume Contraction Ratio": (
             round(volume_contraction_ratio, 3)
-            if volume_contraction_ratio is not None else None
+            if volume_contraction_ratio is not None
+            else None
         ),
+
         "Volume Contraction %": (
             round(volume_contraction_pct, 2)
-            if volume_contraction_pct is not None else None
+            if volume_contraction_pct is not None
+            else None
         ),
-        "First Half Range %": round(float(first_half_range_pct), 3),
-        "Second Half Range %": round(float(second_half_range_pct), 3),
+
+        "First Half Range %": round(
+            float(first_half_range_pct), 3
+        ),
+
+        "Second Half Range %": round(
+            float(second_half_range_pct), 3
+        ),
+
         "Progressive Tightening Ratio": (
             round(tightening_ratio, 3)
-            if tightening_ratio is not None else None
+            if tightening_ratio is not None
+            else None
         ),
+
         "Progressive Tightening %": (
             round(tightening_pct, 2)
-            if tightening_pct is not None else None
+            if tightening_pct is not None
+            else None
         )
     }
 
 
-def detect_flat_base_quality(daily_df, return_diagnostics=False):
+# ==========================================
+# MAIN DETECTION ENGINE V3
+# ==========================================
+
+def detect_flat_base_quality(
+    daily_df,
+    return_diagnostics=False
+):
 
     diagnostics = {
         "Status": "NOT ANALYSED",
         "Daily Candles": 0,
         "Weekly Candles": 0,
+        "Base Weeks Available": 0,
+        "Signal Week Excluded": True,
         "Weekly Trend": "NOT CHECKED",
         "Weekly Close": None,
         "Weekly EMA20": None,
@@ -266,66 +344,106 @@ def detect_flat_base_quality(daily_df, return_diagnostics=False):
     }
 
     def finish(result):
+
         if return_diagnostics:
             return result, diagnostics
+
         return result
+
+    # Prepare daily data
 
     daily = prepare_quality_daily_data(daily_df)
 
     if daily is None:
+
         diagnostics["Status"] = "REJECTED"
+
         diagnostics["Failure Reason"] = (
-            "Insufficient history (<350 candles), invalid columns or invalid daily data"
+            "Insufficient history (<350 candles), "
+            "invalid columns or invalid daily data"
         )
+
         return finish(pd.DataFrame())
 
     diagnostics["Daily Candles"] = len(daily)
 
+    # Prepare weekly data
+
     weekly = prepare_quality_weekly_data(daily)
 
     if weekly is None:
+
         diagnostics["Status"] = "REJECTED"
+
         diagnostics["Failure Reason"] = (
             "Insufficient weekly history (<65 candles)"
         )
+
         return finish(pd.DataFrame())
 
     latest_daily = daily.iloc[-1]
-    signal_date = latest_daily["Date"]
+
+    signal_date = pd.Timestamp(
+        latest_daily["Date"]
+    )
+
+    # Friday ending date of the signal week
 
     signal_week_end = (
         signal_date
         + pd.Timedelta(
             days=(4 - signal_date.weekday()) % 7
         )
-    )
+    ).normalize()
+
+    # ======================================
+    # COMPLETED WEEKLY DATA
+    # ======================================
+
+    # On Friday, include the current completed
+    # week for weekly trend confirmation.
+    #
+    # Monday-Thursday: exclude the incomplete
+    # current week from weekly trend confirmation.
 
     if signal_date.weekday() == 4:
+
         weekly_before_signal = weekly[
             weekly["Date"] <= signal_week_end
         ].copy()
+
     else:
+
         weekly_before_signal = weekly[
             weekly["Date"] < signal_week_end
         ].copy()
 
-    diagnostics["Weekly Candles"] = len(weekly_before_signal)
+    diagnostics["Weekly Candles"] = len(
+        weekly_before_signal
+    )
 
     if len(weekly_before_signal) < MIN_WEEKLY_HISTORY:
+
         diagnostics["Status"] = "REJECTED"
+
         diagnostics["Failure Reason"] = (
             "Insufficient completed weekly history (<65 candles)"
         )
+
         return finish(pd.DataFrame())
+
+    # Latest completed weekly candle for trend
 
     latest_weekly = weekly_before_signal.iloc[-1]
 
     diagnostics["Weekly Close"] = round(
         float(latest_weekly["Close"]), 2
     )
+
     diagnostics["Weekly EMA20"] = round(
         float(latest_weekly["EMA20"]), 2
     )
+
     diagnostics["Weekly EMA50"] = round(
         float(latest_weekly["EMA50"]), 2
     )
@@ -336,104 +454,221 @@ def detect_flat_base_quality(daily_df, return_diagnostics=False):
     )
 
     if not weekly_trend_ok:
+
         diagnostics["Status"] = "REJECTED"
         diagnostics["Weekly Trend"] = "FAILED"
+
         diagnostics["Failure Reason"] = (
             "Weekly trend failed: require Close > EMA20 > EMA50"
         )
+
         return finish(pd.DataFrame())
 
     diagnostics["Weekly Trend"] = "PASSED"
 
-    daily_close = float(latest_daily["Close"])
+    daily_close = float(
+        latest_daily["Close"]
+    )
 
-    volume_ratio = calculate_daily_volume_ratio(daily)
+    volume_ratio = calculate_daily_volume_ratio(
+        daily
+    )
+
+    # ======================================
+    # CRITICAL V3 CORRECTION
+    # EXCLUDE SIGNAL WEEK FROM BASE
+    # ======================================
+
+    # The signal week's high and low must not
+    # be part of the historical base.
+    #
+    # Otherwise, on Friday, the current week's
+    # high can raise the pivot and prevent a
+    # genuine Friday breakout from being detected.
+
+    base_history = weekly_before_signal[
+        weekly_before_signal["Date"] < signal_week_end
+    ].copy()
+
+    base_history = (
+        base_history.sort_values("Date")
+        .reset_index(drop=True)
+    )
+
+    diagnostics["Base Weeks Available"] = len(
+        base_history
+    )
 
     results = []
 
+    # ======================================
+    # TEST BASE DURATIONS
+    # ======================================
+
     for length in BASE_LENGTHS_WEEKS:
 
-        if len(weekly_before_signal) < length:
+        if len(base_history) < length:
             continue
 
         diagnostics["Duration Checks"] += 1
 
-        base = weekly_before_signal.iloc[-length:]
+        # Only historical weeks are used here.
+        base = base_history.iloc[-length:].copy()
 
-        metrics = calculate_base_quality_metrics(base)
+        metrics = calculate_base_quality_metrics(
+            base
+        )
 
         if metrics is None:
+
             diagnostics["Invalid Base Metrics"] += 1
+
             continue
 
         base_high = metrics["Base High"]
         base_low = metrics["Base Low"]
 
+        # Base position uses latest completed
+        # weekly close, not the signal week's high.
+
         base_position = (
-            (float(latest_weekly["Close"]) - base_low)
+            (
+                float(latest_weekly["Close"]) - base_low
+            )
             / (base_high - base_low)
             * 100
         )
 
         if base_position < 70:
+
             diagnostics["Base Position Failed"] += 1
+
             continue
 
         diagnostics["Base Position Passed"] += 1
 
+        # ==================================
+        # CORRECTED BREAKOUT DETECTION
+        # ==================================
+
+        # Daily close is compared against the
+        # historical base high, excluding the
+        # entire signal week.
+
         breakout = daily_close > base_high
 
         if breakout and volume_ratio is not None:
+
             if volume_ratio >= 1.5:
+
                 breakout_status = "BREAKOUT CONFIRMED"
+
             else:
+
                 breakout_status = "BREAKOUT - LOW VOLUME"
+
         elif breakout:
-            breakout_status = "BREAKOUT - VOLUME UNAVAILABLE"
+
+            breakout_status = (
+                "BREAKOUT - VOLUME UNAVAILABLE"
+            )
+
         else:
+
             breakout_status = "BASE FORMING"
 
         result = {
+
             "Signal Date": signal_date,
+
             "Pattern": "FLAT BASE",
+
             "Base Duration Weeks": length,
-            "Base Duration Category": get_duration_category(length),
+
+            "Base Duration Category": (
+                get_duration_category(length)
+            ),
+
             "Weekly Trend Confirmed": True,
-            "Weekly Close": round(float(latest_weekly["Close"]), 2),
-            "Base Position %": round(float(base_position), 2),
-            "Daily Close": round(daily_close, 2),
+
+            "Weekly Close": round(
+                float(latest_weekly["Close"]), 2
+            ),
+
+            "Base Position %": round(
+                float(base_position), 2
+            ),
+
+            "Daily Close": round(
+                daily_close, 2
+            ),
+
             "Daily Volume Ratio": volume_ratio,
+
             "Breakout": breakout,
+
             "Breakout Status": breakout_status,
-            "Daily EMA20": round(float(latest_daily["EMA20"]), 2),
+
+            "Daily EMA20": round(
+                float(latest_daily["EMA20"]), 2
+            ),
+
             "Daily ATR14": (
                 round(float(latest_daily["ATR14"]), 2)
-                if pd.notna(latest_daily["ATR14"]) else None
-            )
+                if pd.notna(latest_daily["ATR14"])
+                else None
+            ),
+
+            "Base Start Date": base["Date"].iloc[0],
+
+            "Base End Date": base["Date"].iloc[-1],
+
+            "Base Weeks Used": len(base),
+
+            "Signal Week Excluded": True
         }
 
         result.update(metrics)
+
         results.append(result)
 
     result_df = pd.DataFrame(results)
 
+    # ======================================
+    # DIAGNOSTICS
+    # ======================================
+
     if not results:
+
         diagnostics["Status"] = "REJECTED"
 
         if diagnostics["Duration Checks"] == 0:
+
             diagnostics["Failure Reason"] = (
-                "No base durations could be evaluated"
+                "Insufficient historical base weeks "
+                "for configured durations"
             )
+
         elif diagnostics["Base Position Passed"] == 0:
+
             diagnostics["Failure Reason"] = (
-                "All evaluated bases failed the 70% base-position condition"
+                "All evaluated bases failed the "
+                "70% base-position condition"
             )
+
         else:
+
             diagnostics["Failure Reason"] = (
-                "Base metrics were invalid for all evaluated durations"
+                "Base metrics were invalid for all "
+                "evaluated durations"
             )
+
     else:
+
         diagnostics["Status"] = "QUALIFIED"
-        diagnostics["Failure Reason"] = "At least one base qualified"
+
+        diagnostics["Failure Reason"] = (
+            "At least one historical base qualified"
+        )
 
     return finish(result_df)
