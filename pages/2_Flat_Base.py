@@ -287,6 +287,16 @@ def analyse_stock(symbol):
             return_diagnostics=True
         )
 
+        # ADD SYMBOL TO EVERY QUALIFYING BASE RECORD
+        if isinstance(result, pd.DataFrame) and not result.empty:
+
+            result = result.copy()
+
+            if "Symbol" in result.columns:
+                result["Symbol"] = symbol
+            else:
+                result.insert(0, "Symbol", symbol)
+
         diagnostic_row = {
             "Symbol": symbol,
             **diagnostic
