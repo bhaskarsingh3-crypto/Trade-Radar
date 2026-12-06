@@ -245,57 +245,51 @@ def fetch_stock_data(symbol):
 # 5. ANALYSE STOCK WITH DIAGNOSTICS
 # ==========================================
 
-def analyse_stock(symbol):
 
-    daily, fetch_status = fetch_stock_data(symbol)
-
-    if daily is None:
-
-        return (
-            pd.DataFrame(),
-            {
-                "Symbol": symbol,
-                "Status": "DATA ERROR",
-                "Daily Candles": 0,
-                "Weekly Candles": 0,
-                "Weekly Trend": "NOT CHECKED",
-                "Duration Checks": 0,
-                "Base Position Passed": 0,
-                "Base Position Failed": 0,
-                "Failure Reason": fetch_status
-            }
-        )
+def fetch_stock_data(symbol):
 
     try:
 
-        result, diagnostic = detect_flat_base_quality(
-            daily,
-            return_diagnostics=True
+        token = get_instrument_token(
+            kite,
+            symbol
         )
 
-        diagnostic_row = {
-            "Symbol": symbol,
-            **diagnostic
-        }
+        if not token:
+            return None, "Instrument token not found"
 
-        return result, diagnostic_row
+        daily = get_historical_data(
+            kite,
+            token,
+            interval="day",
+            days=1250
+        )
+
+        if daily is None:
+            return None, "No historical data returned"
+
+        # Convert list of candle records into DataFrame
+        if isinstance(daily, list):
+            daily = pd.DataFrame(daily)
+
+        if not isinstance(daily, pd.DataFrame):
+            return None, (
+                f"Unexpected historical data format: "
+                f"{type(daily).__name__}"
+            )
+
+        if daily.empty:
+            return None, "No historical data returned"
+
+        daily = keep_completed_daily_candles(daily)
+
+        if daily.empty:
+            return None, "No completed daily candles"
+
+        return daily, "Data fetched successfully"
 
     except Exception as error:
-
-        return (
-            pd.DataFrame(),
-            {
-                "Symbol": symbol,
-                "Status": "ANALYSIS ERROR",
-                "Daily Candles": len(daily),
-                "Weekly Candles": 0,
-                "Weekly Trend": "NOT CHECKED",
-                "Duration Checks": 0,
-                "Base Position Passed": 0,
-                "Base Position Failed": 0,
-                "Failure Reason": str(error)[:200]
-            }
-        )
+        return None, f"Data fetch error: {str(error)[:150]}"
 
 
 # ==========================================
