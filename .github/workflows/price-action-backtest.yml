@@ -1,1 +1,44 @@
 
+name: Price Action Backtest
+
+on:
+  workflow_dispatch:
+
+jobs:
+  price-action-backtest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install pandas numpy streamlit kiteconnect requests
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            price_action_backtest.py \
+            zerodha_data.py \
+            instruments.py
+
+      - name: Run Price Action Backtest
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python price_action_backtest.py
+
+      - name: Upload Price Action Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-action-backtest-results
+          path: price_action_backtest_results/
+          if-no-files-found: warn
+
