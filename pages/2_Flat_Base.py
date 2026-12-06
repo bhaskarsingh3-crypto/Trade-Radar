@@ -12,9 +12,7 @@ from flat_base_quality_engine import detect_flat_base_quality
 
 
 # ==========================================
-# FLAT BASE LIVE SCANNER
-# DIAGNOSTIC VERSION
-# Existing Trade Radar scanner untouched
+# FLAT BASE DIAGNOSTIC SCANNER
 # ==========================================
 
 st.set_page_config(
@@ -108,7 +106,10 @@ kite = get_kite_connection()
 
 def keep_completed_daily_candles(df):
 
-    if df is None or df.empty:
+    if df is None or not isinstance(df, pd.DataFrame):
+        return pd.DataFrame()
+
+    if df.empty:
         return pd.DataFrame()
 
     data = df.copy()
@@ -205,46 +206,8 @@ def extract_symbols(raw):
 
 
 # ==========================================
-# 4. FETCH STOCK HISTORY WITH REASONS
+# 4. FETCH STOCK HISTORY
 # ==========================================
-
-def fetch_stock_data(symbol):
-
-    try:
-
-        token = get_instrument_token(
-            kite,
-            symbol
-        )
-
-        if not token:
-            return None, "Instrument token not found"
-
-        daily = get_historical_data(
-            kite,
-            token,
-            interval="day",
-            days=1250
-        )
-
-        if daily is None or daily.empty:
-            return None, "No historical data returned"
-
-        daily = keep_completed_daily_candles(daily)
-
-        if daily.empty:
-            return None, "No completed daily candles"
-
-        return daily, "Data fetched successfully"
-
-    except Exception as error:
-        return None, f"Data fetch error: {str(error)[:150]}"
-
-
-# ==========================================
-# 5. ANALYSE STOCK WITH DIAGNOSTICS
-# ==========================================
-
 
 def fetch_stock_data(symbol):
 
@@ -268,14 +231,14 @@ def fetch_stock_data(symbol):
         if daily is None:
             return None, "No historical data returned"
 
-        # Convert list of candle records into DataFrame
+        # Convert list response into DataFrame
         if isinstance(daily, list):
             daily = pd.DataFrame(daily)
 
         if not isinstance(daily, pd.DataFrame):
             return None, (
-                f"Unexpected historical data format: "
-                f"{type(daily).__name__}"
+                "Unexpected historical data format: "
+                + type(daily).__name__
             )
 
         if daily.empty:
@@ -290,6 +253,63 @@ def fetch_stock_data(symbol):
 
     except Exception as error:
         return None, f"Data fetch error: {str(error)[:150]}"
+
+
+# ==========================================
+# 5. ANALYSE STOCK WITH DIAGNOSTICS
+# ==========================================
+
+def analyse_stock(symbol):
+
+    daily, fetch_status = fetch_stock_data(symbol)
+
+    if daily is None:
+
+        return (
+            pd.DataFrame(),
+            {
+                "Symbol": symbol,
+                "Status": "DATA ERROR",
+                "Daily Candles": 0,
+                "Weekly Candles": 0,
+                "Weekly Trend": "NOT CHECKED",
+                "Duration Checks": 0,
+                "Base Position Passed": 0,
+                "Base Position Failed": 0,
+                "Failure Reason": fetch_status
+            }
+        )
+
+    try:
+
+        result, diagnostic = detect_flat_base_quality(
+            daily,
+            return_diagnostics=True
+        )
+
+        diagnostic_row = {
+            "Symbol": symbol,
+            **diagnostic
+        }
+
+        return result, diagnostic_row
+
+    except Exception as error:
+
+        return (
+            pd.DataFrame(),
+            {
+                "Symbol": symbol,
+                "Status": "ANALYSIS ERROR",
+                "Daily Candles": len(daily),
+                "Weekly Candles": 0,
+                "Weekly Trend": "NOT CHECKED",
+                "Duration Checks": 0,
+                "Base Position Passed": 0,
+                "Base Position Failed": 0,
+                "Failure Reason": str(error)[:200]
+            }
+        )
 
 
 # ==========================================
@@ -372,7 +392,7 @@ if kite is not None:
 
                     diagnostic_rows.append(diagnostic)
 
-                    if not result.empty:
+                    if isinstance(result, pd.DataFrame) and not result.empty:
                         results.append(result)
 
                     progress.progress(
@@ -407,9 +427,7 @@ if kite is not None:
 # 7. DISPLAY RESULTS
 # ==========================================
 
-if (
-    "flat_base_diagnostics" in st.session_state
-):
+if "flat_base_diagnostics" in st.session_state:
 
     diagnostic_df = st.session_state[
         "flat_base_diagnostics"
@@ -466,19 +484,12 @@ if (
     c4.metric("Data / Analysis Errors", data_errors)
     c5.metric("Insufficient History", insufficient)
 
-    if not diagnostic_df.empty:
-        position_failed = int(
-            diagnostic_df["Base Position Failed"]
-            .fillna(0).sum()
-        )
-    else:
-        position_failed = 0
+    position_failed = int(
+        diagnostic_df["Base Position Failed"]
+        .fillna(0).sum()
+    )
 
     c6.metric("Base Position Failures", position_failed)
-
-    # --------------------------------------
-    # FAILURE REASON SUMMARY
-    # --------------------------------------
 
     st.markdown("### Why stocks did not qualify")
 
@@ -508,10 +519,6 @@ if (
             hide_index=True
         )
 
-    # --------------------------------------
-    # STOCK-BY-STOCK DIAGNOSTICS
-    # --------------------------------------
-
     st.markdown("### Stock-by-stock diagnostics")
 
     st.dataframe(
@@ -529,10 +536,6 @@ if (
         mime="text/csv",
         use_container_width=True
     )
-
-    # --------------------------------------
-    # QUALIFYING BASES
-    # --------------------------------------
 
     st.markdown("---")
     st.header("Qualifying Flat Bases")
