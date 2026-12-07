@@ -14,8 +14,8 @@ from flat_base_ranking import build_ranked_watchlists
 
 
 # ==========================================
-# FLAT BASE SCANNER V2
-# Selective BUY / STRONG WATCH display
+# FLAT BASE SCANNER V3
+# Targets, stop-loss and reward/risk display
 # Independent from Trade Radar
 # ==========================================
 
@@ -171,12 +171,90 @@ def safe_price(value):
     return f"₹{number}"
 
 
+def display_trade_levels(row, action):
+
+    entry = row.get("Entry Price")
+    stop = row.get("Stop Loss")
+    t1 = row.get("T1 Target")
+    t2 = row.get("T2 Target")
+
+    rr1 = row.get("Reward Risk Ratio")
+    rr2 = row.get("T2 Reward Risk Ratio")
+
+    st.markdown("**Trade plan and projected targets**")
+
+    if action == "STRONG WATCH":
+
+        st.caption(
+            "Indicative levels only. Entry is the pivot trigger; "
+            "wait for a confirmed breakout before treating this "
+            "as an active trade."
+        )
+
+    else:
+
+        st.caption(
+            "BUY setup: entry uses the latest completed breakout close."
+        )
+
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric(
+        "Entry / Trigger",
+        safe_price(entry)
+    )
+
+    c2.metric(
+        "Stop-loss",
+        safe_price(stop)
+    )
+
+    c3.metric(
+        "T1 Target",
+        safe_price(t1)
+    )
+
+    c4, c5, c6 = st.columns(3)
+
+    c4.metric(
+        "T2 Target",
+        safe_price(t2)
+    )
+
+    c5.metric(
+        "T1 Reward/Risk",
+        safe_number(rr1, 2, ":1")
+    )
+
+    c6.metric(
+        "T2 Reward/Risk",
+        safe_number(rr2, 2, ":1")
+    )
+
+    t1_return = row.get("T1 Reward %")
+    t2_return = row.get("T2 Reward %")
+
+    st.caption(
+        f"Projected upside from entry: "
+        f"T1 {safe_number(t1_return, 2, '%')} | "
+        f"T2 {safe_number(t2_return, 2, '%')}"
+    )
+
+    st.caption(
+        "Targets use the measured-move method. "
+        "Actual resistance, price gaps and market conditions "
+        "can affect achievable returns."
+    )
+
+
 def display_action_list(frame, action):
 
     if frame.empty:
+
         st.caption(
             f"No qualifying {action} setups today."
         )
+
         return
 
     for _, row in frame.iterrows():
@@ -233,7 +311,7 @@ def display_action_list(frame, action):
                 f"Breakout status: {status}"
             )
 
-            # Price information
+            # Main prices
 
             c1, c2, c3 = st.columns(3)
 
@@ -257,6 +335,15 @@ def display_action_list(frame, action):
                     row.get("Daily EMA20")
                 )
             )
+
+            # Trade levels
+
+            display_trade_levels(
+                row,
+                action
+            )
+
+            st.divider()
 
             # Base quality
 
@@ -285,7 +372,7 @@ def display_action_list(frame, action):
             )
 
             c6.metric(
-                "Price tightening",
+                "Half-to-half range contraction",
                 safe_number(
                     row.get("Progressive Tightening %"),
                     1,
@@ -381,11 +468,14 @@ def display_category(frame, category_name):
     st.markdown("### 🟢 BUY")
 
     if buys.empty:
+
         st.info(
             "No qualifying BUY setups today. "
             "Waiting for confirmed opportunities."
         )
+
     else:
+
         display_action_list(
             buys,
             "BUY"
@@ -396,10 +486,13 @@ def display_category(frame, category_name):
     st.markdown("### 🔵 STRONG WATCH")
 
     if watches.empty:
+
         st.caption(
             "No qualifying Strong Watch setups today."
         )
+
     else:
+
         display_action_list(
             watches,
             "STRONG WATCH"
@@ -425,6 +518,7 @@ if universe_choice == "Nifty 200":
     if st.button("Load Nifty 200 universe"):
 
         try:
+
             st.session_state[
                 "flat_base_universe"
             ] = get_nifty200_stocks()
@@ -435,6 +529,7 @@ if universe_choice == "Nifty 200":
             )
 
         except Exception as exc:
+
             st.error(
                 f"Unable to load Nifty 200: {exc}"
             )
@@ -450,6 +545,7 @@ if universe_choice == "Nifty 200":
         )
 
     else:
+
         st.caption(
             "Load the Nifty 200 universe to continue."
         )
@@ -477,12 +573,14 @@ st.divider()
 col_a, col_b = st.columns(2)
 
 with col_a:
+
     st.metric(
         "History requested",
         "1,900 days"
     )
 
 with col_b:
+
     st.metric(
         "Base durations",
         "20–100 weeks"
@@ -539,12 +637,15 @@ if scan_clicked:
                 )
 
                 if not setups.empty:
+
                     all_results.append(setups)
 
                 elif message == "No qualifying base":
+
                     no_setup_count += 1
 
                 else:
+
                     errors.append({
                         "Symbol": symbol,
                         "Error": message
@@ -562,6 +663,7 @@ if scan_clicked:
             )
 
             if index < total:
+
                 time.sleep(
                     REQUEST_DELAY_SECONDS
                 )
@@ -595,12 +697,10 @@ if scan_clicked:
             "flat_base_scan_summary"
         ] = {
             "scanned": total,
-            "setups": (
-                len(
-                    st.session_state[
-                        "flat_base_results"
-                    ]
-                )
+            "setups": len(
+                st.session_state[
+                    "flat_base_results"
+                ]
             ),
             "no_setup": no_setup_count,
             "errors": len(errors)
@@ -737,8 +837,8 @@ st.divider()
 
 st.caption(
     "Independent Flat Base research scanner. "
-    "BUY requires breakout, volume, trend and reward/risk checks. "
-    "STRONG WATCH identifies qualifying bases awaiting confirmation. "
-    "Signals are research classifications, not guaranteed returns. "
+    "BUY requires breakout, volume, trend and T1 reward/risk checks. "
+    "STRONG WATCH shows indicative pivot-based levels awaiting confirmation. "
+    "Targets are estimates, not guaranteed returns. "
     "No automatic orders are placed."
 )
