@@ -1,10 +1,11 @@
 
+import math
 import pandas as pd
 
 
 # ==========================================
-# FLAT BASE RANKING ENGINE V4
-# Correct WATCH entry + separate categories
+# FLAT BASE RANKING ENGINE V5
+# Fix target display + BUY validation
 # Independent of main Trade Radar
 # ==========================================
 
@@ -23,7 +24,6 @@ MIN_REWARD_RISK = 2.0
 
 ATR_STOP_MULTIPLIER = 1.0
 
-# Non-overlapping categories
 SWING_MIN_WEEKS = 20
 SWING_MAX_WEEKS = 39
 
@@ -31,11 +31,24 @@ POSITIONAL_MIN_WEEKS = 40
 POSITIONAL_MAX_WEEKS = 100
 
 
+# ==========================================
+# HELPERS
+# ==========================================
+
 def _number(value):
 
     try:
         result = pd.to_numeric(value, errors="coerce")
-        return float(result) if pd.notna(result) else None
+
+        if pd.isna(result):
+            return None
+
+        result = float(result)
+
+        if not math.isfinite(result):
+            return None
+
+        return result
 
     except (TypeError, ValueError):
         return None
@@ -164,7 +177,7 @@ def calculate_trade_levels(row):
         "T1 Reward %": None,
         "T2 Reward %": None,
         "Reward Risk Ratio": None,
-        "T2 Reward Risk Ratio": None
+        "T2 Reward Risk Ratio": None,
     }
 
     if (
@@ -202,11 +215,8 @@ def calculate_trade_levels(row):
         row.get("Setup Score")
     )
 
-    # Only a potential BUY uses the actual
-    # confirmed breakout closing price.
-    #
-    # Every STRONG WATCH uses the pivot as
-    # its indicative entry trigger.
+    # BUY candidate uses actual breakout close.
+    # All other setups use pivot as entry trigger.
 
     buy_candidate = (
         status == "BREAKOUT CONFIRMED"
@@ -216,10 +226,7 @@ def calculate_trade_levels(row):
         and setup_score >= MIN_BUY_SCORE
     )
 
-    if buy_candidate:
-        entry = close
-    else:
-        entry = pivot
+    entry = close if buy_candidate else pivot
 
     risk = entry - stop_loss
 
@@ -231,6 +238,9 @@ def calculate_trade_levels(row):
 
     t1_reward = t1 - entry
     t2_reward = t2 - entry
+
+    if entry <= 0:
+        return result
 
     t1_rr = t1_reward / risk
     t2_rr = t2_reward / risk
@@ -247,10 +257,34 @@ def calculate_trade_levels(row):
             (t2_reward / entry) * 100, 2
         ),
         "Reward Risk Ratio": round(t1_rr, 2),
-        "T2 Reward Risk Ratio": round(t2_rr, 2)
+        "T2 Reward Risk Ratio": round(t2_rr, 2),
     })
 
     return result
+
+
+# ==========================================
+# ADD SCANNER DISPLAY COLUMNS
+# ==========================================
+
+def add_display_aliases(df):
+
+    # These names match pages/2_Flat_Base.py.
+
+    aliases = {
+        "T1 Target": "T1",
+        "T2 Target": "T2",
+        "Reward Risk Ratio": "T1 RR",
+        "T2 Reward Risk Ratio": "T2 RR",
+        "Action Reason": "Reason",
+    }
+
+    for source, destination in aliases.items():
+
+        if source in df.columns:
+            df[destination] = df[source]
+
+    return df
 
 
 # ==========================================
@@ -336,8 +370,6 @@ def add_flat_base_scores(results):
             "Weak"
         )
     )
-
-    # Calculate trade levels after scoring.
 
     trade_levels = df.apply(
         calculate_trade_levels,
@@ -432,12 +464,10 @@ def classify_setup(row):
         (base_high - close) / base_high
     ) * 100
 
-    # BUY requires confirmed breakout,
-    # sufficient volume, score and T1 RR.
+    # BUY validation:
+    # All trade levels must exist and be valid.
 
     if status == "BREAKOUT CONFIRMED":
-
-        rr = get_reward_risk(row)
 
         if close <= base_high:
             return "HIDDEN", "Confirmed breakout price not validated"
@@ -451,10 +481,30 @@ def classify_setup(row):
         if score < MIN_BUY_SCORE:
             return "STRONG WATCH", "Breakout quality score below BUY threshold"
 
-        if rr is None:
-            return "STRONG WATCH", "Target or risk data unavailable"
+        entry = _number(row.get("Entry Price"))
+        stop = _number(row.get("Stop Loss"))
+        t1 = _number(row.get("T1 Target"))
+        t2 = _number(row.get("T2 Target"))
+        t1_rr = _number(row.get("Reward Risk Ratio"))
+        t2_rr = _number(row.get("T2 Reward Risk Ratio"))
 
-        if rr < MIN_REWARD_RISK:
+        if any(
+            value is None
+            for value in (
+                entry, stop, t1, t2, t1_rr, t2_rr
+            )
+        ):
+            return "HIDDEN", "Valid targets and risk data required for BUY"
+
+        if (
+            entry <= stop
+            or t1 <= entry
+            or t2 <= entry
+            or t2 <= t1
+        ):
+            return "HIDDEN", "Invalid entry, stop or target levels"
+
+        if t1_rr < MIN_REWARD_RISK:
             return "HIDDEN", "T1 reward/risk below 2:1"
 
         return (
@@ -534,6 +584,10 @@ def build_ranked_watchlists(results):
     scored["Action Reason"] = classifications.apply(
         lambda x: x[1]
     )
+
+    # Compatibility with scanner page.
+
+    scored = add_display_aliases(scored)
 
     sort_columns = [
         "Setup Score",
