@@ -3,8 +3,8 @@ import pandas as pd
 
 
 # ==========================================
-# FLAT BASE RANKING ENGINE V2
-# Selective BUY / STRONG WATCH system
+# FLAT BASE RANKING ENGINE V3
+# Targets + risk calculations
 # Independent of main Trade Radar
 # ==========================================
 
@@ -21,23 +21,35 @@ MAX_VOLUME_CONTRACTION = 40
 MAX_PIVOT_DISTANCE = 3
 MIN_REWARD_RISK = 2.0
 
+ATR_STOP_MULTIPLIER = 1.0
+
 
 def _number(value):
+
     try:
         result = pd.to_numeric(value, errors="coerce")
         return float(result) if pd.notna(result) else None
+
     except (TypeError, ValueError):
         return None
 
 
 def _is_true(value):
+
     if isinstance(value, bool):
         return value
 
-    return str(value).strip().upper() in ("TRUE", "1", "YES")
+    return str(value).strip().upper() in (
+        "TRUE", "1", "YES"
+    )
 
+
+# ==========================================
+# QUALITY SCORING
+# ==========================================
 
 def score_base_width(value):
+
     value = _number(value)
 
     if value is None:
@@ -57,6 +69,7 @@ def score_base_width(value):
 
 
 def score_volume_contraction(value):
+
     value = _number(value)
 
     if value is None or value < 0:
@@ -76,6 +89,7 @@ def score_volume_contraction(value):
 
 
 def score_progressive_tightening(value):
+
     value = _number(value)
 
     if value is None or value < 0:
@@ -89,6 +103,7 @@ def score_progressive_tightening(value):
 
 
 def score_base_position(value):
+
     value = _number(value)
 
     if value is None:
@@ -104,10 +119,12 @@ def score_base_position(value):
 
 
 def score_weekly_trend(value):
+
     return 15 if _is_true(value) else 0
 
 
 def score_daily_ema20(close, ema20):
+
     close = _number(close)
     ema20 = _number(ema20)
 
@@ -121,7 +138,105 @@ def score_daily_ema20(close, ema20):
     return 0
 
 
+# ==========================================
+# TARGET AND RISK CALCULATION
+# ==========================================
+
+def calculate_trade_levels(row):
+
+    pivot = _number(row.get("Base High"))
+    base_low = _number(row.get("Base Low"))
+    atr = _number(row.get("Daily ATR14"))
+    close = _number(row.get("Daily Close"))
+
+    result = {
+        "Entry Price": None,
+        "Stop Loss": None,
+        "T1 Target": None,
+        "T2 Target": None,
+        "T1 Reward %": None,
+        "T2 Reward %": None,
+        "Reward Risk Ratio": None,
+        "T2 Reward Risk Ratio": None
+    }
+
+    if (
+        pivot is None
+        or base_low is None
+        or atr is None
+        or close is None
+        or pivot <= base_low
+        or atr <= 0
+        or close <= 0
+    ):
+        return result
+
+    base_height = pivot - base_low
+
+    if base_height <= 0:
+        return result
+
+    stop_loss = pivot - (
+        ATR_STOP_MULTIPLIER * atr
+    )
+
+    if stop_loss <= 0:
+        return result
+
+    # Confirmed breakout uses actual closing price.
+    # Watch setup uses pivot as indicative entry.
+
+    status = str(
+        row.get("Breakout Status", "")
+    ).strip().upper()
+
+    if status in (
+        "BREAKOUT CONFIRMED",
+        "BREAKOUT - LOW VOLUME",
+        "BREAKOUT - VOLUME UNAVAILABLE"
+    ):
+        entry = close
+    else:
+        entry = pivot
+
+    risk = entry - stop_loss
+
+    if risk <= 0:
+        return result
+
+    t1 = pivot + (0.5 * base_height)
+    t2 = pivot + base_height
+
+    t1_reward = t1 - entry
+    t2_reward = t2 - entry
+
+    t1_rr = t1_reward / risk
+    t2_rr = t2_reward / risk
+
+    result.update({
+        "Entry Price": round(entry, 2),
+        "Stop Loss": round(stop_loss, 2),
+        "T1 Target": round(t1, 2),
+        "T2 Target": round(t2, 2),
+        "T1 Reward %": round(
+            (t1_reward / entry) * 100, 2
+        ),
+        "T2 Reward %": round(
+            (t2_reward / entry) * 100, 2
+        ),
+        "Reward Risk Ratio": round(t1_rr, 2),
+        "T2 Reward Risk Ratio": round(t2_rr, 2)
+    })
+
+    return result
+
+
+# ==========================================
+# ADD SCORES AND TRADE LEVELS
+# ==========================================
+
 def add_flat_base_scores(results):
+
     if results is None or results.empty:
         return pd.DataFrame()
 
@@ -137,7 +252,10 @@ def add_flat_base_scores(results):
         "Daily EMA20",
     ]
 
-    missing = [col for col in required if col not in df.columns]
+    missing = [
+        col for col in required
+        if col not in df.columns
+    ]
 
     if missing:
         raise ValueError(
@@ -145,21 +263,21 @@ def add_flat_base_scores(results):
             + ", ".join(missing)
         )
 
-    df["Width Score"] = df["Base Width %"].apply(
-        score_base_width
-    )
+    df["Width Score"] = df[
+        "Base Width %"
+    ].apply(score_base_width)
 
-    df["Volume Score"] = df["Volume Contraction %"].apply(
-        score_volume_contraction
-    )
+    df["Volume Score"] = df[
+        "Volume Contraction %"
+    ].apply(score_volume_contraction)
 
     df["Tightening Score"] = df[
         "Progressive Tightening %"
     ].apply(score_progressive_tightening)
 
-    df["Position Score"] = df["Base Position %"].apply(
-        score_base_position
-    )
+    df["Position Score"] = df[
+        "Base Position %"
+    ].apply(score_base_position)
 
     df["Weekly Trend Score"] = df[
         "Weekly Trend Confirmed"
@@ -182,9 +300,13 @@ def add_flat_base_scores(results):
         "EMA20 Score",
     ]
 
-    df["Setup Score"] = df[score_columns].sum(axis=1)
+    df["Setup Score"] = df[
+        score_columns
+    ].sum(axis=1)
 
-    df["Setup Grade"] = df["Setup Score"].apply(
+    df["Setup Grade"] = df[
+        "Setup Score"
+    ].apply(
         lambda x: (
             "Strong" if x >= 80 else
             "Good" if x >= 65 else
@@ -193,35 +315,42 @@ def add_flat_base_scores(results):
         )
     )
 
+    # Calculate targets, entry and stop-loss.
+
+    trade_levels = df.apply(
+        calculate_trade_levels,
+        axis=1
+    )
+
+    trade_levels_df = pd.DataFrame(
+        trade_levels.tolist(),
+        index=df.index
+    )
+
+    df = pd.concat(
+        [df, trade_levels_df],
+        axis=1
+    )
+
     return df
 
 
+# ==========================================
+# REWARD / RISK
+# ==========================================
+
 def get_reward_risk(row):
-    """
-    Read an explicitly calculated reward/risk ratio.
-    No ratio is invented when the source data lacks it.
-    """
 
-    possible_columns = [
-        "Reward Risk Ratio",
-        "Risk Reward Ratio",
-        "Risk/Reward Ratio",
-        "Reward/Risk Ratio",
-        "RR Ratio",
-    ]
+    return _number(
+        row.get("Reward Risk Ratio")
+    )
 
-    for column in possible_columns:
-        if column in row.index:
-            return _number(row[column])
 
-    return None
-
+# ==========================================
+# CLASSIFICATION
+# ==========================================
 
 def classify_setup(row):
-    """
-    Assign BUY or STRONG WATCH.
-    All other setups remain hidden.
-    """
 
     score = _number(row.get("Setup Score"))
     width = _number(row.get("Base Width %"))
@@ -233,8 +362,13 @@ def classify_setup(row):
     base_high = _number(row.get("Base High"))
     volume_ratio = _number(row.get("Daily Volume Ratio"))
 
-    weekly = _is_true(row.get("Weekly Trend Confirmed"))
-    status = str(row.get("Breakout Status", "")).strip().upper()
+    weekly = _is_true(
+        row.get("Weekly Trend Confirmed")
+    )
+
+    status = str(
+        row.get("Breakout Status", "")
+    ).strip().upper()
 
     if (
         score is None
@@ -261,7 +395,7 @@ def classify_setup(row):
         return "HIDDEN", "Volume contraction outside preferred range"
 
     if tightening < 0:
-        return "HIDDEN", "Progressive tightening is negative"
+        return "HIDDEN", "Range contraction is negative"
 
     if close < ema20:
         return "HIDDEN", "Price below daily EMA20"
@@ -276,7 +410,9 @@ def classify_setup(row):
         (base_high - close) / base_high
     ) * 100
 
-    # BUY requires every breakout and risk condition.
+    # BUY requires confirmed breakout and
+    # at least 2:1 reward/risk to T1.
+
     if status == "BREAKOUT CONFIRMED":
 
         rr = get_reward_risk(row)
@@ -284,32 +420,45 @@ def classify_setup(row):
         if close <= base_high:
             return "HIDDEN", "Confirmed breakout price not validated"
 
-        if volume_ratio is None or volume_ratio < MIN_BREAKOUT_VOLUME:
+        if (
+            volume_ratio is None
+            or volume_ratio < MIN_BREAKOUT_VOLUME
+        ):
             return "STRONG WATCH", "Breakout needs stronger volume"
 
         if score < MIN_BUY_SCORE:
             return "STRONG WATCH", "Breakout quality score below BUY threshold"
 
         if rr is None:
-            return "STRONG WATCH", "Verified reward/risk data unavailable"
+            return "STRONG WATCH", "Target or risk data unavailable"
 
         if rr < MIN_REWARD_RISK:
-            return "HIDDEN", "Reward/risk below 2:1"
+            return "HIDDEN", "T1 reward/risk below 2:1"
 
-        return "BUY", "Confirmed breakout, strong volume and reward/risk passed"
+        return (
+            "BUY",
+            "Confirmed breakout, volume and T1 reward/risk passed"
+        )
 
-    # A stock just above pivot without volume confirmation
-    # can remain on the watchlist.
+    # Breakout without volume confirmation.
+    # Correctly restrict distance on both sides.
+
     if status in (
         "BREAKOUT - LOW VOLUME",
         "BREAKOUT - VOLUME UNAVAILABLE"
     ):
-        if pivot_distance >= -MAX_PIVOT_DISTANCE:
+
+        if (
+            -MAX_PIVOT_DISTANCE
+            <= pivot_distance
+            <= MAX_PIVOT_DISTANCE
+        ):
             return "STRONG WATCH", "Breakout awaiting volume confirmation"
 
-        return "HIDDEN", "Price too extended above pivot"
+        return "HIDDEN", "Price too far from pivot"
 
-    # BASE FORMING: must be close to the pivot.
+    # Base forming, near the pivot.
+
     if status == "BASE FORMING":
 
         if 0 <= pivot_distance <= MAX_PIVOT_DISTANCE:
@@ -320,22 +469,21 @@ def classify_setup(row):
     return "HIDDEN", "Breakout status not eligible"
 
 
-def build_ranked_watchlists(results):
-    """
-    Return:
-    1. Scored observations
-    2. Selective Swing BUY / STRONG WATCH list
-    3. Selective Positional BUY / STRONG WATCH list
+# ==========================================
+# BUILD CATEGORY WATCHLISTS
+# ==========================================
 
-    Maximum 5 BUY and 10 STRONG WATCH per category.
-    """
+def build_ranked_watchlists(results):
 
     scored = add_flat_base_scores(results)
 
     if scored.empty:
         return scored, scored, scored
 
-    required = ["Base Duration Weeks", "Symbol"]
+    required = [
+        "Base Duration Weeks",
+        "Symbol"
+    ]
 
     missing = [
         column for column in required
@@ -344,7 +492,8 @@ def build_ranked_watchlists(results):
 
     if missing:
         raise ValueError(
-            "Missing required columns: " + ", ".join(missing)
+            "Missing required columns: "
+            + ", ".join(missing)
         )
 
     scored["Base Duration Weeks"] = pd.to_numeric(
@@ -372,7 +521,9 @@ def build_ranked_watchlists(results):
         "Progressive Tightening %",
     ]
 
-    ascending = [False, True, False, False]
+    ascending = [
+        False, True, False, False
+    ]
 
     if "Daily Volume Ratio" in scored.columns:
         sort_columns.append("Daily Volume Ratio")
@@ -389,11 +540,14 @@ def build_ranked_watchlists(results):
     ).reset_index(drop=True)
 
     def make_category(frame, minimum, maximum):
+
         category = frame[
             frame["Base Duration Weeks"].between(
                 minimum, maximum
             )
-            & frame["Action"].isin(["BUY", "STRONG WATCH"])
+            & frame["Action"].isin([
+                "BUY", "STRONG WATCH"
+            ])
         ].copy()
 
         category = category.drop_duplicates(
@@ -414,7 +568,9 @@ def build_ranked_watchlists(results):
             ignore_index=True
         )
 
-        selected["_Action Order"] = selected["Action"].map({
+        selected["_Action Order"] = selected[
+            "Action"
+        ].map({
             "BUY": 0,
             "STRONG WATCH": 1
         })
@@ -422,7 +578,9 @@ def build_ranked_watchlists(results):
         selected = selected.sort_values(
             ["_Action Order", "Setup Score"],
             ascending=[True, False]
-        ).drop(columns=["_Action Order"])
+        ).drop(
+            columns=["_Action Order"]
+        )
 
         selected = selected.reset_index(drop=True)
 
@@ -434,7 +592,12 @@ def build_ranked_watchlists(results):
 
         return selected
 
-    swing = make_category(scored, 20, 40)
-    positional = make_category(scored, 40, 100)
+    swing = make_category(
+        scored, 20, 40
+    )
+
+    positional = make_category(
+        scored, 40, 100
+    )
 
     return scored, swing, positional
