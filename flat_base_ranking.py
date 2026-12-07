@@ -3,8 +3,8 @@ import pandas as pd
 
 
 # ==========================================
-# FLAT BASE RANKING ENGINE V3
-# Targets + risk calculations
+# FLAT BASE RANKING ENGINE V4
+# Correct WATCH entry + separate categories
 # Independent of main Trade Radar
 # ==========================================
 
@@ -22,6 +22,13 @@ MAX_PIVOT_DISTANCE = 3
 MIN_REWARD_RISK = 2.0
 
 ATR_STOP_MULTIPLIER = 1.0
+
+# Non-overlapping categories
+SWING_MIN_WEEKS = 20
+SWING_MAX_WEEKS = 39
+
+POSITIONAL_MIN_WEEKS = 40
+POSITIONAL_MAX_WEEKS = 100
 
 
 def _number(value):
@@ -183,18 +190,33 @@ def calculate_trade_levels(row):
     if stop_loss <= 0:
         return result
 
-    # Confirmed breakout uses actual closing price.
-    # Watch setup uses pivot as indicative entry.
-
     status = str(
         row.get("Breakout Status", "")
     ).strip().upper()
 
-    if status in (
-        "BREAKOUT CONFIRMED",
-        "BREAKOUT - LOW VOLUME",
-        "BREAKOUT - VOLUME UNAVAILABLE"
-    ):
+    volume_ratio = _number(
+        row.get("Daily Volume Ratio")
+    )
+
+    setup_score = _number(
+        row.get("Setup Score")
+    )
+
+    # Only a potential BUY uses the actual
+    # confirmed breakout closing price.
+    #
+    # Every STRONG WATCH uses the pivot as
+    # its indicative entry trigger.
+
+    buy_candidate = (
+        status == "BREAKOUT CONFIRMED"
+        and volume_ratio is not None
+        and volume_ratio >= MIN_BREAKOUT_VOLUME
+        and setup_score is not None
+        and setup_score >= MIN_BUY_SCORE
+    )
+
+    if buy_candidate:
         entry = close
     else:
         entry = pivot
@@ -315,7 +337,7 @@ def add_flat_base_scores(results):
         )
     )
 
-    # Calculate targets, entry and stop-loss.
+    # Calculate trade levels after scoring.
 
     trade_levels = df.apply(
         calculate_trade_levels,
@@ -410,8 +432,8 @@ def classify_setup(row):
         (base_high - close) / base_high
     ) * 100
 
-    # BUY requires confirmed breakout and
-    # at least 2:1 reward/risk to T1.
+    # BUY requires confirmed breakout,
+    # sufficient volume, score and T1 RR.
 
     if status == "BREAKOUT CONFIRMED":
 
@@ -441,7 +463,6 @@ def classify_setup(row):
         )
 
     # Breakout without volume confirmation.
-    # Correctly restrict distance on both sides.
 
     if status in (
         "BREAKOUT - LOW VOLUME",
@@ -457,7 +478,7 @@ def classify_setup(row):
 
         return "HIDDEN", "Price too far from pivot"
 
-    # Base forming, near the pivot.
+    # Base forming near the pivot.
 
     if status == "BASE FORMING":
 
@@ -593,11 +614,15 @@ def build_ranked_watchlists(results):
         return selected
 
     swing = make_category(
-        scored, 20, 40
+        scored,
+        SWING_MIN_WEEKS,
+        SWING_MAX_WEEKS
     )
 
     positional = make_category(
-        scored, 40, 100
+        scored,
+        POSITIONAL_MIN_WEEKS,
+        POSITIONAL_MAX_WEEKS
     )
 
     return scored, swing, positional
