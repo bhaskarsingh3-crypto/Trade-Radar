@@ -16,15 +16,14 @@ from flat_base_ranking import build_ranked_watchlists
 # ==========================================
 # FLAT BASE SCANNER V4
 # Mobile-first dashboard
-# Independent from main Trade Radar
+# Independent of main Trade Radar
 # ==========================================
 
 PAGE_TITLE = "Flat Base Scanner"
 HISTORY_DAYS = 1900
 REQUEST_DELAY_SECONDS = 0.40
-MARKET_TIMEZONE = "Asia/Kolkata"
+IST = ZoneInfo("Asia/Kolkata")
 COMPLETED_CANDLE_CUTOFF = "15:45"
-
 
 st.set_page_config(
     page_title=PAGE_TITLE,
@@ -32,21 +31,16 @@ st.set_page_config(
     layout="wide"
 )
 
-
-# ==========================================
-# THEME / HEADER
-# ==========================================
-
 st.title("📊 Flat Base Scanner")
-
 st.caption(
-    "Independent research scanner | "
-    "Selective Swing and Positional opportunities"
+    "Independent Swing & Positional research scanner | "
+    "Flat Base quality + breakout confirmation"
 )
 
 st.info(
-    "Only BUY and STRONG WATCH setups are displayed. "
-    "No automatic orders are placed."
+    "Research scanner only. No automatic order placement. "
+    "BUY and STRONG WATCH are rule-based classifications, "
+    "not guaranteed probabilities of profit."
 )
 
 
@@ -64,35 +58,26 @@ def remove_incomplete_today_candle(candles):
     if df.empty or "date" not in df.columns:
         return pd.DataFrame()
 
-    dates = pd.to_datetime(
-        df["date"],
-        errors="coerce"
-    )
+    dates = pd.to_datetime(df["date"], errors="coerce")
 
     if dates.dt.tz is not None:
         dates = (
-            dates.dt.tz_convert(MARKET_TIMEZONE)
+            dates.dt.tz_convert(IST)
             .dt.tz_localize(None)
         )
 
     df["date"] = dates
     df = df.dropna(subset=["date"]).copy()
 
-    now_ist = datetime.now(
-        ZoneInfo(MARKET_TIMEZONE)
-    )
-
-    today = pd.Timestamp(now_ist.date())
+    now = datetime.now(IST)
+    today = pd.Timestamp(now.date())
 
     cutoff_reached = (
-        now_ist.strftime("%H:%M")
-        >= COMPLETED_CANDLE_CUTOFF
+        now.strftime("%H:%M") >= COMPLETED_CANDLE_CUTOFF
     )
 
     if not cutoff_reached:
-        df = df[
-            df["date"].dt.normalize() < today
-        ].copy()
+        df = df[df["date"].dt.normalize() < today].copy()
 
     return (
         df.sort_values("date")
@@ -102,15 +87,10 @@ def remove_incomplete_today_candle(candles):
 
 def scan_one_stock(kite, symbol):
 
-    token = get_instrument_token(
-        kite,
-        symbol
-    )
+    token = get_instrument_token(kite, symbol)
 
     if token is None:
-        raise ValueError(
-            "NSE instrument token not found"
-        )
+        raise ValueError("NSE instrument token not found")
 
     candles = get_historical_data(
         kite,
@@ -119,410 +99,227 @@ def scan_one_stock(kite, symbol):
         days=HISTORY_DAYS
     )
 
-    daily_df = remove_incomplete_today_candle(
-        candles
-    )
+    daily_df = remove_incomplete_today_candle(candles)
 
     if daily_df.empty:
         return pd.DataFrame(), "No usable daily candles"
 
-    setups = detect_flat_base_quality(
-        daily_df
-    )
+    setups = detect_flat_base_quality(daily_df)
 
     if setups is None or setups.empty:
         return pd.DataFrame(), "No qualifying base"
 
     setups = setups.copy()
 
-    setups.insert(
-        0,
-        "Symbol",
-        symbol
-    )
-
-    setups["Latest Candle Date"] = (
-        daily_df["date"].iloc[-1]
-    )
+    setups.insert(0, "Symbol", symbol)
+    setups["Latest Candle Date"] = daily_df["date"].iloc[-1]
 
     return setups, "Setup found"
 
 
-# ==========================================
-# FORMATTING HELPERS
-# ==========================================
-
-def safe_number(value, decimals=2, suffix=""):
+def safe_number(value, default=None):
 
     try:
-        if pd.isna(value):
-            return "N/A"
+        number = float(value)
 
-        return (
-            f"{float(value):,.{decimals}f}{suffix}"
-        )
+        if pd.isna(number):
+            return default
+
+        return number
 
     except (TypeError, ValueError):
-        return "N/A"
+        return default
 
 
-def safe_price(value):
+def format_price(value):
 
     number = safe_number(value)
 
-    if number == "N/A":
+    if number is None:
         return "N/A"
 
-    return f"₹{number}"
+    return f"₹{number:,.2f}"
 
 
-def safe_date(value):
+def format_percent(value):
+
+    number = safe_number(value)
+
+    if number is None:
+        return "N/A"
+
+    return f"{number:.1f}%"
+
+
+def format_ratio(value):
+
+    number = safe_number(value)
+
+    if number is None:
+        return "N/A"
+
+    return f"{number:.2f}:1"
+
+
+def get_value(row, key, default=None):
 
     try:
-        return pd.to_datetime(
-            value
-        ).strftime("%d %b %Y")
-
-    except (TypeError, ValueError):
-        return "N/A"
-
-
-def is_weekly_confirmed(value):
-
-    return str(value).strip().upper() in (
-        "TRUE", "1", "YES"
-    )
+        return row.get(key, default)
+    except Exception:
+        return default
 
 
 # ==========================================
-# TRADE PLAN DISPLAY
+# OPPORTUNITY CARD
 # ==========================================
 
-def display_trade_levels(row, action):
+def display_opportunity_card(row):
 
-    entry = row.get("Entry Price")
-    stop = row.get("Stop Loss")
-    t1 = row.get("T1 Target")
-    t2 = row.get("T2 Target")
+    symbol = get_value(row, "Symbol", "Unknown")
+    action = str(get_value(row, "Action", ""))
+    score = safe_number(get_value(row, "Setup Score"))
+    duration = get_value(row, "Base Duration Weeks", "N/A")
 
-    rr1 = row.get("Reward Risk Ratio")
-    rr2 = row.get("T2 Reward Risk Ratio")
-
-    t1_return = row.get("T1 Reward %")
-    t2_return = row.get("T2 Reward %")
-
-    st.markdown("#### Trade plan")
-
-    if action == "STRONG WATCH":
-
-        st.caption(
-            "Indicative setup only. Wait for breakout confirmation "
-            "before treating this as an active trade."
-        )
-
-    else:
-
-        st.caption(
-            "BUY entry is based on the latest completed breakout close."
-        )
-
-    # Two-column layout for better mobile readability.
-
-    c1, c2 = st.columns(2)
-
-    c1.metric(
-        "Entry / Trigger",
-        safe_price(entry)
+    reason = get_value(
+        row,
+        "Reason",
+        get_value(row, "Classification Reason", "")
     )
 
-    c2.metric(
-        "Stop-loss",
-        safe_price(stop)
-    )
+    entry = get_value(row, "Entry Price")
+    stop = get_value(row, "Stop Loss")
+    target1 = get_value(row, "T1")
+    target2 = get_value(row, "T2")
 
-    c3, c4 = st.columns(2)
+    rr1 = get_value(row, "T1 RR")
+    rr2 = get_value(row, "T2 RR")
 
-    c3.metric(
-        "T1 Target",
-        safe_price(t1)
-    )
+    with st.container(border=True):
 
-    c4.metric(
-        "T2 Target",
-        safe_price(t2)
-    )
+        top_left, top_right = st.columns([2, 1])
 
-    c5, c6 = st.columns(2)
+        with top_left:
+            st.markdown(f"### {symbol}")
+            st.caption(f"{duration}-week base")
 
-    c5.metric(
-        "T1 Reward/Risk",
-        safe_number(rr1, 2, ":1")
-    )
-
-    c6.metric(
-        "T2 Reward/Risk",
-        safe_number(rr2, 2, ":1")
-    )
-
-    st.caption(
-        f"Projected upside: "
-        f"T1 {safe_number(t1_return, 2, '%')} | "
-        f"T2 {safe_number(t2_return, 2, '%')}"
-    )
-
-    with st.expander("How targets are calculated"):
-
-        st.write(
-            "Targets use the measured-move method based on "
-            "the historical base height. Actual resistance, "
-            "price gaps and market conditions can affect "
-            "achievable returns."
-        )
-
-
-# ==========================================
-# BASE QUALITY DETAILS
-# ==========================================
-
-def display_base_quality(row):
-
-    with st.expander("View base quality and confirmation"):
-
-        st.markdown("**Base structure**")
-
-        c1, c2 = st.columns(2)
-
-        c1.metric(
-            "Base width",
-            safe_number(
-                row.get("Base Width %"),
-                1,
-                "%"
-            )
-        )
-
-        c2.metric(
-            "Base position",
-            safe_number(
-                row.get("Base Position %"),
-                1,
-                "%"
-            )
-        )
-
-        c3, c4 = st.columns(2)
-
-        c3.metric(
-            "Volume contraction",
-            safe_number(
-                row.get("Volume Contraction %"),
-                1,
-                "%"
-            )
-        )
-
-        c4.metric(
-            "Range contraction",
-            safe_number(
-                row.get("Progressive Tightening %"),
-                1,
-                "%"
-            )
-        )
-
-        st.markdown("**Breakout confirmation**")
-
-        c5, c6 = st.columns(2)
-
-        c5.metric(
-            "Daily volume",
-            safe_number(
-                row.get("Daily Volume Ratio"),
-                2,
-                "x"
-            )
-        )
-
-        weekly = is_weekly_confirmed(
-            row.get("Weekly Trend Confirmed")
-        )
-
-        c6.metric(
-            "Weekly trend",
-            "Confirmed" if weekly else "Not confirmed"
-        )
-
-        c7, c8 = st.columns(2)
-
-        c7.metric(
-            "Daily EMA20",
-            safe_price(
-                row.get("Daily EMA20")
-            )
-        )
-
-        c8.metric(
-            "Latest close",
-            safe_price(
-                row.get("Daily Close")
-            )
-        )
-
-        st.caption(
-            f"Signal date: {safe_date(row.get('Signal Date'))} | "
-            f"Latest completed candle: "
-            f"{safe_date(row.get('Latest Candle Date'))}"
-        )
-
-
-# ==========================================
-# OPPORTUNITY CARDS
-# ==========================================
-
-def display_action_list(frame, action):
-
-    if frame.empty:
-
-        st.caption(
-            f"No qualifying {action} setups today."
-        )
-
-        return
-
-    for _, row in frame.iterrows():
-
-        symbol = str(
-            row.get("Symbol", "N/A")
-        )
-
-        duration = row.get(
-            "Base Duration Weeks"
-        )
-
-        try:
-            duration_text = f"{int(duration)} weeks"
-        except (TypeError, ValueError):
-            duration_text = "N/A"
-
-        score = safe_number(
-            row.get("Setup Score"),
-            0
-        )
-
-        reason = str(
-            row.get("Action Reason", "")
-        )
-
-        status = str(
-            row.get("Breakout Status", "N/A")
-        )
-
-        heading = (
-            f"{symbol}  |  {duration_text}  |  "
-            f"{score}/100"
-        )
-
-        with st.container(border=True):
-
+        with top_right:
             if action == "BUY":
-                st.success(f"🟢 BUY  |  {heading}")
+                st.success("BUY")
             else:
-                st.info(f"🔵 STRONG WATCH  |  {heading}")
+                st.info("STRONG WATCH")
 
-            st.caption(
-                f"Breakout status: {status}"
-            )
+        if score is not None:
+            st.metric("Setup quality score", f"{score:.0f}/100")
 
-            st.write(
-                f"**Why it qualifies:** {reason}"
-            )
+        if reason:
+            st.caption(str(reason))
 
-            c1, c2 = st.columns(2)
+        st.divider()
 
-            c1.metric(
-                "Latest close",
-                safe_price(
-                    row.get("Daily Close")
-                )
-            )
+        p1, p2 = st.columns(2)
 
-            c2.metric(
-                "Base pivot",
-                safe_price(
-                    row.get("Base High")
-                )
-            )
+        p1.metric("Entry / Trigger", format_price(entry))
+        p2.metric("Stop Loss", format_price(stop))
 
-            display_trade_levels(
-                row,
-                action
-            )
+        p3, p4 = st.columns(2)
 
-            display_base_quality(row)
+        p3.metric("Target 1", format_price(target1))
+        p4.metric("Target 2", format_price(target2))
+
+        p5, p6 = st.columns(2)
+
+        p5.metric("T1 Reward / Risk", format_ratio(rr1))
+        p6.metric("T2 Reward / Risk", format_ratio(rr2))
+
+        with st.expander("Base quality and confirmation details"):
+
+            fields = [
+                ("Breakout Status", "Breakout Status"),
+                ("Weekly Trend", "Weekly Trend Confirmed"),
+                ("Base Width", "Base Width %"),
+                ("Volume Contraction", "Volume Contraction %"),
+                ("Range Contraction", "Progressive Tightening %"),
+                ("Base Position", "Base Position %"),
+                ("Daily Volume", "Daily Volume Ratio"),
+                ("Daily Close", "Daily Close"),
+                ("Daily EMA20", "Daily EMA20"),
+                ("Base High / Pivot", "Base High"),
+                ("Base Low", "Base Low"),
+                ("ATR14", "Daily ATR14"),
+            ]
+
+            for label, key in fields:
+
+                value = get_value(row, key)
+
+                if value is None:
+                    continue
+
+                if isinstance(value, float) and pd.isna(value):
+                    continue
+
+                if key == "Weekly Trend Confirmed":
+                    value = "Confirmed" if bool(value) else "Not confirmed"
+
+                elif key == "Daily Volume Ratio":
+                    value = f"{safe_number(value, 0):.2f}x"
+
+                elif key.endswith("%"):
+                    value = format_percent(value)
+
+                elif key in [
+                    "Daily Close",
+                    "Daily EMA20",
+                    "Base High",
+                    "Base Low",
+                    "Daily ATR14"
+                ]:
+                    value = format_price(value)
+
+                st.write(f"**{label}:** {value}")
 
 
 # ==========================================
 # CATEGORY DISPLAY
 # ==========================================
 
-def display_category(frame, category_name):
+def display_category(title, category_df):
 
-    buys = frame[
-        frame["Action"] == "BUY"
-    ].copy()
+    st.subheader(title)
 
-    watches = frame[
-        frame["Action"] == "STRONG WATCH"
-    ].copy()
+    if category_df is None or category_df.empty:
+        st.info("No qualifying setups today.")
+        return
 
-    st.subheader(
-        f"{category_name} opportunities"
-    )
+    buys = category_df[
+        category_df["Action"].astype(str).str.upper() == "BUY"
+    ]
 
-    c1, c2 = st.columns(2)
+    watches = category_df[
+        category_df["Action"].astype(str).str.upper() == "STRONG WATCH"
+    ]
 
-    c1.metric(
-        "BUY",
-        len(buys)
-    )
+    m1, m2 = st.columns(2)
 
-    c2.metric(
-        "STRONG WATCH",
-        len(watches)
-    )
+    m1.metric("BUY", len(buys))
+    m2.metric("STRONG WATCH", len(watches))
 
-    st.markdown("### 🟢 BUY")
+    if not buys.empty:
 
-    if buys.empty:
+        st.markdown("#### 🟢 BUY")
 
-        st.info(
-            "No qualifying BUY setups today. "
-            "Waiting for confirmed opportunities."
-        )
+        for _, row in buys.iterrows():
+            display_opportunity_card(row)
 
-    else:
+    if not watches.empty:
 
-        display_action_list(
-            buys,
-            "BUY"
-        )
+        st.markdown("#### 👀 STRONG WATCH")
 
-    st.divider()
+        for _, row in watches.iterrows():
+            display_opportunity_card(row)
 
-    st.markdown("### 🔵 STRONG WATCH")
-
-    if watches.empty:
-
-        st.caption(
-            "No qualifying Strong Watch setups today."
-        )
-
-    else:
-
-        display_action_list(
-            watches,
-            "STRONG WATCH"
-        )
+    if buys.empty and watches.empty:
+        st.info("No qualifying setups today.")
 
 
 # ==========================================
@@ -531,8 +328,8 @@ def display_category(frame, category_name):
 
 st.subheader("Scan Universe")
 
-universe_choice = st.radio(
-    "Choose scan mode",
+scan_mode = st.radio(
+    "Choose scan type",
     [
         "Nifty 200",
         "Individual Stock",
@@ -543,80 +340,57 @@ universe_choice = st.radio(
 
 symbols_to_scan = []
 
+if scan_mode == "Nifty 200":
 
-if universe_choice == "Nifty 200":
-
-    if st.button("Load Nifty 200 universe"):
+    if st.button("Load Nifty 200 Universe"):
 
         try:
+            symbols = get_nifty200_stocks()
 
-            universe = get_nifty200_stocks()
-
-            st.session_state[
-                "flat_base_universe"
-            ] = universe
+            st.session_state["flat_base_universe"] = symbols
 
             st.success(
-                f"{len(universe)} stocks loaded."
+                f"{len(symbols)} stocks loaded successfully."
             )
 
         except Exception as exc:
+            st.error(f"Unable to load Nifty 200: {exc}")
 
-            st.error(
-                f"Unable to load Nifty 200: {exc}"
-            )
+    symbols_to_scan = st.session_state.get(
+        "flat_base_universe",
+        []
+    )
 
-    if "flat_base_universe" in st.session_state:
-
-        symbols_to_scan = (
-            st.session_state["flat_base_universe"]
-        )
-
-        st.caption(
-            f"{len(symbols_to_scan)} stocks ready to scan."
-        )
+    if symbols_to_scan:
+        st.caption(f"{len(symbols_to_scan)} stocks ready.")
 
     else:
-
-        st.caption(
-            "Load the Nifty 200 universe to continue."
-        )
+        st.caption("Load the Nifty 200 universe to continue.")
 
 
-elif universe_choice == "Individual Stock":
+elif scan_mode == "Individual Stock":
 
-    individual_symbol = st.text_input(
+    single_symbol = st.text_input(
         "Enter NSE symbol",
-        placeholder="Example: GAIL"
+        placeholder="Example: HINDALCO"
     )
 
-    if individual_symbol.strip():
-
-        symbols_to_scan = [
-            individual_symbol.strip().upper()
-        ]
-
-    st.caption(
-        "Scans one stock using the same Flat Base rules."
-    )
+    if single_symbol.strip():
+        symbols_to_scan = [single_symbol.strip().upper()]
 
 
 else:
 
-    manual_symbols = st.text_input(
+    multiple_symbols = st.text_area(
         "Enter NSE symbols separated by commas",
-        placeholder="HINDALCO, SBIN, RELIANCE"
+        placeholder="HINDALCO, SBIN, RELIANCE, INFY"
     )
 
     symbols_to_scan = list(dict.fromkeys(
         item.strip().upper()
-        for item in manual_symbols.split(",")
+        for item in multiple_symbols.replace("\n", ",").split(",")
         if item.strip()
     ))
-
-    st.caption(
-        f"{len(symbols_to_scan)} unique symbols entered."
-    )
 
 
 # ==========================================
@@ -625,22 +399,13 @@ else:
 
 st.divider()
 
-st.subheader("Scan settings")
-
 c1, c2 = st.columns(2)
 
-c1.metric(
-    "History requested",
-    "1,900 days"
-)
-
-c2.metric(
-    "Base durations",
-    "20–100 weeks"
-)
+c1.metric("Historical data", "1,900 days")
+c2.metric("Base duration", "20–100 weeks")
 
 scan_clicked = st.button(
-    "🔍 Scan Flat Base Setups",
+    "🔍 Run Flat Base Scan",
     type="primary",
     use_container_width=True,
     disabled=(len(symbols_to_scan) == 0)
@@ -648,110 +413,116 @@ scan_clicked = st.button(
 
 
 # ==========================================
-# EXECUTE SCAN
+# RUN SCAN
 # ==========================================
 
 if scan_clicked:
 
-    kite, profile = connect_zerodha()
+    try:
 
-    if kite is None:
+        kite, profile = connect_zerodha()
 
-        st.error(
-            "Zerodha connection failed. "
-            "Check your API key and access token."
-        )
+        if kite is None:
 
-    else:
-
-        all_results = []
-        errors = []
-        no_setup_count = 0
-
-        progress = st.progress(0)
-        status_text = st.empty()
-
-        total = len(symbols_to_scan)
-
-        for index, symbol in enumerate(
-            symbols_to_scan,
-            start=1
-        ):
-
-            status_text.write(
-                f"Scanning {symbol} ({index}/{total})..."
-            )
-
-            try:
-
-                setups, message = scan_one_stock(
-                    kite,
-                    symbol
-                )
-
-                if not setups.empty:
-
-                    all_results.append(setups)
-
-                elif message == "No qualifying base":
-
-                    no_setup_count += 1
-
-                else:
-
-                    errors.append({
-                        "Symbol": symbol,
-                        "Error": message
-                    })
-
-            except Exception as exc:
-
-                errors.append({
-                    "Symbol": symbol,
-                    "Error": str(exc)
-                })
-
-            progress.progress(
-                index / total
-            )
-
-            if index < total:
-
-                time.sleep(
-                    REQUEST_DELAY_SECONDS
-                )
-
-        status_text.success(
-            "Scan completed."
-        )
-
-        if all_results:
-
-            results_df = pd.concat(
-                all_results,
-                ignore_index=True
+            st.error(
+                "Zerodha connection failed. "
+                "Check your API key and access token."
             )
 
         else:
 
-            results_df = pd.DataFrame()
+            all_results = []
+            errors = []
+            no_setup_count = 0
 
-        st.session_state[
-            "flat_base_results"
-        ] = results_df
+            progress = st.progress(0)
+            status_text = st.empty()
 
-        st.session_state[
-            "flat_base_errors"
-        ] = pd.DataFrame(errors)
+            total = len(symbols_to_scan)
 
-        st.session_state[
-            "flat_base_scan_summary"
-        ] = {
-            "scanned": total,
-            "setups": len(results_df),
-            "no_setup": no_setup_count,
-            "errors": len(errors)
-        }
+            for index, symbol in enumerate(
+                symbols_to_scan,
+                start=1
+            ):
+
+                status_text.write(
+                    f"Scanning {symbol} ({index}/{total})..."
+                )
+
+                try:
+
+                    setups, message = scan_one_stock(
+                        kite,
+                        symbol
+                    )
+
+                    if not setups.empty:
+                        all_results.append(setups)
+
+                    elif message == "No qualifying base":
+                        no_setup_count += 1
+
+                    else:
+                        errors.append({
+                            "Symbol": symbol,
+                            "Error": message
+                        })
+
+                except Exception as exc:
+
+                    errors.append({
+                        "Symbol": symbol,
+                        "Error": str(exc)
+                    })
+
+                progress.progress(index / total)
+
+                if index < total:
+                    time.sleep(REQUEST_DELAY_SECONDS)
+
+            status_text.success("Scan completed.")
+
+            if all_results:
+
+                results_df = pd.concat(
+                    all_results,
+                    ignore_index=True
+                )
+
+            else:
+                results_df = pd.DataFrame()
+
+            st.session_state["flat_base_results"] = results_df
+            st.session_state["flat_base_errors"] = pd.DataFrame(errors)
+
+            st.session_state["flat_base_scan_summary"] = {
+                "scanned": total,
+                "observations": len(results_df),
+                "no_setup": no_setup_count,
+                "errors": len(errors),
+                "scan_time": datetime.now(IST).strftime(
+                    "%d-%b-%Y %I:%M %p"
+                )
+            }
+
+            # Clear previous ranked results before rebuilding.
+            st.session_state.pop("flat_base_scored", None)
+            st.session_state.pop("flat_base_swing", None)
+            st.session_state.pop("flat_base_positional", None)
+
+            if not results_df.empty:
+
+                scored, swing, positional = build_ranked_watchlists(
+                    results_df
+                )
+
+                st.session_state["flat_base_scored"] = scored
+                st.session_state["flat_base_swing"] = swing
+                st.session_state["flat_base_positional"] = positional
+
+    except Exception as exc:
+
+        st.error(f"Scan could not complete: {exc}")
 
 
 # ==========================================
@@ -760,136 +531,86 @@ if scan_clicked:
 
 if "flat_base_scan_summary" in st.session_state:
 
-    summary = st.session_state[
-        "flat_base_scan_summary"
-    ]
+    summary = st.session_state["flat_base_scan_summary"]
 
     st.divider()
-    st.subheader("Scan Summary")
+    st.subheader("Latest Scan Summary")
+
+    st.caption(f"Last scan: {summary['scan_time']}")
 
     c1, c2 = st.columns(2)
-
-    c1.metric(
-        "Stocks scanned",
-        summary["scanned"]
-    )
-
-    c2.metric(
-        "Base observations",
-        summary["setups"]
-    )
-
     c3, c4 = st.columns(2)
 
-    c3.metric(
-        "No qualifying base",
-        summary["no_setup"]
+    c1.metric("Stocks scanned", summary["scanned"])
+    c2.metric("Base observations", summary["observations"])
+    c3.metric("No qualifying base", summary["no_setup"])
+    c4.metric("Scan errors", summary["errors"])
+
+    swing_df = st.session_state.get(
+        "flat_base_swing",
+        pd.DataFrame()
     )
 
-    c4.metric(
-        "Scan errors",
-        summary["errors"]
+    positional_df = st.session_state.get(
+        "flat_base_positional",
+        pd.DataFrame()
     )
+
+    total_buy = 0
+    total_watch = 0
+
+    for category_df in [swing_df, positional_df]:
+
+        if category_df is not None and not category_df.empty:
+
+            total_buy += (
+                category_df["Action"].astype(str).str.upper() == "BUY"
+            ).sum()
+
+            total_watch += (
+                category_df["Action"].astype(str).str.upper()
+                == "STRONG WATCH"
+            ).sum()
+
+    st.divider()
+    st.subheader("Qualified Opportunities")
+
+    a, b = st.columns(2)
+
+    a.metric("Total BUY", int(total_buy))
+    b.metric("Total STRONG WATCH", int(total_watch))
 
 
 # ==========================================
-# SELECTIVE RESULTS
+# SWING AND POSITIONAL DASHBOARD
 # ==========================================
 
-if "flat_base_results" in st.session_state:
+if (
+    "flat_base_swing" in st.session_state
+    or "flat_base_positional" in st.session_state
+):
 
-    results = st.session_state[
-        "flat_base_results"
-    ].copy()
+    st.divider()
 
-    if results.empty:
+    swing_df = st.session_state.get(
+        "flat_base_swing",
+        pd.DataFrame()
+    )
 
-        st.divider()
+    positional_df = st.session_state.get(
+        "flat_base_positional",
+        pd.DataFrame()
+    )
 
-        st.info(
-            "No qualifying flat bases found in this scan."
-        )
+    swing_tab, positional_tab = st.tabs(
+        ["🏃 Swing", "📈 Positional"]
+    )
 
-    else:
+    with swing_tab:
+        display_category("Swing Opportunities", swing_df)
 
-        try:
-
-            scored, swing, positional = (
-                build_ranked_watchlists(results)
-            )
-
-            swing_buys = len(
-                swing[swing["Action"] == "BUY"]
-            )
-
-            swing_watches = len(
-                swing[swing["Action"] == "STRONG WATCH"]
-            )
-
-            positional_buys = len(
-                positional[positional["Action"] == "BUY"]
-            )
-
-            positional_watches = len(
-                positional[
-                    positional["Action"] == "STRONG WATCH"
-                ]
-            )
-
-            total_buys = (
-                swing_buys + positional_buys
-            )
-
-            total_watches = (
-                swing_watches + positional_watches
-            )
-
-            st.divider()
-            st.subheader("Qualified Opportunities")
-
-            st.caption(
-                "Only the highest-ranked BUY and STRONG WATCH "
-                "setups are displayed."
-            )
-
-            # Overall opportunity summary
-
-            c1, c2 = st.columns(2)
-
-            c1.metric(
-                "Total BUY",
-                total_buys
-            )
-
-            c2.metric(
-                "Total STRONG WATCH",
-                total_watches
-            )
-
-            tab_swing, tab_positional = st.tabs([
-                f"Swing ({len(swing)})",
-                f"Positional ({len(positional)})"
-            ])
-
-            with tab_swing:
-
-                display_category(
-                    swing,
-                    "Swing"
-                )
-
-            with tab_positional:
-
-                display_category(
-                    positional,
-                    "Positional"
-                )
-
-        except Exception as exc:
-
-            st.error(
-                f"Unable to create selective watchlists: {exc}"
-            )
+    with positional_tab:
+        display_category("Positional Opportunities", positional_df)
 
 
 # ==========================================
@@ -898,12 +619,12 @@ if "flat_base_results" in st.session_state:
 
 if (
     "flat_base_errors" in st.session_state
-    and not st.session_state[
-        "flat_base_errors"
-    ].empty
+    and not st.session_state["flat_base_errors"].empty
 ):
 
-    with st.expander("View scan errors"):
+    with st.expander(
+        f"View scan errors ({len(st.session_state['flat_base_errors'])})"
+    ):
 
         st.dataframe(
             st.session_state["flat_base_errors"],
@@ -919,9 +640,8 @@ if (
 st.divider()
 
 st.caption(
-    "Independent Flat Base research scanner. "
-    "BUY requires breakout, volume, trend and T1 reward/risk checks. "
-    "STRONG WATCH shows indicative levels awaiting confirmation. "
-    "Targets are estimates, not guaranteed returns. "
-    "No automatic orders are placed."
+    "Independent Flat Base Scanner | "
+    "No automatic orders | "
+    "BUY and STRONG WATCH are rule-based classifications, "
+    "not guaranteed trading outcomes."
 )
