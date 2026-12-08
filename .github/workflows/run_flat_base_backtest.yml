@@ -24,9 +24,6 @@ jobs:
 
       - name: Check Python syntax
         run: |
-          
-      - name: Check Python syntax
-        run: |
           python -m py_compile \
             flat_base_quality_engine.py \
             flat_base_ranking.py \
@@ -36,14 +33,13 @@ jobs:
             instruments.py \
             universe.py
 
-
       - name: Run V5 historical backtest
         env:
           ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
           ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
         run: python run_flat_base_backtest_v2.py
 
-      - name: Upload V2 backtest results
+      - name: Upload V5 backtest results
         if: always()
         uses: actions/upload-artifact@v4
         with:
