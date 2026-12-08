@@ -1,5 +1,4 @@
 
-
 import time
 from pathlib import Path
 
@@ -11,6 +10,7 @@ from zerodha_data import (
 )
 
 from instruments import get_instrument_token
+from universe import get_nifty200_stocks
 
 from flat_base_backtest_v2 import (
     run_v5_historical_backtest
@@ -18,8 +18,8 @@ from flat_base_backtest_v2 import (
 
 
 # ==========================================
-# V2 BACKTEST RUNNER
-# Pilot: 15 stocks
+# FLAT BASE V5 HISTORICAL BACKTEST
+# FULL CURRENT NIFTY 200
 # ==========================================
 
 HISTORY_DAYS = 1825
@@ -33,25 +33,6 @@ REQUEST_DELAY_SECONDS = 0.40
 OUTPUT_DIR = Path("flat_base_backtest_v2_results")
 
 
-PILOT_STOCKS = [
-    "HDFCBANK",
-    "SBIN",
-    "RELIANCE",
-    "INFY",
-    "LT",
-    "BHARTIARTL",
-    "SUNPHARMA",
-    "MARUTI",
-    "ITC",
-    "HINDALCO",
-    "ULTRACEMCO",
-    "POWERGRID",
-    "DLF",
-    "TITAN",
-    "ADANIPORTS"
-]
-
-
 def main():
 
     OUTPUT_DIR.mkdir(
@@ -60,13 +41,50 @@ def main():
     )
 
     print("\n====================================")
-    print("FLAT BASE V2 HISTORICAL BACKTEST")
+    print("FLAT BASE V5 HISTORICAL BACKTEST")
+    print("FULL NIFTY 200")
     print("====================================")
 
-    print("Stocks:", len(PILOT_STOCKS))
     print("History days:", HISTORY_DAYS)
     print("Holding periods:", HOLDING_PERIODS)
     print("Round-trip cost:", ROUND_TRIP_COST_PCT, "%")
+
+    # ======================================
+    # LOAD NIFTY 200 UNIVERSE
+    # ======================================
+
+    print("\nLoading current Nifty 200 constituents...")
+
+    try:
+
+        nifty200_stocks = get_nifty200_stocks()
+
+    except Exception as error:
+
+        print("ERROR loading Nifty 200:", error)
+        raise
+
+    if len(nifty200_stocks) < 180:
+
+        raise ValueError(
+            f"Only {len(nifty200_stocks)} stocks loaded. "
+            "Stopping to avoid an incomplete backtest."
+        )
+
+    print(
+        f"Successfully loaded {len(nifty200_stocks)} stocks."
+    )
+
+    pd.DataFrame({
+        "Symbol": nifty200_stocks
+    }).to_csv(
+        OUTPUT_DIR / "nifty200_universe_used.csv",
+        index=False
+    )
+
+    # ======================================
+    # CONNECT ZERODHA
+    # ======================================
 
     print("\nConnecting to Zerodha...")
 
@@ -74,8 +92,9 @@ def main():
 
     if kite is None:
 
-        print("ERROR: Zerodha connection failed.")
-        return
+        raise RuntimeError(
+            "Zerodha connection failed."
+        )
 
     print("Zerodha connected.")
 
@@ -86,13 +105,15 @@ def main():
     # DOWNLOAD HISTORICAL DATA
     # ======================================
 
+    total_stocks = len(nifty200_stocks)
+
     for index, symbol in enumerate(
-        PILOT_STOCKS,
+        nifty200_stocks,
         start=1
     ):
 
         print(
-            f"\n[{index}/{len(PILOT_STOCKS)}] "
+            f"\n[{index}/{total_stocks}] "
             f"Downloading {symbol}..."
         )
 
@@ -109,6 +130,10 @@ def main():
                     "Symbol": symbol,
                     "Error": "Instrument token not found"
                 })
+
+                print(
+                    f"SKIPPED {symbol}: token not found"
+                )
 
                 continue
 
@@ -127,6 +152,10 @@ def main():
                     "Symbol": symbol,
                     "Error": "No historical candles"
                 })
+
+                print(
+                    f"SKIPPED {symbol}: no historical candles"
+                )
 
                 continue
 
@@ -147,20 +176,41 @@ def main():
                 f"ERROR downloading {symbol}: {error}"
             )
 
-        time.sleep(REQUEST_DELAY_SECONDS)
+        finally:
+
+            time.sleep(REQUEST_DELAY_SECONDS)
 
     # ======================================
-    # RUN V5 BACKTEST
+    # SAVE DOWNLOAD STATUS
     # ======================================
 
     print("\n====================================")
-    print("RUNNING V5 HISTORICAL SIMULATION")
+    print("DOWNLOAD SUMMARY")
     print("====================================")
 
-    if not stock_data:
+    print("Nifty 200 constituents:", total_stocks)
+    print("Successfully downloaded:", len(stock_data))
+    print("Download failures:", len(failures))
 
-        print("No stock data downloaded.")
-        return
+    pd.DataFrame(failures).to_csv(
+        OUTPUT_DIR / "v2_download_failures.csv",
+        index=False
+    )
+
+    if len(stock_data) < 150:
+
+        raise RuntimeError(
+            f"Only {len(stock_data)} stocks downloaded. "
+            "At least 150 are required for this expanded test."
+        )
+
+    # ======================================
+    # RUN V5 HISTORICAL SIMULATION
+    # ======================================
+
+    print("\n====================================")
+    print("RUNNING FULL NIFTY 200 SIMULATION")
+    print("====================================")
 
     trades, summary, simulation_failures = (
         run_v5_historical_backtest(
@@ -207,11 +257,11 @@ def main():
     # ======================================
 
     print("\n====================================")
-    print("V2 BACKTEST COMPLETED")
+    print("FULL NIFTY 200 BACKTEST COMPLETED")
     print("====================================")
 
+    print("Nifty 200 stocks:", total_stocks)
     print("Stocks downloaded:", len(stock_data))
-    print("Stocks in pilot:", len(PILOT_STOCKS))
     print("Trades:", len(trades))
     print("Failures:", len(failures))
 
