@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 
 from flat_base_quality_engine import (
+    detect_flat_base_quality,
     MIN_DAILY_HISTORY,
     MIN_WEEKLY_HISTORY,
     BASE_LENGTHS_WEEKS,
@@ -16,15 +17,13 @@ from flat_base_ranking import build_ranked_watchlists
 
 
 # ==========================================
-# FLAT BASE BACKTEST V2.2
-# Optimised historical processing
+# FLAT BASE BACKTEST V2.3
+# Optimised + Signal Validation
 # Quality V3 + Ranking V5
 # ==========================================
 
 DEFAULT_HORIZONS = (5, 10, 20, 40)
-
 DEFAULT_ROUND_TRIP_COST_PCT = 0.25
-
 MIN_ACTUAL_REWARD_RISK = 2.0
 
 
@@ -50,8 +49,7 @@ def prepare_stock_data(raw_df):
 
 
 # ==========================================
-# FAST HISTORICAL SIGNAL GENERATION
-# Uses cached daily and weekly indicators
+# CACHED SIGNAL GENERATION
 # Same V3 conditions
 # ==========================================
 
@@ -68,9 +66,7 @@ def get_cached_daily_signal(
 
     latest_daily = daily.iloc[daily_index]
 
-    signal_date = pd.Timestamp(
-        latest_daily["Date"]
-    )
+    signal_date = pd.Timestamp(latest_daily["Date"])
 
     signal_week_end = (
         signal_date
@@ -79,16 +75,20 @@ def get_cached_daily_signal(
         )
     ).normalize()
 
-    # Friday: include completed current week.
-    # Monday-Thursday: exclude incomplete week.
+    # Weekly trend data:
+    # Friday includes completed current week.
+    # Monday-Thursday excludes incomplete week.
 
     if signal_date.weekday() == 4:
+
         weekly_end = np.searchsorted(
             weekly_dates,
             np.datetime64(signal_week_end),
             side="right"
         )
+
     else:
+
         weekly_end = np.searchsorted(
             weekly_dates,
             np.datetime64(signal_week_end),
@@ -100,8 +100,6 @@ def get_cached_daily_signal(
 
     latest_weekly = weekly.iloc[weekly_end - 1]
 
-    # Same V3 weekly trend requirement.
-
     weekly_trend_ok = (
         latest_weekly["Close"] > latest_weekly["EMA20"]
         and latest_weekly["EMA20"] > latest_weekly["EMA50"]
@@ -110,7 +108,7 @@ def get_cached_daily_signal(
     if not weekly_trend_ok:
         return pd.DataFrame()
 
-    # Exclude the entire signal week from base history.
+    # Exclude signal week from base.
 
     base_end = np.searchsorted(
         weekly_dates,
@@ -125,7 +123,7 @@ def get_cached_daily_signal(
 
     daily_close = float(latest_daily["Close"])
 
-    # Same V3 daily volume calculation.
+    # Previous 20 completed daily candles.
 
     average_volume = (
         daily["Volume"]
@@ -133,23 +131,19 @@ def get_cached_daily_signal(
         .mean()
     )
 
-    current_volume = float(
-        latest_daily["Volume"]
-    )
+    current_volume = float(latest_daily["Volume"])
 
-    if (
-        pd.isna(average_volume)
-        or average_volume <= 0
-    ):
+    if pd.isna(average_volume) or average_volume <= 0:
+
         volume_ratio = None
+
     else:
+
         volume_ratio = round(
             current_volume / average_volume, 3
         )
 
     results = []
-
-    # Same seven base durations.
 
     for length in BASE_LENGTHS_WEEKS:
 
@@ -173,8 +167,6 @@ def get_cached_daily_signal(
             / (base_high - base_low)
             * 100
         )
-
-        # Original V3 condition.
 
         if base_position < 70:
             continue
@@ -250,12 +242,114 @@ def get_cached_daily_signal(
         }
 
         result.update(metrics)
-
         result["Symbol"] = symbol
 
         results.append(result)
 
     return pd.DataFrame(results)
+
+
+# ==========================================
+# SIGNAL EQUIVALENCE VALIDATION
+# Original V3 vs Cached V3
+# ==========================================
+
+def validate_cached_signal_engine(
+    prepared,
+    weekly_cache,
+    weekly_date_cache
+):
+
+    print(
+        "\nValidating cached engine against original V3..."
+    )
+
+    symbols = list(prepared.keys())[:3]
+
+    compare_columns = [
+        "Signal Date",
+        "Base Duration Weeks",
+        "Breakout Status",
+        "Daily Volume Ratio",
+        "Daily Close",
+        "Daily EMA20",
+        "Daily ATR14",
+        "Weekly Close",
+        "Base Position %",
+        "Base High",
+        "Base Low",
+        "Base Width %",
+        "Volume Contraction %",
+        "Progressive Tightening %"
+    ]
+
+    checks = 0
+
+    for symbol in symbols:
+
+        daily = prepared[symbol]
+
+        test_indices = sorted(set([
+            MIN_DAILY_HISTORY - 1,
+            len(daily) // 2,
+            len(daily) - 1
+        ]))
+
+        for index in test_indices:
+
+            historical = daily.iloc[:index + 1].copy()
+
+            original = detect_flat_base_quality(
+                historical
+            )
+
+            cached = get_cached_daily_signal(
+                symbol=symbol,
+                daily=daily,
+                weekly=weekly_cache[symbol],
+                weekly_dates=weekly_date_cache[symbol],
+                daily_index=index
+            )
+
+            original = (
+                original.sort_values("Base Duration Weeks")
+                .reset_index(drop=True)
+            )
+
+            cached = (
+                cached.sort_values("Base Duration Weeks")
+                .reset_index(drop=True)
+            )
+
+            if original.empty and cached.empty:
+                checks += 1
+                continue
+
+            if len(original) != len(cached):
+
+                raise RuntimeError(
+                    f"Signal mismatch: {symbol}, "
+                    f"{historical.iloc[-1]['Date']}, "
+                    f"original={len(original)}, "
+                    f"cached={len(cached)}"
+                )
+
+            pd.testing.assert_frame_equal(
+                original[compare_columns],
+                cached[compare_columns],
+                check_dtype=False,
+                check_exact=False,
+                rtol=1e-8,
+                atol=1e-8
+            )
+
+            checks += 1
+
+    print(
+        f"PASS: {checks} signal-equivalence checks completed."
+    )
+
+    return True
 
 
 # ==========================================
@@ -289,7 +383,6 @@ def validate_actual_entry(row, entry_price):
 
 # ==========================================
 # TRADE SIMULATION
-# Same V2.1 exit rules
 # ==========================================
 
 def simulate_trade(
@@ -322,10 +415,7 @@ def simulate_trade(
         signal, entry_price
     )
 
-    if (
-        actual_rr is None
-        or actual_rr < MIN_ACTUAL_REWARD_RISK
-    ):
+    if actual_rr is None or actual_rr < MIN_ACTUAL_REWARD_RISK:
         return None
 
     exit_index = min(
@@ -387,45 +477,25 @@ def simulate_trade(
     return {
 
         "Symbol": symbol,
-
         "Category": category,
-
         "Signal Date": signal["Signal Date"],
-
         "Entry Date": entry_row["Date"],
-
         "Exit Date": stock_df.iloc[actual_exit_index]["Date"],
-
         "Base Duration Weeks": signal["Base Duration Weeks"],
-
         "Setup Score": signal["Setup Score"],
-
         "Breakout Status": signal["Breakout Status"],
-
         "Signal Close": signal["Daily Close"],
-
         "Entry Price": round(entry_price, 2),
-
         "Stop Loss": round(stop, 2),
-
         "T1 Target": round(target, 2),
-
         "T2 Target": round(target2, 2),
-
         "Actual Entry Reward Risk": round(actual_rr, 2),
-
         "Holding Horizon": horizon,
-
         "Exit Price": round(exit_price, 2),
-
         "Exit Reason": exit_reason,
-
         "Gross Return %": round(gross_return_pct, 3),
-
         "Transaction Cost %": round(round_trip_cost_pct, 3),
-
         "Net Return %": round(net_return_pct, 3),
-
         "Gross R Multiple": round(gross_r, 3)
     }
 
@@ -472,13 +542,9 @@ def performance_report(trades):
         rows.append({
 
             "Category": category,
-
             "Holding Horizon": horizon,
-
             "Trades": len(group),
-
             "Wins": len(wins),
-
             "Losses": len(losses),
 
             "Win Rate %": round(
@@ -520,7 +586,7 @@ def performance_report(trades):
 
 
 # ==========================================
-# OPTIMISED HISTORICAL UNIVERSE BACKTEST
+# OPTIMISED HISTORICAL BACKTEST
 # ==========================================
 
 def run_v5_historical_backtest(
@@ -537,9 +603,7 @@ def run_v5_historical_backtest(
 
     print("\nPreparing daily and weekly data...")
 
-    # ======================================
-    # PREPARE EACH STOCK ONLY ONCE
-    # ======================================
+    # Prepare each stock only once.
 
     for symbol, raw_df in stock_data.items():
 
@@ -548,19 +612,23 @@ def run_v5_historical_backtest(
             daily = prepare_stock_data(raw_df)
 
             if daily is None:
+
                 failed_stocks.append({
                     "Symbol": symbol,
                     "Error": "Insufficient or invalid daily history"
                 })
+
                 continue
 
             weekly = prepare_quality_weekly_data(daily)
 
             if weekly is None:
+
                 failed_stocks.append({
                     "Symbol": symbol,
                     "Error": "Insufficient weekly history"
                 })
+
                 continue
 
             weekly = (
@@ -569,7 +637,6 @@ def run_v5_historical_backtest(
             )
 
             prepared[symbol] = daily
-
             weekly_cache[symbol] = weekly
 
             weekly_date_cache[symbol] = (
@@ -599,10 +666,15 @@ def run_v5_historical_backtest(
             pd.DataFrame(failed_stocks)
         )
 
-    # ======================================
-    # BUILD DATE-TO-STOCK INDEX
-    # Avoid scanning every stock on every date
-    # ======================================
+    # Validate cached signals before full simulation.
+
+    validate_cached_signal_engine(
+        prepared,
+        weekly_cache,
+        weekly_date_cache
+    )
+
+    # Build date-to-stock index.
 
     events_by_date = {}
 
@@ -635,18 +707,13 @@ def run_v5_historical_backtest(
 
     print("\nStarting optimised V5 simulation...")
 
-    # ======================================
-    # HISTORICAL DAILY SIMULATION
-    # ======================================
+    # Historical simulation.
 
     for date_number, signal_date in enumerate(
         all_dates, start=1
     ):
 
         daily_observations = []
-
-        # Only process stocks that have a candle
-        # on this particular date.
 
         for symbol, daily_index in events_by_date[signal_date]:
 
@@ -679,9 +746,6 @@ def run_v5_historical_backtest(
             daily_observations,
             ignore_index=True
         )
-
-        # Rank the complete available universe
-        # separately for each historical date.
 
         try:
 
@@ -729,10 +793,6 @@ def run_v5_historical_backtest(
         if selected_buys.empty:
             continue
 
-        # ==================================
-        # SIMULATE SELECTED BUY SIGNALS
-        # ==================================
-
         for _, signal in selected_buys.iterrows():
 
             symbol = signal["Symbol"]
@@ -753,9 +813,7 @@ def run_v5_historical_backtest(
 
             for horizon in horizons:
 
-                previous_exit = last_exit[horizon].get(
-                    symbol
-                )
+                previous_exit = last_exit[horizon].get(symbol)
 
                 if (
                     previous_exit is not None
@@ -778,13 +836,9 @@ def run_v5_historical_backtest(
                     if trade is None:
                         continue
 
-                    trades_by_horizon[horizon].append(
-                        trade
-                    )
+                    trades_by_horizon[horizon].append(trade)
 
-                    last_exit[horizon][symbol] = (
-                        trade["Exit Date"]
-                    )
+                    last_exit[horizon][symbol] = trade["Exit Date"]
 
                 except Exception as error:
 
@@ -802,9 +856,7 @@ def run_v5_historical_backtest(
                 f"{len(all_dates)} market dates"
             )
 
-    # ======================================
-    # COMBINE TRADES
-    # ======================================
+    # Combine trade results.
 
     all_trades = []
 
@@ -813,9 +865,7 @@ def run_v5_historical_backtest(
         if trades_by_horizon[horizon]:
 
             all_trades.append(
-                pd.DataFrame(
-                    trades_by_horizon[horizon]
-                )
+                pd.DataFrame(trades_by_horizon[horizon])
             )
 
     if all_trades:
@@ -829,16 +879,11 @@ def run_v5_historical_backtest(
 
         combined_trades = pd.DataFrame()
 
-    summary = performance_report(
-        combined_trades
-    )
+    summary = performance_report(combined_trades)
 
     print("\nOptimised simulation completed.")
-
     print("Prepared stocks:", len(prepared))
-
     print("Historical market dates:", len(all_dates))
-
     print("Total trades:", len(combined_trades))
 
     return (
