@@ -1,8 +1,10 @@
 
 name: Historical Data Audit
 
-'on':
+
+on:
   workflow_dispatch:
+
 
 permissions:
   contents: read
