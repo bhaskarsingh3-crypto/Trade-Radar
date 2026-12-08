@@ -24,13 +24,18 @@ jobs:
 
       - name: Check Python syntax
         run: |
+          
+      - name: Check Python syntax
+        run: |
           python -m py_compile \
             flat_base_quality_engine.py \
             flat_base_ranking.py \
             flat_base_backtest_v2.py \
             run_flat_base_backtest_v2.py \
             zerodha_data.py \
-            instruments.py
+            instruments.py \
+            universe.py
+
 
       - name: Run V5 historical backtest
         env:
