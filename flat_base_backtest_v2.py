@@ -17,8 +17,8 @@ from flat_base_ranking import build_ranked_watchlists
 
 
 # ==========================================
-# FLAT BASE BACKTEST V2.3
-# Optimised + Signal Validation
+# FLAT BASE BACKTEST V2.4
+# Optimised + Corrected Signal Validation
 # Quality V3 + Ranking V5
 # ==========================================
 
@@ -75,7 +75,6 @@ def get_cached_daily_signal(
         )
     ).normalize()
 
-    # Weekly trend data:
     # Friday includes completed current week.
     # Monday-Thursday excludes incomplete week.
 
@@ -252,6 +251,7 @@ def get_cached_daily_signal(
 # ==========================================
 # SIGNAL EQUIVALENCE VALIDATION
 # Original V3 vs Cached V3
+# FIXED EMPTY DATAFRAME HANDLING
 # ==========================================
 
 def validate_cached_signal_engine(
@@ -311,6 +311,23 @@ def validate_cached_signal_engine(
                 daily_index=index
             )
 
+            # FIX:
+            # Check empty results before sorting.
+            if original.empty and cached.empty:
+
+                checks += 1
+                continue
+
+            # One empty and one non-empty is a mismatch.
+            if original.empty != cached.empty:
+
+                raise RuntimeError(
+                    f"Signal mismatch: {symbol}, "
+                    f"{historical.iloc[-1]['Date']}, "
+                    f"original={len(original)}, "
+                    f"cached={len(cached)}"
+                )
+
             original = (
                 original.sort_values("Base Duration Weeks")
                 .reset_index(drop=True)
@@ -320,10 +337,6 @@ def validate_cached_signal_engine(
                 cached.sort_values("Base Duration Weeks")
                 .reset_index(drop=True)
             )
-
-            if original.empty and cached.empty:
-                checks += 1
-                continue
 
             if len(original) != len(cached):
 
