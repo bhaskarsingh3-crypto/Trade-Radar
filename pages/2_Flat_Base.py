@@ -631,6 +631,78 @@ if (
             use_container_width=True,
             hide_index=True
         )
+        
+# ==========================================
+# TEMPORARY SETUP DIAGNOSTICS
+# ==========================================
+
+if "flat_base_scored" in st.session_state:
+
+    scored_df = st.session_state["flat_base_scored"]
+
+    if scored_df is not None and not scored_df.empty:
+
+        with st.expander(
+            "🔎 Diagnostic: Why did setups qualify or fail?"
+        ):
+
+            st.caption(
+                "Shows every detected base, including rejected "
+                "setups and the exact classification reason."
+            )
+
+            diagnostic_columns = [
+                "Symbol",
+                "Base Duration Weeks",
+                "Action",
+                "Action Reason",
+                "Setup Score",
+                "Breakout Status",
+                "Weekly Trend Confirmed",
+                "Base Width %",
+                "Volume Contraction %",
+                "Progressive Tightening %",
+                "Base Position %",
+                "Daily Volume Ratio",
+                "Daily Close",
+                "Daily EMA20",
+                "Base High",
+                "Base Low",
+                "Daily ATR14",
+                "Entry Price",
+                "Stop Loss",
+                "T1 Target",
+                "T2 Target",
+                "Reward Risk Ratio",
+            ]
+
+            available_columns = [
+                col for col in diagnostic_columns
+                if col in scored_df.columns
+            ]
+
+            diagnostic_df = scored_df[
+                available_columns
+            ].copy()
+
+            if scan_mode == "Individual Stock":
+                diagnostic_df = diagnostic_df[
+                    diagnostic_df["Symbol"].astype(str).str.upper()
+                    == single_symbol.strip().upper()
+                ]
+
+            st.dataframe(
+                diagnostic_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.caption(
+                "HIDDEN = rejected by qualification rules. "
+                "STRONG WATCH = setup needs confirmation. "
+                "BUY = all BUY conditions passed."
+            )
+
 
 
 # ==========================================
