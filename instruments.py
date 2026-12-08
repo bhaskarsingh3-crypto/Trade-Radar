@@ -5,54 +5,98 @@ import streamlit as st
 
 @st.cache_data(ttl=3600)
 def load_nse_instruments(_kite):
+
     instruments = _kite.instruments("NSE")
+
     df = pd.DataFrame(instruments)
 
-    return df[[
+    required = [
         "tradingsymbol",
         "instrument_token",
         "name",
         "exchange"
-    ]]
+    ]
+
+    missing = [
+        col for col in required
+        if col not in df.columns
+    ]
+
+    if missing:
+        raise ValueError(
+            "Instrument master missing columns: "
+            + ", ".join(missing)
+        )
+
+    df = df[required].copy()
+
+    df["tradingsymbol"] = (
+        df["tradingsymbol"]
+        .astype(str)
+        .str.strip()
+        .str.upper()
+    )
+
+    return df
 
 
 def get_instrument_token(kite, symbol):
+
+    if not symbol:
+        return None
+
+    symbol = str(symbol).strip().upper()
+
+    # Accept both MAHABANK and NSE:MAHABANK.
+
+    if ":" in symbol:
+        exchange, symbol = symbol.split(":", 1)
+
+        if exchange != "NSE":
+            return None
+
     instruments = load_nse_instruments(kite)
 
     match = instruments[
-        instruments["tradingsymbol"] == symbol.upper()
+        instruments["tradingsymbol"] == symbol
     ]
 
     if match.empty:
         return None
 
-    return int(match.iloc[0]["instrument_token"])
-from zerodha_data import connect_zerodha, get_historical_data
-from instruments import get_instrument_token
-import pandas as pd
+    token = pd.to_numeric(
+        match.iloc[0]["instrument_token"],
+        errors="coerce"
+    )
 
-st.divider()
-st.subheader("Zerodha Data Test")
+    if pd.isna(token):
+        return None
 
-if st.button("Test HINDALCO Data"):
-    kite, profile = connect_zerodha()
+    return int(token)
 
-    if kite:
-        try:
-            token = get_instrument_token(kite, "HINDALCO")
 
-            if token:
-                candles = get_historical_data(
-                    kite, token, interval="day", days=10
-                )
+def search_nse_symbol(kite, query):
 
-                df = pd.DataFrame(candles)
+    if not query:
+        return pd.DataFrame()
 
-                st.success("Market data downloaded successfully!")
-                st.dataframe(df.tail(5))
+    query = str(query).strip().upper()
 
-            else:
-                st.error("HINDALCO instrument token not found.")
+    if ":" in query:
+        query = query.split(":", 1)[1]
 
-        except Exception as e:
-            st.error(f"Data test failed: {e}")
+    instruments = load_nse_instruments(kite)
+
+    return instruments[
+        instruments["tradingsymbol"].str.contains(
+            query,
+            regex=False,
+            na=False
+        )
+        |
+        instruments["name"].astype(str).str.upper().str.contains(
+            query,
+            regex=False,
+            na=False
+        )
+    ].head(20)
