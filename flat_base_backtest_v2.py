@@ -3,21 +3,28 @@ import pandas as pd
 import numpy as np
 
 from flat_base_quality_engine import (
-    detect_flat_base_quality,
-    prepare_quality_daily_data
+    MIN_DAILY_HISTORY,
+    MIN_WEEKLY_HISTORY,
+    BASE_LENGTHS_WEEKS,
+    prepare_quality_daily_data,
+    prepare_quality_weekly_data,
+    calculate_base_quality_metrics,
+    get_duration_category
 )
 
 from flat_base_ranking import build_ranked_watchlists
 
 
 # ==========================================
-# FLAT BASE BACKTEST V2.1
+# FLAT BASE BACKTEST V2.2
+# Optimised historical processing
 # Quality V3 + Ranking V5
-# Independent research engine
 # ==========================================
 
 DEFAULT_HORIZONS = (5, 10, 20, 40)
+
 DEFAULT_ROUND_TRIP_COST_PCT = 0.25
+
 MIN_ACTUAL_REWARD_RISK = 2.0
 
 
@@ -43,23 +50,212 @@ def prepare_stock_data(raw_df):
 
 
 # ==========================================
-# HISTORICAL SIGNAL GENERATION
+# FAST HISTORICAL SIGNAL GENERATION
+# Uses cached daily and weekly indicators
+# Same V3 conditions
 # ==========================================
 
-def get_daily_signal(symbol, historical_df):
+def get_cached_daily_signal(
+    symbol,
+    daily,
+    weekly,
+    weekly_dates,
+    daily_index
+):
 
-    if historical_df is None or historical_df.empty:
+    if daily_index < MIN_DAILY_HISTORY - 1:
         return pd.DataFrame()
 
-    result = detect_flat_base_quality(historical_df)
+    latest_daily = daily.iloc[daily_index]
 
-    if result is None or result.empty:
+    signal_date = pd.Timestamp(
+        latest_daily["Date"]
+    )
+
+    signal_week_end = (
+        signal_date
+        + pd.Timedelta(
+            days=(4 - signal_date.weekday()) % 7
+        )
+    ).normalize()
+
+    # Friday: include completed current week.
+    # Monday-Thursday: exclude incomplete week.
+
+    if signal_date.weekday() == 4:
+        weekly_end = np.searchsorted(
+            weekly_dates,
+            np.datetime64(signal_week_end),
+            side="right"
+        )
+    else:
+        weekly_end = np.searchsorted(
+            weekly_dates,
+            np.datetime64(signal_week_end),
+            side="left"
+        )
+
+    if weekly_end < MIN_WEEKLY_HISTORY:
         return pd.DataFrame()
 
-    result = result.copy()
-    result["Symbol"] = symbol
+    latest_weekly = weekly.iloc[weekly_end - 1]
 
-    return result
+    # Same V3 weekly trend requirement.
+
+    weekly_trend_ok = (
+        latest_weekly["Close"] > latest_weekly["EMA20"]
+        and latest_weekly["EMA20"] > latest_weekly["EMA50"]
+    )
+
+    if not weekly_trend_ok:
+        return pd.DataFrame()
+
+    # Exclude the entire signal week from base history.
+
+    base_end = np.searchsorted(
+        weekly_dates,
+        np.datetime64(signal_week_end),
+        side="left"
+    )
+
+    if base_end <= 0:
+        return pd.DataFrame()
+
+    base_history = weekly.iloc[:base_end]
+
+    daily_close = float(latest_daily["Close"])
+
+    # Same V3 daily volume calculation.
+
+    average_volume = (
+        daily["Volume"]
+        .iloc[max(0, daily_index - 20):daily_index]
+        .mean()
+    )
+
+    current_volume = float(
+        latest_daily["Volume"]
+    )
+
+    if (
+        pd.isna(average_volume)
+        or average_volume <= 0
+    ):
+        volume_ratio = None
+    else:
+        volume_ratio = round(
+            current_volume / average_volume, 3
+        )
+
+    results = []
+
+    # Same seven base durations.
+
+    for length in BASE_LENGTHS_WEEKS:
+
+        if len(base_history) < length:
+            continue
+
+        base = base_history.iloc[-length:]
+
+        metrics = calculate_base_quality_metrics(base)
+
+        if metrics is None:
+            continue
+
+        base_high = metrics["Base High"]
+        base_low = metrics["Base Low"]
+
+        base_position = (
+            (
+                float(latest_weekly["Close"]) - base_low
+            )
+            / (base_high - base_low)
+            * 100
+        )
+
+        # Original V3 condition.
+
+        if base_position < 70:
+            continue
+
+        breakout = daily_close > base_high
+
+        if breakout and volume_ratio is not None:
+
+            if volume_ratio >= 1.5:
+                breakout_status = "BREAKOUT CONFIRMED"
+            else:
+                breakout_status = "BREAKOUT - LOW VOLUME"
+
+        elif breakout:
+
+            breakout_status = (
+                "BREAKOUT - VOLUME UNAVAILABLE"
+            )
+
+        else:
+
+            breakout_status = "BASE FORMING"
+
+        result = {
+
+            "Signal Date": signal_date,
+
+            "Pattern": "FLAT BASE",
+
+            "Base Duration Weeks": length,
+
+            "Base Duration Category": (
+                get_duration_category(length)
+            ),
+
+            "Weekly Trend Confirmed": True,
+
+            "Weekly Close": round(
+                float(latest_weekly["Close"]), 2
+            ),
+
+            "Base Position %": round(
+                float(base_position), 2
+            ),
+
+            "Daily Close": round(
+                daily_close, 2
+            ),
+
+            "Daily Volume Ratio": volume_ratio,
+
+            "Breakout": breakout,
+
+            "Breakout Status": breakout_status,
+
+            "Daily EMA20": round(
+                float(latest_daily["EMA20"]), 2
+            ),
+
+            "Daily ATR14": (
+                round(float(latest_daily["ATR14"]), 2)
+                if pd.notna(latest_daily["ATR14"])
+                else None
+            ),
+
+            "Base Start Date": base["Date"].iloc[0],
+
+            "Base End Date": base["Date"].iloc[-1],
+
+            "Base Weeks Used": len(base),
+
+            "Signal Week Excluded": True
+        }
+
+        result.update(metrics)
+
+        result["Symbol"] = symbol
+
+        results.append(result)
+
+    return pd.DataFrame(results)
 
 
 # ==========================================
@@ -93,6 +289,7 @@ def validate_actual_entry(row, entry_price):
 
 # ==========================================
 # TRADE SIMULATION
+# Same V2.1 exit rules
 # ==========================================
 
 def simulate_trade(
@@ -111,6 +308,7 @@ def simulate_trade(
         return None
 
     entry_row = stock_df.iloc[entry_index]
+
     entry_price = float(entry_row["Open"])
 
     if not np.isfinite(entry_price) or entry_price <= 0:
@@ -124,7 +322,10 @@ def simulate_trade(
         signal, entry_price
     )
 
-    if actual_rr is None or actual_rr < MIN_ACTUAL_REWARD_RISK:
+    if (
+        actual_rr is None
+        or actual_rr < MIN_ACTUAL_REWARD_RISK
+    ):
         return None
 
     exit_index = min(
@@ -136,10 +337,6 @@ def simulate_trade(
     exit_reason = None
     actual_exit_index = None
 
-    # Stop-loss checks.
-    # If a daily candle touches the stop, assume stop execution.
-    # Gap below stop is executed at the opening price.
-
     for i in range(entry_index, exit_index + 1):
 
         candle = stock_df.iloc[i]
@@ -148,12 +345,14 @@ def simulate_trade(
         day_low = float(candle["Low"])
 
         if day_open <= stop:
+
             exit_price = day_open
             exit_reason = "STOP LOSS - GAP"
             actual_exit_index = i
             break
 
         if day_low <= stop:
+
             exit_price = stop
             exit_reason = "STOP LOSS"
             actual_exit_index = i
@@ -175,7 +374,9 @@ def simulate_trade(
         (exit_price - entry_price) / entry_price
     ) * 100
 
-    net_return_pct = gross_return_pct - round_trip_cost_pct
+    net_return_pct = (
+        gross_return_pct - round_trip_cost_pct
+    )
 
     risk_per_share = entry_price - stop
 
@@ -184,26 +385,47 @@ def simulate_trade(
     )
 
     return {
+
         "Symbol": symbol,
+
         "Category": category,
+
         "Signal Date": signal["Signal Date"],
+
         "Entry Date": entry_row["Date"],
+
         "Exit Date": stock_df.iloc[actual_exit_index]["Date"],
+
         "Base Duration Weeks": signal["Base Duration Weeks"],
+
         "Setup Score": signal["Setup Score"],
+
         "Breakout Status": signal["Breakout Status"],
+
         "Signal Close": signal["Daily Close"],
+
         "Entry Price": round(entry_price, 2),
+
         "Stop Loss": round(stop, 2),
+
         "T1 Target": round(target, 2),
+
         "T2 Target": round(target2, 2),
+
         "Actual Entry Reward Risk": round(actual_rr, 2),
+
         "Holding Horizon": horizon,
+
         "Exit Price": round(exit_price, 2),
+
         "Exit Reason": exit_reason,
+
         "Gross Return %": round(gross_return_pct, 3),
+
         "Transaction Cost %": round(round_trip_cost_pct, 3),
+
         "Net Return %": round(net_return_pct, 3),
+
         "Gross R Multiple": round(gross_r, 3)
     }
 
@@ -239,33 +461,66 @@ def performance_report(trades):
         else:
             profit_factor = 0
 
-        # This is a sequential trade-return curve,
-        # NOT a portfolio drawdown.
         equity = (1 + returns / 100).cumprod()
+
         running_peak = equity.cummax()
-        drawdown = ((equity / running_peak) - 1) * 100
+
+        drawdown = (
+            (equity / running_peak) - 1
+        ) * 100
 
         rows.append({
+
             "Category": category,
+
             "Holding Horizon": horizon,
+
             "Trades": len(group),
+
             "Wins": len(wins),
+
             "Losses": len(losses),
-            "Win Rate %": round(len(wins) / len(group) * 100, 2),
-            "Average Net Return %": round(returns.mean(), 3),
-            "Median Net Return %": round(returns.median(), 3),
-            "Average Win %": round(wins.mean(), 3) if len(wins) else 0,
-            "Average Loss %": round(losses.mean(), 3) if len(losses) else 0,
-            "Profit Factor": round(profit_factor, 3),
-            "Average Gross R": round(group["Gross R Multiple"].mean(), 3),
-            "Sequential Trade-Curve Drawdown %": round(drawdown.min(), 3)
+
+            "Win Rate %": round(
+                len(wins) / len(group) * 100, 2
+            ),
+
+            "Average Net Return %": round(
+                returns.mean(), 3
+            ),
+
+            "Median Net Return %": round(
+                returns.median(), 3
+            ),
+
+            "Average Win %": (
+                round(wins.mean(), 3)
+                if len(wins) else 0
+            ),
+
+            "Average Loss %": (
+                round(losses.mean(), 3)
+                if len(losses) else 0
+            ),
+
+            "Profit Factor": round(
+                profit_factor, 3
+            ),
+
+            "Average Gross R": round(
+                group["Gross R Multiple"].mean(), 3
+            ),
+
+            "Sequential Trade-Curve Drawdown %": round(
+                drawdown.min(), 3
+            )
         })
 
     return pd.DataFrame(rows)
 
 
 # ==========================================
-# HISTORICAL UNIVERSE BACKTEST
+# OPTIMISED HISTORICAL UNIVERSE BACKTEST
 # ==========================================
 
 def run_v5_historical_backtest(
@@ -275,45 +530,100 @@ def run_v5_historical_backtest(
 ):
 
     prepared = {}
+    weekly_cache = {}
+    weekly_date_cache = {}
+
     failed_stocks = []
 
-    print("\nPreparing historical stock data...")
+    print("\nPreparing daily and weekly data...")
+
+    # ======================================
+    # PREPARE EACH STOCK ONLY ONCE
+    # ======================================
 
     for symbol, raw_df in stock_data.items():
 
         try:
-            df = prepare_stock_data(raw_df)
 
-            if df is None:
+            daily = prepare_stock_data(raw_df)
+
+            if daily is None:
                 failed_stocks.append({
                     "Symbol": symbol,
-                    "Error": "Insufficient or invalid history"
+                    "Error": "Insufficient or invalid daily history"
                 })
                 continue
 
-            prepared[symbol] = df
+            weekly = prepare_quality_weekly_data(daily)
 
-            print(f"Prepared {symbol}: {len(df)} candles")
+            if weekly is None:
+                failed_stocks.append({
+                    "Symbol": symbol,
+                    "Error": "Insufficient weekly history"
+                })
+                continue
+
+            weekly = (
+                weekly.sort_values("Date")
+                .reset_index(drop=True)
+            )
+
+            prepared[symbol] = daily
+
+            weekly_cache[symbol] = weekly
+
+            weekly_date_cache[symbol] = (
+                weekly["Date"].to_numpy(
+                    dtype="datetime64[ns]"
+                )
+            )
+
+            print(
+                f"Prepared {symbol}: "
+                f"{len(daily)} daily candles, "
+                f"{len(weekly)} weekly candles"
+            )
 
         except Exception as error:
+
             failed_stocks.append({
                 "Symbol": symbol,
                 "Error": str(error)
             })
 
     if not prepared:
+
         return (
             pd.DataFrame(),
             pd.DataFrame(),
             pd.DataFrame(failed_stocks)
         )
 
-    # Use dates actually present in the prepared universe.
-    all_dates = sorted(set(
-        date
-        for df in prepared.values()
-        for date in df["Date"]
-    ))
+    # ======================================
+    # BUILD DATE-TO-STOCK INDEX
+    # Avoid scanning every stock on every date
+    # ======================================
+
+    events_by_date = {}
+
+    print("\nBuilding historical date index...")
+
+    for symbol, daily in prepared.items():
+
+        for index in range(
+            MIN_DAILY_HISTORY - 1,
+            len(daily)
+        ):
+
+            signal_date = pd.Timestamp(
+                daily.iloc[index]["Date"]
+            )
+
+            events_by_date.setdefault(
+                signal_date, []
+            ).append((symbol, index))
+
+    all_dates = sorted(events_by_date.keys())
 
     trades_by_horizon = {
         horizon: [] for horizon in horizons
@@ -323,38 +633,43 @@ def run_v5_historical_backtest(
         horizon: {} for horizon in horizons
     }
 
-    print("\nStarting historical V5 simulation...")
+    print("\nStarting optimised V5 simulation...")
 
-    for date_number, signal_date in enumerate(all_dates, start=1):
+    # ======================================
+    # HISTORICAL DAILY SIMULATION
+    # ======================================
+
+    for date_number, signal_date in enumerate(
+        all_dates, start=1
+    ):
 
         daily_observations = []
 
-        # Build the available universe as of this date.
-        for symbol, df in prepared.items():
+        # Only process stocks that have a candle
+        # on this particular date.
 
-            available = df[df["Date"] <= signal_date]
-
-            if available.empty:
-                continue
-
-            if available.iloc[-1]["Date"] != signal_date:
-                continue
-
-            if len(available) < 350:
-                continue
+        for symbol, daily_index in events_by_date[signal_date]:
 
             try:
-                observations = get_daily_signal(
-                    symbol, available
+
+                observations = get_cached_daily_signal(
+                    symbol=symbol,
+                    daily=prepared[symbol],
+                    weekly=weekly_cache[symbol],
+                    weekly_dates=weekly_date_cache[symbol],
+                    daily_index=daily_index
                 )
 
                 if not observations.empty:
                     daily_observations.append(observations)
 
             except Exception as error:
+
                 failed_stocks.append({
                     "Symbol": symbol,
-                    "Error": f"Signal error on {signal_date}: {error}"
+                    "Error": (
+                        f"Signal error on {signal_date}: {error}"
+                    )
                 })
 
         if not daily_observations:
@@ -365,26 +680,36 @@ def run_v5_historical_backtest(
             ignore_index=True
         )
 
+        # Rank the complete available universe
+        # separately for each historical date.
+
         try:
+
             scored, swing, positional = build_ranked_watchlists(
                 universe_results
             )
 
         except Exception as error:
+
             failed_stocks.append({
                 "Symbol": "UNIVERSE",
-                "Error": f"Ranking error on {signal_date}: {error}"
+                "Error": (
+                    f"Ranking error on {signal_date}: {error}"
+                )
             })
+
             continue
 
         selected = []
 
         if swing is not None and not swing.empty:
+
             temp = swing.copy()
             temp["Category"] = "SWING"
             selected.append(temp)
 
         if positional is not None and not positional.empty:
+
             temp = positional.copy()
             temp["Category"] = "POSITIONAL"
             selected.append(temp)
@@ -393,7 +718,8 @@ def run_v5_historical_backtest(
             continue
 
         selected_buys = pd.concat(
-            selected, ignore_index=True
+            selected,
+            ignore_index=True
         )
 
         selected_buys = selected_buys[
@@ -402,6 +728,10 @@ def run_v5_historical_backtest(
 
         if selected_buys.empty:
             continue
+
+        # ==================================
+        # SIMULATE SELECTED BUY SIGNALS
+        # ==================================
 
         for _, signal in selected_buys.iterrows():
 
@@ -423,12 +753,18 @@ def run_v5_historical_backtest(
 
             for horizon in horizons:
 
-                previous_exit = last_exit[horizon].get(symbol)
+                previous_exit = last_exit[horizon].get(
+                    symbol
+                )
 
-                if previous_exit is not None and signal_date <= previous_exit:
+                if (
+                    previous_exit is not None
+                    and signal_date <= previous_exit
+                ):
                     continue
 
                 try:
+
                     trade = simulate_trade(
                         symbol=symbol,
                         category=signal["Category"],
@@ -442,37 +778,68 @@ def run_v5_historical_backtest(
                     if trade is None:
                         continue
 
-                    trades_by_horizon[horizon].append(trade)
+                    trades_by_horizon[horizon].append(
+                        trade
+                    )
 
-                    last_exit[horizon][symbol] = trade["Exit Date"]
+                    last_exit[horizon][symbol] = (
+                        trade["Exit Date"]
+                    )
 
                 except Exception as error:
+
                     failed_stocks.append({
                         "Symbol": symbol,
-                        "Error": f"Trade simulation error: {error}"
+                        "Error": (
+                            f"Trade simulation error: {error}"
+                        )
                     })
 
         if date_number % 50 == 0:
+
             print(
-                f"Processed {date_number}/{len(all_dates)} market dates"
+                f"Processed {date_number}/"
+                f"{len(all_dates)} market dates"
             )
+
+    # ======================================
+    # COMBINE TRADES
+    # ======================================
 
     all_trades = []
 
     for horizon in horizons:
+
         if trades_by_horizon[horizon]:
+
             all_trades.append(
-                pd.DataFrame(trades_by_horizon[horizon])
+                pd.DataFrame(
+                    trades_by_horizon[horizon]
+                )
             )
 
     if all_trades:
+
         combined_trades = pd.concat(
-            all_trades, ignore_index=True
+            all_trades,
+            ignore_index=True
         )
+
     else:
+
         combined_trades = pd.DataFrame()
 
-    summary = performance_report(combined_trades)
+    summary = performance_report(
+        combined_trades
+    )
+
+    print("\nOptimised simulation completed.")
+
+    print("Prepared stocks:", len(prepared))
+
+    print("Historical market dates:", len(all_dates))
+
+    print("Total trades:", len(combined_trades))
 
     return (
         combined_trades,
