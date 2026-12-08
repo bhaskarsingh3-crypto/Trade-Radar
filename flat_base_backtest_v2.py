@@ -1,5 +1,4 @@
 
-
 import pandas as pd
 import numpy as np
 
@@ -12,15 +11,13 @@ from flat_base_ranking import build_ranked_watchlists
 
 
 # ==========================================
-# FLAT BASE BACKTEST V2
-# Tests current Quality V3 + Ranking V5
-# Does not modify the live scanner
+# FLAT BASE BACKTEST V2.1
+# Quality V3 + Ranking V5
+# Independent research engine
 # ==========================================
 
 DEFAULT_HORIZONS = (5, 10, 20, 40)
-
 DEFAULT_ROUND_TRIP_COST_PCT = 0.25
-
 MIN_ACTUAL_REWARD_RISK = 2.0
 
 
@@ -49,23 +46,17 @@ def prepare_stock_data(raw_df):
 # HISTORICAL SIGNAL GENERATION
 # ==========================================
 
-def get_daily_signal(
-    symbol,
-    historical_df
-):
+def get_daily_signal(symbol, historical_df):
 
     if historical_df is None or historical_df.empty:
         return pd.DataFrame()
 
-    result = detect_flat_base_quality(
-        historical_df
-    )
+    result = detect_flat_base_quality(historical_df)
 
     if result is None or result.empty:
         return pd.DataFrame()
 
     result = result.copy()
-
     result["Symbol"] = symbol
 
     return result
@@ -75,28 +66,20 @@ def get_daily_signal(
 # ACTUAL ENTRY REWARD/RISK
 # ==========================================
 
-def validate_actual_entry(
-    row,
-    entry_price
-):
+def validate_actual_entry(row, entry_price):
 
     stop = pd.to_numeric(
-        row.get("Stop Loss"),
-        errors="coerce"
+        row.get("Stop Loss"), errors="coerce"
     )
 
     target = pd.to_numeric(
-        row.get("T1 Target"),
-        errors="coerce"
+        row.get("T1 Target"), errors="coerce"
     )
 
     if pd.isna(stop) or pd.isna(target):
         return None
 
-    if entry_price <= stop:
-        return None
-
-    if target <= entry_price:
+    if entry_price <= stop or target <= entry_price:
         return None
 
     risk = entry_price - stop
@@ -128,27 +111,20 @@ def simulate_trade(
         return None
 
     entry_row = stock_df.iloc[entry_index]
-
     entry_price = float(entry_row["Open"])
 
-    if (
-        not np.isfinite(entry_price)
-        or entry_price <= 0
-    ):
+    if not np.isfinite(entry_price) or entry_price <= 0:
         return None
 
     stop = float(signal["Stop Loss"])
     target = float(signal["T1 Target"])
+    target2 = float(signal["T2 Target"])
 
     actual_rr = validate_actual_entry(
-        signal,
-        entry_price
+        signal, entry_price
     )
 
-    if actual_rr is None:
-        return None
-
-    if actual_rr < MIN_ACTUAL_REWARD_RISK:
+    if actual_rr is None or actual_rr < MIN_ACTUAL_REWARD_RISK:
         return None
 
     exit_index = min(
@@ -160,9 +136,9 @@ def simulate_trade(
     exit_reason = None
     actual_exit_index = None
 
-    # --------------------------------------
-    # STOP LOSS CHECK
-    # --------------------------------------
+    # Stop-loss checks.
+    # If a daily candle touches the stop, assume stop execution.
+    # Gap below stop is executed at the opening price.
 
     for i in range(entry_index, exit_index + 1):
 
@@ -171,30 +147,17 @@ def simulate_trade(
         day_open = float(candle["Open"])
         day_low = float(candle["Low"])
 
-        # Gap below stop:
-        # Conservative execution at opening price.
-
         if day_open <= stop:
-
             exit_price = day_open
             exit_reason = "STOP LOSS - GAP"
             actual_exit_index = i
-
             break
 
-        # Normal stop touch.
-
         if day_low <= stop:
-
             exit_price = stop
             exit_reason = "STOP LOSS"
             actual_exit_index = i
-
             break
-
-    # --------------------------------------
-    # TIME-BASED EXIT
-    # --------------------------------------
 
     if exit_price is None:
 
@@ -205,88 +168,43 @@ def simulate_trade(
         exit_reason = "HOLDING PERIOD COMPLETED"
         actual_exit_index = exit_index
 
-    if (
-        not np.isfinite(exit_price)
-        or exit_price <= 0
-    ):
+    if not np.isfinite(exit_price) or exit_price <= 0:
         return None
 
     gross_return_pct = (
-        (exit_price - entry_price)
-        / entry_price
+        (exit_price - entry_price) / entry_price
     ) * 100
 
-    net_return_pct = (
-        gross_return_pct
-        - round_trip_cost_pct
-    )
+    net_return_pct = gross_return_pct - round_trip_cost_pct
 
     risk_per_share = entry_price - stop
 
     gross_r = (
-        (exit_price - entry_price)
-        / risk_per_share
+        (exit_price - entry_price) / risk_per_share
     )
 
     return {
-
         "Symbol": symbol,
-
         "Category": category,
-
         "Signal Date": signal["Signal Date"],
-
         "Entry Date": entry_row["Date"],
-
-        "Exit Date": stock_df.iloc[
-            actual_exit_index
-        ]["Date"],
-
-        "Base Duration Weeks": signal[
-            "Base Duration Weeks"
-        ],
-
+        "Exit Date": stock_df.iloc[actual_exit_index]["Date"],
+        "Base Duration Weeks": signal["Base Duration Weeks"],
         "Setup Score": signal["Setup Score"],
-
         "Breakout Status": signal["Breakout Status"],
-
         "Signal Close": signal["Daily Close"],
-
         "Entry Price": round(entry_price, 2),
-
         "Stop Loss": round(stop, 2),
-
         "T1 Target": round(target, 2),
-
-        "T2 Target": round(
-            float(signal["T2 Target"]), 2
-        ),
-
-        "Actual Entry Reward Risk": round(
-            actual_rr, 2
-        ),
-
+        "T2 Target": round(target2, 2),
+        "Actual Entry Reward Risk": round(actual_rr, 2),
         "Holding Horizon": horizon,
-
         "Exit Price": round(exit_price, 2),
-
         "Exit Reason": exit_reason,
-
-        "Gross Return %": round(
-            gross_return_pct, 3
-        ),
-
-        "Transaction Cost %": round(
-            round_trip_cost_pct, 3
-        ),
-
-        "Net Return %": round(
-            net_return_pct, 3
-        ),
-
-        "Gross R Multiple": round(
-            gross_r, 3
-        )
+        "Gross Return %": round(gross_return_pct, 3),
+        "Transaction Cost %": round(round_trip_cost_pct, 3),
+        "Net Return %": round(net_return_pct, 3),
+        "Gross R Multiple": round(gross_r, 3)
     }
 
 
@@ -301,17 +219,10 @@ def performance_report(trades):
 
     rows = []
 
-    group_columns = [
-        "Category",
-        "Holding Horizon"
-    ]
-
-    for keys, group in trades.groupby(
-        group_columns,
+    for (category, horizon), group in trades.groupby(
+        ["Category", "Holding Horizon"],
         dropna=False
     ):
-
-        category, horizon = keys
 
         returns = group["Net Return %"].astype(float)
 
@@ -328,60 +239,26 @@ def performance_report(trades):
         else:
             profit_factor = 0
 
-        equity = (
-            1 + returns / 100
-        ).cumprod()
-
+        # This is a sequential trade-return curve,
+        # NOT a portfolio drawdown.
+        equity = (1 + returns / 100).cumprod()
         running_peak = equity.cummax()
-
-        drawdown = (
-            (equity / running_peak) - 1
-        ) * 100
+        drawdown = ((equity / running_peak) - 1) * 100
 
         rows.append({
-
             "Category": category,
-
             "Holding Horizon": horizon,
-
             "Trades": len(group),
-
             "Wins": len(wins),
-
             "Losses": len(losses),
-
-            "Win Rate %": round(
-                len(wins) / len(group) * 100, 2
-            ),
-
-            "Average Net Return %": round(
-                returns.mean(), 3
-            ),
-
-            "Median Net Return %": round(
-                returns.median(), 3
-            ),
-
-            "Average Win %": round(
-                wins.mean(), 3
-            ) if len(wins) else 0,
-
-            "Average Loss %": round(
-                losses.mean(), 3
-            ) if len(losses) else 0,
-
-            "Profit Factor": round(
-                profit_factor, 3
-            ),
-
-            "Average Gross R": round(
-                group["Gross R Multiple"].mean(), 3
-            ),
-
-            "Maximum Trade Drawdown %": round(
-                drawdown.min(), 3
-            )
-
+            "Win Rate %": round(len(wins) / len(group) * 100, 2),
+            "Average Net Return %": round(returns.mean(), 3),
+            "Median Net Return %": round(returns.median(), 3),
+            "Average Win %": round(wins.mean(), 3) if len(wins) else 0,
+            "Average Loss %": round(losses.mean(), 3) if len(losses) else 0,
+            "Profit Factor": round(profit_factor, 3),
+            "Average Gross R": round(group["Gross R Multiple"].mean(), 3),
+            "Sequential Trade-Curve Drawdown %": round(drawdown.min(), 3)
         })
 
     return pd.DataFrame(rows)
@@ -405,43 +282,33 @@ def run_v5_historical_backtest(
     for symbol, raw_df in stock_data.items():
 
         try:
-
             df = prepare_stock_data(raw_df)
 
             if df is None:
-
                 failed_stocks.append({
                     "Symbol": symbol,
                     "Error": "Insufficient or invalid history"
                 })
-
                 continue
 
             prepared[symbol] = df
 
-            print(
-                f"Prepared {symbol}: {len(df)} candles"
-            )
+            print(f"Prepared {symbol}: {len(df)} candles")
 
         except Exception as error:
-
             failed_stocks.append({
                 "Symbol": symbol,
                 "Error": str(error)
             })
 
     if not prepared:
-
         return (
             pd.DataFrame(),
             pd.DataFrame(),
             pd.DataFrame(failed_stocks)
         )
 
-    # --------------------------------------
-    # COMMON HISTORICAL TRADING DATES
-    # --------------------------------------
-
+    # Use dates actually present in the prepared universe.
     all_dates = sorted(set(
         date
         for df in prepared.values()
@@ -449,73 +316,45 @@ def run_v5_historical_backtest(
     ))
 
     trades_by_horizon = {
-        horizon: []
-        for horizon in horizons
+        horizon: [] for horizon in horizons
     }
 
-    # Track open trade exit dates.
-    # Prevent overlapping trades in same stock
-    # for each holding horizon.
-
     last_exit = {
-        horizon: {}
-        for horizon in horizons
+        horizon: {} for horizon in horizons
     }
 
     print("\nStarting historical V5 simulation...")
 
-    for date_number, signal_date in enumerate(
-        all_dates,
-        start=1
-    ):
+    for date_number, signal_date in enumerate(all_dates, start=1):
 
         daily_observations = []
 
-        # ----------------------------------
-        # Generate signals for every stock
-        # on the same historical date.
-        # ----------------------------------
-
+        # Build the available universe as of this date.
         for symbol, df in prepared.items():
 
-            available = df[
-                df["Date"] <= signal_date
-            ]
+            available = df[df["Date"] <= signal_date]
 
             if available.empty:
                 continue
 
-            latest_date = available.iloc[-1]["Date"]
-
-            # Only use a stock if it has a candle
-            # for this exact market date.
-
-            if latest_date != signal_date:
+            if available.iloc[-1]["Date"] != signal_date:
                 continue
 
             if len(available) < 350:
                 continue
 
             try:
-
                 observations = get_daily_signal(
-                    symbol,
-                    available
+                    symbol, available
                 )
 
                 if not observations.empty:
-
-                    daily_observations.append(
-                        observations
-                    )
+                    daily_observations.append(observations)
 
             except Exception as error:
-
                 failed_stocks.append({
                     "Symbol": symbol,
-                    "Error": (
-                        f"Signal error on {signal_date}: {error}"
-                    )
+                    "Error": f"Signal error on {signal_date}: {error}"
                 })
 
         if not daily_observations:
@@ -526,40 +365,26 @@ def run_v5_historical_backtest(
             ignore_index=True
         )
 
-        # ----------------------------------
-        # Apply exact V5 ranking to the
-        # complete available universe.
-        # ----------------------------------
-
         try:
-
-            scored, swing, positional = (
-                build_ranked_watchlists(
-                    universe_results
-                )
+            scored, swing, positional = build_ranked_watchlists(
+                universe_results
             )
 
         except Exception as error:
-
             failed_stocks.append({
                 "Symbol": "UNIVERSE",
-                "Error": (
-                    f"Ranking error on {signal_date}: {error}"
-                )
+                "Error": f"Ranking error on {signal_date}: {error}"
             })
-
             continue
 
         selected = []
 
         if swing is not None and not swing.empty:
-
             temp = swing.copy()
             temp["Category"] = "SWING"
             selected.append(temp)
 
         if positional is not None and not positional.empty:
-
             temp = positional.copy()
             temp["Category"] = "POSITIONAL"
             selected.append(temp)
@@ -568,8 +393,7 @@ def run_v5_historical_backtest(
             continue
 
         selected_buys = pd.concat(
-            selected,
-            ignore_index=True
+            selected, ignore_index=True
         )
 
         selected_buys = selected_buys[
@@ -578,10 +402,6 @@ def run_v5_historical_backtest(
 
         if selected_buys.empty:
             continue
-
-        # ----------------------------------
-        # Simulate selected BUY signals.
-        # ----------------------------------
 
         for _, signal in selected_buys.iterrows():
 
@@ -603,18 +423,12 @@ def run_v5_historical_backtest(
 
             for horizon in horizons:
 
-                previous_exit = last_exit[
-                    horizon
-                ].get(symbol)
+                previous_exit = last_exit[horizon].get(symbol)
 
-                if (
-                    previous_exit is not None
-                    and signal_date <= previous_exit
-                ):
+                if previous_exit is not None and signal_date <= previous_exit:
                     continue
 
                 try:
-
                     trade = simulate_trade(
                         symbol=symbol,
                         category=signal["Category"],
@@ -628,60 +442,37 @@ def run_v5_historical_backtest(
                     if trade is None:
                         continue
 
-                    trades_by_horizon[horizon].append(
-                        trade
-                    )
+                    trades_by_horizon[horizon].append(trade)
 
-                    last_exit[horizon][symbol] = (
-                        trade["Exit Date"]
-                    )
+                    last_exit[horizon][symbol] = trade["Exit Date"]
 
                 except Exception as error:
-
                     failed_stocks.append({
                         "Symbol": symbol,
-                        "Error": (
-                            f"Trade simulation error: {error}"
-                        )
+                        "Error": f"Trade simulation error: {error}"
                     })
 
         if date_number % 50 == 0:
-
             print(
-                f"Processed {date_number}/{len(all_dates)} "
-                f"market dates"
+                f"Processed {date_number}/{len(all_dates)} market dates"
             )
-
-    # --------------------------------------
-    # COMBINE RESULTS
-    # --------------------------------------
 
     all_trades = []
 
     for horizon in horizons:
-
         if trades_by_horizon[horizon]:
-
             all_trades.append(
-                pd.DataFrame(
-                    trades_by_horizon[horizon]
-                )
+                pd.DataFrame(trades_by_horizon[horizon])
             )
 
     if all_trades:
-
         combined_trades = pd.concat(
-            all_trades,
-            ignore_index=True
+            all_trades, ignore_index=True
         )
-
     else:
-
         combined_trades = pd.DataFrame()
 
-    summary = performance_report(
-        combined_trades
-    )
+    summary = performance_report(combined_trades)
 
     return (
         combined_trades,
