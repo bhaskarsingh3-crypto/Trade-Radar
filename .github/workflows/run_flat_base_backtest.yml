@@ -1,6 +1,5 @@
 
-
-name: Flat Base Historical Backtest
+name: Flat Base V5 Historical Backtest
 
 on:
   workflow_dispatch:
@@ -8,6 +7,7 @@ on:
 jobs:
   backtest:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
 
     steps:
       - name: Checkout repository
@@ -25,22 +25,23 @@ jobs:
       - name: Check Python syntax
         run: |
           python -m py_compile \
-            flat_base_engine.py \
-            flat_base_backtest.py \
-            run_flat_base_backtest.py \
+            flat_base_quality_engine.py \
+            flat_base_ranking.py \
+            flat_base_backtest_v2.py \
+            run_flat_base_backtest_v2.py \
             zerodha_data.py \
             instruments.py
 
-      - name: Run Flat Base backtest
+      - name: Run V5 historical backtest
         env:
           ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
           ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
-        run: python run_flat_base_backtest.py
+        run: python run_flat_base_backtest_v2.py
 
-      - name: Upload Flat Base backtest results
+      - name: Upload V2 backtest results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flat-base-backtest-results
-          path: flat_base_backtest_results/
+          name: flat-base-v5-backtest-results
+          path: flat_base_backtest_v2_results/
           if-no-files-found: warn
