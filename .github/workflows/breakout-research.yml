@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   breakout-research:
@@ -26,10 +27,32 @@ jobs:
           python -m pip install --upgrade pip
           pip install pandas numpy
 
+      - name: Download Historical Audit Data
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: historical-data-audit.yml
+          workflow_conclusion: success
+          branch: main
+          name: historical-data-audit-results
+          path: historical_data_audit_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: fail
+
+      - name: Verify historical CSV files
+        run: |
+          echo "Checking downloaded historical data..."
+          find historical_data_audit_results -name '*_daily_history.csv' | head -10
+          COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+          echo "Historical CSV count: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "ERROR: No historical CSV files found"
+            exit 1
+          fi
+
       - name: Run breakout research
         run: python run_breakout_backtest.py
 
-      - name: Upload research reports
+      - name: Upload breakout research reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -37,4 +60,4 @@ jobs:
           path: breakout_research_results/
           if-no-files-found: warn
           retention-days: 30
-
+0
