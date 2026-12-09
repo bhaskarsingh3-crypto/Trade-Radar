@@ -17,9 +17,9 @@ from flat_base_ranking import build_ranked_watchlists
 
 
 # ==========================================
-# FLAT BASE BACKTEST V2.4
-# Optimised + Corrected Signal Validation
-# Quality V3 + Ranking V5
+# FLAT BASE BACKTEST V2.5
+# Gap-aware cached backtest
+# Strategy rules unchanged
 # ==========================================
 
 DEFAULT_HORIZONS = (5, 10, 20, 40)
@@ -41,16 +41,58 @@ def prepare_stock_data(raw_df):
     if df is None or df.empty:
         return None
 
-    return (
+    df = (
         df.sort_values("Date")
         .drop_duplicates("Date", keep="last")
+        .reset_index(drop=True)
+    )
+
+    if "_segment_id" not in df.columns:
+        df["_segment_id"] = 0
+
+    return df
+
+
+# ==========================================
+# SEGMENT HELPERS
+# ==========================================
+
+def get_segment_start_index(daily, daily_index):
+
+    segment_id = daily.iloc[daily_index]["_segment_id"]
+
+    segment_indices = daily.index[
+        daily["_segment_id"] == segment_id
+    ]
+
+    if len(segment_indices) == 0:
+        return None
+
+    return int(segment_indices[0])
+
+
+def get_segment_daily(daily, daily_index):
+
+    segment_id = daily.iloc[daily_index]["_segment_id"]
+
+    segment_start = get_segment_start_index(
+        daily, daily_index
+    )
+
+    if segment_start is None:
+        return None
+
+    return (
+        daily.iloc[segment_start:daily_index + 1]
+        .copy()
         .reset_index(drop=True)
     )
 
 
 # ==========================================
 # CACHED SIGNAL GENERATION
-# Same V3 conditions
+# Same original V3 conditions
+# Uses only the current continuous segment
 # ==========================================
 
 def get_cached_daily_signal(
@@ -61,7 +103,21 @@ def get_cached_daily_signal(
     daily_index
 ):
 
-    if daily_index < MIN_DAILY_HISTORY - 1:
+    if daily_index < 0 or daily_index >= len(daily):
+        return pd.DataFrame()
+
+    segment_id = daily.iloc[daily_index]["_segment_id"]
+
+    segment_start = get_segment_start_index(
+        daily, daily_index
+    )
+
+    if segment_start is None:
+        return pd.DataFrame()
+
+    continuous_daily_count = daily_index - segment_start + 1
+
+    if continuous_daily_count < MIN_DAILY_HISTORY:
         return pd.DataFrame()
 
     latest_daily = daily.iloc[daily_index]
@@ -75,13 +131,31 @@ def get_cached_daily_signal(
         )
     ).normalize()
 
-    # Friday includes completed current week.
-    # Monday-Thursday excludes incomplete week.
+    # Only weekly candles from this continuous segment.
+
+    weekly_segment = weekly[
+        weekly["_segment_id"] == segment_id
+    ].copy()
+
+    if weekly_segment.empty:
+        return pd.DataFrame()
+
+    weekly_segment = (
+        weekly_segment.sort_values("Date")
+        .reset_index(drop=True)
+    )
+
+    weekly_dates_segment = weekly_segment["Date"].to_numpy(
+        dtype="datetime64[ns]"
+    )
+
+    # Friday includes the completed current week.
+    # Monday-Thursday excludes the incomplete week.
 
     if signal_date.weekday() == 4:
 
         weekly_end = np.searchsorted(
-            weekly_dates,
+            weekly_dates_segment,
             np.datetime64(signal_week_end),
             side="right"
         )
@@ -89,7 +163,7 @@ def get_cached_daily_signal(
     else:
 
         weekly_end = np.searchsorted(
-            weekly_dates,
+            weekly_dates_segment,
             np.datetime64(signal_week_end),
             side="left"
         )
@@ -97,7 +171,7 @@ def get_cached_daily_signal(
     if weekly_end < MIN_WEEKLY_HISTORY:
         return pd.DataFrame()
 
-    latest_weekly = weekly.iloc[weekly_end - 1]
+    latest_weekly = weekly_segment.iloc[weekly_end - 1]
 
     weekly_trend_ok = (
         latest_weekly["Close"] > latest_weekly["EMA20"]
@@ -107,10 +181,10 @@ def get_cached_daily_signal(
     if not weekly_trend_ok:
         return pd.DataFrame()
 
-    # Exclude signal week from base.
+    # Exclude the signal week from the base.
 
     base_end = np.searchsorted(
-        weekly_dates,
+        weekly_dates_segment,
         np.datetime64(signal_week_end),
         side="left"
     )
@@ -118,26 +192,24 @@ def get_cached_daily_signal(
     if base_end <= 0:
         return pd.DataFrame()
 
-    base_history = weekly.iloc[:base_end]
+    base_history = weekly_segment.iloc[:base_end]
 
     daily_close = float(latest_daily["Close"])
 
     # Previous 20 completed daily candles.
+    # Never use volume from an earlier segment.
 
-    average_volume = (
-        daily["Volume"]
-        .iloc[max(0, daily_index - 20):daily_index]
-        .mean()
-    )
+    previous_daily = daily.iloc[
+        max(segment_start, daily_index - 20):daily_index
+    ]
+
+    average_volume = previous_daily["Volume"].mean()
 
     current_volume = float(latest_daily["Volume"])
 
     if pd.isna(average_volume) or average_volume <= 0:
-
         volume_ratio = None
-
     else:
-
         volume_ratio = round(
             current_volume / average_volume, 3
         )
@@ -159,11 +231,16 @@ def get_cached_daily_signal(
         base_high = metrics["Base High"]
         base_low = metrics["Base Low"]
 
+        base_range = base_high - base_low
+
+        if not np.isfinite(base_range) or base_range <= 0:
+            continue
+
         base_position = (
             (
                 float(latest_weekly["Close"]) - base_low
             )
-            / (base_high - base_low)
+            / base_range
             * 100
         )
 
@@ -181,9 +258,7 @@ def get_cached_daily_signal(
 
         elif breakout:
 
-            breakout_status = (
-                "BREAKOUT - VOLUME UNAVAILABLE"
-            )
+            breakout_status = "BREAKOUT - VOLUME UNAVAILABLE"
 
         else:
 
@@ -250,8 +325,7 @@ def get_cached_daily_signal(
 
 # ==========================================
 # SIGNAL EQUIVALENCE VALIDATION
-# Original V3 vs Cached V3
-# FIXED EMPTY DATAFRAME HANDLING
+# Original quality engine vs cached engine
 # ==========================================
 
 def validate_cached_signal_engine(
@@ -261,7 +335,7 @@ def validate_cached_signal_engine(
 ):
 
     print(
-        "\nValidating cached engine against original V3..."
+        "\nValidating cached engine against quality engine..."
     )
 
     symbols = list(prepared.keys())[:3]
@@ -289,13 +363,37 @@ def validate_cached_signal_engine(
 
         daily = prepared[symbol]
 
-        test_indices = sorted(set([
-            MIN_DAILY_HISTORY - 1,
-            len(daily) // 2,
-            len(daily) - 1
-        ]))
+        segment_ids = daily["_segment_id"].drop_duplicates().tolist()
 
-        for index in test_indices:
+        test_indices = set()
+
+        # Test the first eligible date, middle and last
+        # date of each continuous segment.
+
+        for segment_id in segment_ids:
+
+            segment_indices = daily.index[
+                daily["_segment_id"] == segment_id
+            ].tolist()
+
+            if len(segment_indices) < MIN_DAILY_HISTORY:
+                continue
+
+            first_eligible = (
+                segment_indices[MIN_DAILY_HISTORY - 1]
+            )
+
+            middle = segment_indices[len(segment_indices) // 2]
+
+            last = segment_indices[-1]
+
+            test_indices.update([
+                first_eligible,
+                middle,
+                last
+            ])
+
+        for index in sorted(test_indices):
 
             historical = daily.iloc[:index + 1].copy()
 
@@ -311,14 +409,10 @@ def validate_cached_signal_engine(
                 daily_index=index
             )
 
-            # FIX:
-            # Check empty results before sorting.
             if original.empty and cached.empty:
-
                 checks += 1
                 continue
 
-            # One empty and one non-empty is a mismatch.
             if original.empty != cached.empty:
 
                 raise RuntimeError(
@@ -341,7 +435,7 @@ def validate_cached_signal_engine(
             if len(original) != len(cached):
 
                 raise RuntimeError(
-                    f"Signal mismatch: {symbol}, "
+                    f"Signal count mismatch: {symbol}, "
                     f"{historical.iloc[-1]['Date']}, "
                     f"original={len(original)}, "
                     f"cached={len(cached)}"
@@ -396,6 +490,7 @@ def validate_actual_entry(row, entry_price):
 
 # ==========================================
 # TRADE SIMULATION
+# Never crosses a data segment boundary
 # ==========================================
 
 def simulate_trade(
@@ -413,7 +508,20 @@ def simulate_trade(
     if entry_index >= len(stock_df):
         return None
 
+    signal_segment = stock_df.iloc[
+        signal_index
+    ]["_segment_id"]
+
     entry_row = stock_df.iloc[entry_index]
+
+    # Do not enter on the first candle after a gap
+    # or in a different continuous segment.
+
+    if entry_row["_segment_id"] != signal_segment:
+        return None
+
+    if bool(entry_row.get("_data_gap_before", False)):
+        return None
 
     entry_price = float(entry_row["Open"])
 
@@ -436,6 +544,22 @@ def simulate_trade(
         len(stock_df) - 1
     )
 
+    # If the requested holding period would cross
+    # a data boundary, exclude the trade.
+    # Do not manufacture an exit price at the boundary.
+
+    for i in range(entry_index, exit_index + 1):
+
+        candle = stock_df.iloc[i]
+
+        if candle["_segment_id"] != signal_segment:
+            return None
+
+        if i > entry_index and bool(
+            candle.get("_data_gap_before", False)
+        ):
+            return None
+
     exit_price = None
     exit_reason = None
     actual_exit_index = None
@@ -446,6 +570,14 @@ def simulate_trade(
 
         day_open = float(candle["Open"])
         day_low = float(candle["Low"])
+
+        if (
+            not np.isfinite(day_open)
+            or not np.isfinite(day_low)
+            or day_open <= 0
+            or day_low <= 0
+        ):
+            return None
 
         if day_open <= stop:
 
@@ -616,8 +748,6 @@ def run_v5_historical_backtest(
 
     print("\nPreparing daily and weekly data...")
 
-    # Prepare each stock only once.
-
     for symbol, raw_df in stock_data.items():
 
         try:
@@ -635,7 +765,7 @@ def run_v5_historical_backtest(
 
             weekly = prepare_quality_weekly_data(daily)
 
-            if weekly is None:
+            if weekly is None or weekly.empty:
 
                 failed_stocks.append({
                     "Symbol": symbol,
@@ -644,8 +774,16 @@ def run_v5_historical_backtest(
 
                 continue
 
+            if "_segment_id" not in weekly.columns:
+                raise RuntimeError(
+                    "Weekly data is missing _segment_id. "
+                    "Check the V4 quality engine."
+                )
+
             weekly = (
-                weekly.sort_values("Date")
+                weekly.sort_values(
+                    ["_segment_id", "Date"]
+                )
                 .reset_index(drop=True)
             )
 
@@ -660,8 +798,9 @@ def run_v5_historical_backtest(
 
             print(
                 f"Prepared {symbol}: "
-                f"{len(daily)} daily candles, "
-                f"{len(weekly)} weekly candles"
+                f"{len(daily)} valid daily candles, "
+                f"{len(weekly)} weekly candles, "
+                f"{daily['_segment_id'].nunique()} segments"
             )
 
         except Exception as error:
@@ -688,6 +827,8 @@ def run_v5_historical_backtest(
     )
 
     # Build date-to-stock index.
+    # Start only after enough continuous daily history
+    # exists inside each segment.
 
     events_by_date = {}
 
@@ -695,18 +836,26 @@ def run_v5_historical_backtest(
 
     for symbol, daily in prepared.items():
 
-        for index in range(
-            MIN_DAILY_HISTORY - 1,
-            len(daily)
-        ):
+        for segment_id in daily["_segment_id"].drop_duplicates():
 
-            signal_date = pd.Timestamp(
-                daily.iloc[index]["Date"]
-            )
+            segment_indices = daily.index[
+                daily["_segment_id"] == segment_id
+            ].tolist()
 
-            events_by_date.setdefault(
-                signal_date, []
-            ).append((symbol, index))
+            if len(segment_indices) < MIN_DAILY_HISTORY:
+                continue
+
+            first_eligible_position = MIN_DAILY_HISTORY - 1
+
+            for index in segment_indices[first_eligible_position:]:
+
+                signal_date = pd.Timestamp(
+                    daily.iloc[index]["Date"]
+                )
+
+                events_by_date.setdefault(
+                    signal_date, []
+                ).append((symbol, index))
 
     all_dates = sorted(events_by_date.keys())
 
@@ -718,9 +867,7 @@ def run_v5_historical_backtest(
         horizon: {} for horizon in horizons
     }
 
-    print("\nStarting optimised V5 simulation...")
-
-    # Historical simulation.
+    print("\nStarting gap-aware historical simulation...")
 
     for date_number, signal_date in enumerate(
         all_dates, start=1
@@ -869,8 +1016,6 @@ def run_v5_historical_backtest(
                 f"{len(all_dates)} market dates"
             )
 
-    # Combine trade results.
-
     all_trades = []
 
     for horizon in horizons:
@@ -894,7 +1039,7 @@ def run_v5_historical_backtest(
 
     summary = performance_report(combined_trades)
 
-    print("\nOptimised simulation completed.")
+    print("\nGap-aware simulation completed.")
     print("Prepared stocks:", len(prepared))
     print("Historical market dates:", len(all_dates))
     print("Total trades:", len(combined_trades))
