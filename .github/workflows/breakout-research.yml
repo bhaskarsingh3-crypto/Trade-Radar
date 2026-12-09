@@ -36,7 +36,7 @@ jobs:
           name: historical-data-audit-results
           path: historical_data_audit_results
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          if_no_artifact_found: fail
+          if_no_artifact_found: error
 
       - name: Verify historical CSV files
         run: |
@@ -60,4 +60,3 @@ jobs:
           path: breakout_research_results/
           if-no-files-found: warn
           retention-days: 30
-0
