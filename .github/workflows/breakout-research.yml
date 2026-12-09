@@ -27,6 +27,26 @@ jobs:
           python -m pip install --upgrade pip
           pip install pandas numpy
 
+      # ------------------------------------------
+      # RESTORE PREVIOUS BREAKOUT CHECKPOINTS
+      # ------------------------------------------
+
+      - name: Restore previous breakout checkpoints
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          workflow: breakout-research.yml
+          workflow_conclusion: failure
+          branch: main
+          name: breakout-research-results
+          path: breakout_research_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: warn
+
+      # ------------------------------------------
+      # DOWNLOAD HISTORICAL AUDIT DATA
+      # ------------------------------------------
+
       - name: Download Historical Audit Data
         uses: dawidd6/action-download-artifact@v6
         with:
@@ -38,19 +58,48 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           if_no_artifact_found: error
 
+      # ------------------------------------------
+      # VERIFY HISTORICAL DATA
+      # ------------------------------------------
+
       - name: Verify historical CSV files
         run: |
           echo "Checking downloaded historical data..."
-          find historical_data_audit_results -name '*_daily_history.csv' | head -10
+
           COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+
           echo "Historical CSV count: $COUNT"
+
           if [ "$COUNT" -eq 0 ]; then
             echo "ERROR: No historical CSV files found"
             exit 1
           fi
 
+      # ------------------------------------------
+      # VERIFY RESTORED CHECKPOINTS
+      # ------------------------------------------
+
+      - name: Check restored checkpoints
+        run: |
+          echo "Checking previous breakout results..."
+
+          if [ -f breakout_research_results/stock_processing_checkpoint.csv ]; then
+            echo "Previous checkpoint found"
+            cat breakout_research_results/stock_processing_checkpoint.csv
+          else
+            echo "No previous checkpoint found. Starting fresh."
+          fi
+
+      # ------------------------------------------
+      # RUN BACKTEST
+      # ------------------------------------------
+
       - name: Run breakout research
         run: python run_breakout_backtest.py
+
+      # ------------------------------------------
+      # UPLOAD CHECKPOINTS AND REPORTS
+      # ------------------------------------------
 
       - name: Upload breakout research reports
         if: always()
