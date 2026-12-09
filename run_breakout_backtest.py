@@ -1,5 +1,4 @@
 
-
 import time
 from pathlib import Path
 
@@ -12,22 +11,90 @@ from breakout_engine import (
 
 
 # ==========================================================
-# BREAKOUT RESEARCH RUNNER V1
-# Reads historical audit CSVs
-# Does not download data again
+# BREAKOUT RESEARCH RUNNER V2
+# Incremental saving + resume support
 # ==========================================================
 
 INPUT_DIR = Path("historical_data_audit_results")
 
 OUTPUT_DIR = Path("breakout_research_results")
 
+CHECKPOINT_DIR = OUTPUT_DIR / "per_stock_trades"
+
+CHECKPOINT_FILE = OUTPUT_DIR / "stock_processing_checkpoint.csv"
+
 MIN_TRADES_FOR_RANKING = 30
 
 REQUEST_DELAY_SECONDS = 0.05
 
-# Set to 5 for a quick pilot.
-# Set to 200 for the full available universe.
 MAX_STOCKS = 200
+
+
+# ==========================================================
+# ATOMIC CSV SAVE
+# ==========================================================
+
+def save_csv_safely(df, path):
+
+    path = Path(path)
+
+    temp_path = path.with_name(
+        path.name + ".tmp"
+    )
+
+    df.to_csv(
+        temp_path,
+        index=False
+    )
+
+    temp_path.replace(path)
+
+
+# ==========================================================
+# SAVE STOCK CHECKPOINT
+# ==========================================================
+
+def save_stock_checkpoint(stock_results):
+
+    stock_df = pd.DataFrame(
+        list(stock_results.values())
+    )
+
+    save_csv_safely(
+        stock_df,
+        CHECKPOINT_FILE
+    )
+
+    save_csv_safely(
+        stock_df,
+        OUTPUT_DIR / "breakout_stock_processing.csv"
+    )
+
+
+# ==========================================================
+# LOAD PREVIOUS CHECKPOINT
+# ==========================================================
+
+def load_stock_checkpoint():
+
+    if not CHECKPOINT_FILE.exists():
+
+        return {}
+
+    df = pd.read_csv(
+        CHECKPOINT_FILE
+    )
+
+    if df.empty:
+        return {}
+
+    results = {}
+
+    for record in df.to_dict("records"):
+
+        results[record["Symbol"]] = record
+
+    return results
 
 
 # ==========================================================
@@ -41,8 +108,14 @@ def main():
         exist_ok=True
     )
 
+    CHECKPOINT_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
     print("\n======================================")
-    print("BREAKOUT RESEARCH BACKTEST V1")
+    print("BREAKOUT RESEARCH BACKTEST V2")
+    print("CHECKPOINT + RESUME ENABLED")
     print("======================================")
 
     if not INPUT_DIR.exists():
@@ -64,18 +137,39 @@ def main():
 
     files = files[:MAX_STOCKS]
 
+    stock_results = load_stock_checkpoint()
+
+    completed_symbols = {
+        symbol
+        for symbol, result in stock_results.items()
+        if result.get("Status") == "PASS"
+    }
+
     print("Historical files found:", len(files))
 
-    all_trades = []
+    print(
+        "Previously completed stocks:",
+        len(completed_symbols)
+    )
 
-    stock_results = []
+    remaining = [
+        f for f in files
+        if f.name.replace(
+            "_daily_history.csv", ""
+        ) not in completed_symbols
+    ]
+
+    print(
+        "Stocks remaining:",
+        len(remaining)
+    )
 
     # ------------------------------------------
-    # PROCESS STOCKS
+    # PROCESS REMAINING STOCKS
     # ------------------------------------------
 
     for count, file_path in enumerate(
-        files,
+        remaining,
         start=1
     ):
 
@@ -87,8 +181,13 @@ def main():
         print("\n--------------------------------------")
 
         print(
-            f"[{count}/{len(files)}] "
+            f"[{count}/{len(remaining)}] "
             f"Processing {symbol}"
+        )
+
+        trade_file = (
+            CHECKPOINT_DIR
+            / f"{symbol}_trades.csv"
         )
 
         try:
@@ -109,9 +208,25 @@ def main():
                 df
             )
 
-            all_trades.extend(trades)
+            # Save this stock's trades FIRST.
+            # The stock is marked PASS only afterward.
 
-            stock_results.append({
+            stock_trades_df = pd.DataFrame(
+                trades
+            )
+
+            if not stock_trades_df.empty:
+
+                save_csv_safely(
+                    stock_trades_df,
+                    trade_file
+                )
+
+            elif trade_file.exists():
+
+                trade_file.unlink()
+
+            stock_results[symbol] = {
 
                 "Symbol": symbol,
 
@@ -126,7 +241,7 @@ def main():
                 "Trades Generated": len(trades),
 
                 "Error": ""
-            })
+            }
 
             print(
                 "Candles:",
@@ -135,13 +250,21 @@ def main():
                 len(trades)
             )
 
+            print(
+                "Saving checkpoint for:",
+                symbol
+            )
+
         except Exception as error:
 
             print(
                 f"FAILED {symbol}: {error}"
             )
 
-            stock_results.append({
+            if trade_file.exists():
+                trade_file.unlink()
+
+            stock_results[symbol] = {
 
                 "Symbol": symbol,
 
@@ -156,63 +279,97 @@ def main():
                 "Trades Generated": 0,
 
                 "Error": str(error)
-            })
+            }
+
+        # Save status after EVERY stock.
+        save_stock_checkpoint(
+            stock_results
+        )
 
         time.sleep(
             REQUEST_DELAY_SECONDS
         )
 
     # ------------------------------------------
-    # SAVE STOCK PROCESSING SUMMARY
+    # REBUILD ALL TRADES FROM CHECKPOINTS
     # ------------------------------------------
 
-    pd.DataFrame(
-        stock_results
-    ).to_csv(
-        OUTPUT_DIR / "breakout_stock_processing.csv",
-        index=False
+    print("\nRebuilding combined trade report...")
+
+    trade_files = sorted(
+        CHECKPOINT_DIR.glob("*_trades.csv")
+    )
+
+    all_trades = []
+
+    for trade_path in trade_files:
+
+        try:
+
+            df = pd.read_csv(
+                trade_path
+            )
+
+            if not df.empty:
+                all_trades.append(df)
+
+        except Exception as error:
+
+            print(
+                f"Could not read {trade_path.name}: {error}"
+            )
+
+    if all_trades:
+
+        trades_df = pd.concat(
+            all_trades,
+            ignore_index=True
+        )
+
+    else:
+
+        trades_df = pd.DataFrame()
+
+    save_csv_safely(
+        trades_df,
+        OUTPUT_DIR / "breakout_all_trades.csv"
     )
 
     # ------------------------------------------
-    # SAVE INDIVIDUAL TRADES
+    # FINAL STOCK SUMMARY
     # ------------------------------------------
 
-    trades_df = pd.DataFrame(
-        all_trades
+    stock_df = pd.DataFrame(
+        list(stock_results.values())
     )
 
-    if trades_df.empty:
-
-        trades_df.to_csv(
-            OUTPUT_DIR / "breakout_all_trades.csv",
-            index=False
-        )
-
-        raise RuntimeError(
-            "No breakout trades generated. "
-            "Check historical data and signal conditions."
-        )
-
-    trades_df.to_csv(
-        OUTPUT_DIR / "breakout_all_trades.csv",
-        index=False
+    save_csv_safely(
+        stock_df,
+        OUTPUT_DIR / "breakout_stock_processing.csv"
     )
 
     # ------------------------------------------
     # BUILD RANKED SUMMARY
     # ------------------------------------------
 
+    if trades_df.empty:
+
+        raise RuntimeError(
+            "No breakout trades generated. "
+            "Check historical data and signal conditions."
+        )
+
     summary_df = summarize_results(
         trades_df
     )
 
-    summary_df.to_csv(
-        OUTPUT_DIR / "breakout_ranked_results.csv",
-        index=False
+    save_csv_safely(
+        summary_df,
+        OUTPUT_DIR / "breakout_ranked_results.csv"
     )
 
     # ------------------------------------------
-    # FILTER RESULTS WITH SUFFICIENT SAMPLE
+    # FILTER RELIABLE SAMPLE
     # ------------------------------------------
 
     reliable_sample = summary_df[
@@ -220,24 +377,23 @@ def main():
         >= MIN_TRADES_FOR_RANKING
     ].copy()
 
-    reliable_sample.to_csv(
-        OUTPUT_DIR / "breakout_results_min_30_trades.csv",
-        index=False
+    save_csv_safely(
+        reliable_sample,
+        OUTPUT_DIR / "breakout_results_min_30_trades.csv"
     )
 
     # ------------------------------------------
     # FINAL REPORT
     # ------------------------------------------
 
-    stock_df = pd.DataFrame(
-        stock_results
-    )
-
     print("\n======================================")
     print("BREAKOUT RESEARCH COMPLETED")
     print("======================================")
 
-    print("Stocks processed:", len(stock_df))
+    print(
+        "Stocks processed:",
+        len(stock_df)
+    )
 
     print(
         "Stocks successful:",
@@ -249,9 +405,15 @@ def main():
         int((stock_df["Status"] == "FAIL").sum())
     )
 
-    print("Total trades:", len(trades_df))
+    print(
+        "Total trades:",
+        len(trades_df)
+    )
 
-    print("Total configurations:", len(summary_df))
+    print(
+        "Total configurations:",
+        len(summary_df)
+    )
 
     print(
         "Configurations with 30+ trades:",
