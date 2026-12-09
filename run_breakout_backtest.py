@@ -1,4 +1,5 @@
 
+import os
 import time
 from pathlib import Path
 
@@ -11,23 +12,41 @@ from breakout_engine import (
 
 
 # ==========================================================
-# BREAKOUT RESEARCH RUNNER V2
-# Incremental saving + resume support
+# BREAKOUT RESEARCH RUNNER V3
+# 50-stock batches + checkpoint + resume
 # ==========================================================
 
 INPUT_DIR = Path("historical_data_audit_results")
 
-OUTPUT_DIR = Path("breakout_research_results")
-
-CHECKPOINT_DIR = OUTPUT_DIR / "per_stock_trades"
-
-CHECKPOINT_FILE = OUTPUT_DIR / "stock_processing_checkpoint.csv"
+OUTPUT_ROOT = Path("breakout_research_results")
 
 MIN_TRADES_FOR_RANKING = 30
-
 REQUEST_DELAY_SECONDS = 0.05
 
 MAX_STOCKS = 200
+BATCH_SIZE = 50
+TOTAL_BATCHES = 4
+
+
+# Select batch using GitHub Actions environment variable.
+BATCH_NUMBER = int(
+    os.getenv("BREAKOUT_BATCH", "1")
+)
+
+if BATCH_NUMBER < 1 or BATCH_NUMBER > TOTAL_BATCHES:
+    raise ValueError(
+        f"BREAKOUT_BATCH must be between 1 and {TOTAL_BATCHES}"
+    )
+
+
+# Every batch has its own checkpoint and trade files.
+OUTPUT_DIR = OUTPUT_ROOT / f"batch_{BATCH_NUMBER}"
+
+CHECKPOINT_DIR = OUTPUT_DIR / "per_stock_trades"
+
+CHECKPOINT_FILE = (
+    OUTPUT_DIR / "stock_processing_checkpoint.csv"
+)
 
 
 # ==========================================================
@@ -37,6 +56,11 @@ MAX_STOCKS = 200
 def save_csv_safely(df, path):
 
     path = Path(path)
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
     temp_path = path.with_name(
         path.name + ".tmp"
@@ -78,7 +102,6 @@ def save_stock_checkpoint(stock_results):
 def load_stock_checkpoint():
 
     if not CHECKPOINT_FILE.exists():
-
         return {}
 
     df = pd.read_csv(
@@ -92,9 +115,42 @@ def load_stock_checkpoint():
 
     for record in df.to_dict("records"):
 
-        results[record["Symbol"]] = record
+        symbol = str(
+            record.get("Symbol", "")
+        ).strip()
+
+        if symbol:
+            results[symbol] = record
 
     return results
+
+
+# ==========================================================
+# CHECK WHETHER A STOCK IS REALLY COMPLETE
+# ==========================================================
+
+def is_stock_complete(symbol, result):
+
+    if result.get("Status") != "PASS":
+        return False
+
+    try:
+        trades_generated = int(
+            float(result.get("Trades Generated", 0))
+        )
+    except (TypeError, ValueError):
+        return False
+
+    # A successful stock with zero trades needs no trade file.
+    if trades_generated == 0:
+        return True
+
+    # If trades were generated, the saved file must exist.
+    trade_file = (
+        CHECKPOINT_DIR / f"{symbol}_trades.csv"
+    )
+
+    return trade_file.exists()
 
 
 # ==========================================================
@@ -114,9 +170,13 @@ def main():
     )
 
     print("\n======================================")
-    print("BREAKOUT RESEARCH BACKTEST V2")
-    print("CHECKPOINT + RESUME ENABLED")
+    print("BREAKOUT RESEARCH BACKTEST V3")
+    print("50-STOCK BATCH + CHECKPOINT + RESUME")
     print("======================================")
+
+    print(
+        f"Selected batch: {BATCH_NUMBER}/{TOTAL_BATCHES}"
+    )
 
     if not INPUT_DIR.exists():
 
@@ -124,37 +184,65 @@ def main():
             f"Historical data folder not found: {INPUT_DIR}"
         )
 
-    files = sorted(
+    all_files = sorted(
         INPUT_DIR.glob("*_daily_history.csv")
     )
 
-    if not files:
+    if not all_files:
 
         raise FileNotFoundError(
             "No historical daily CSV files found. "
             "Run Historical Data Audit first."
         )
 
-    files = files[:MAX_STOCKS]
+    all_files = all_files[:MAX_STOCKS]
+
+    start_index = (
+        BATCH_NUMBER - 1
+    ) * BATCH_SIZE
+
+    end_index = min(
+        start_index + BATCH_SIZE,
+        len(all_files)
+    )
+
+    files = all_files[
+        start_index:end_index
+    ]
+
+    if not files:
+
+        raise RuntimeError(
+            f"No historical files found for batch {BATCH_NUMBER}."
+        )
+
+    print(
+        "Total historical files:",
+        len(all_files)
+    )
+
+    print(
+        "Stocks in this batch:",
+        len(files)
+    )
 
     stock_results = load_stock_checkpoint()
 
     completed_symbols = {
         symbol
         for symbol, result in stock_results.items()
-        if result.get("Status") == "PASS"
+        if is_stock_complete(symbol, result)
     }
 
-    print("Historical files found:", len(files))
-
     print(
-        "Previously completed stocks:",
+        "Previously completed stocks in this batch:",
         len(completed_symbols)
     )
 
     remaining = [
-        f for f in files
-        if f.name.replace(
+        file_path
+        for file_path in files
+        if file_path.name.replace(
             "_daily_history.csv", ""
         ) not in completed_symbols
     ]
@@ -208,13 +296,11 @@ def main():
                 df
             )
 
-            # Save this stock's trades FIRST.
-            # The stock is marked PASS only afterward.
-
             stock_trades_df = pd.DataFrame(
                 trades
             )
 
+            # Save trades before marking the stock PASS.
             if not stock_trades_df.empty:
 
                 save_csv_safely(
@@ -229,18 +315,13 @@ def main():
             stock_results[symbol] = {
 
                 "Symbol": symbol,
-
                 "Status": "PASS",
-
                 "Candles": len(df),
-
                 "First Date": df["Date"].min(),
-
                 "Last Date": df["Date"].max(),
-
                 "Trades Generated": len(trades),
-
                 "Error": ""
+
             }
 
             print(
@@ -248,11 +329,6 @@ def main():
                 len(df),
                 "| Trades:",
                 len(trades)
-            )
-
-            print(
-                "Saving checkpoint for:",
-                symbol
             )
 
         except Exception as error:
@@ -267,23 +343,23 @@ def main():
             stock_results[symbol] = {
 
                 "Symbol": symbol,
-
                 "Status": "FAIL",
-
                 "Candles": 0,
-
                 "First Date": "",
-
                 "Last Date": "",
-
                 "Trades Generated": 0,
-
                 "Error": str(error)
+
             }
 
-        # Save status after EVERY stock.
+        # Save after every stock.
         save_stock_checkpoint(
             stock_results
+        )
+
+        print(
+            "Checkpoint saved:",
+            symbol
         )
 
         time.sleep(
@@ -291,10 +367,10 @@ def main():
         )
 
     # ------------------------------------------
-    # REBUILD ALL TRADES FROM CHECKPOINTS
+    # REBUILD THIS BATCH'S TRADES
     # ------------------------------------------
 
-    print("\nRebuilding combined trade report...")
+    print("\nRebuilding batch trade report...")
 
     trade_files = sorted(
         CHECKPOINT_DIR.glob("*_trades.csv")
@@ -315,8 +391,9 @@ def main():
 
         except Exception as error:
 
-            print(
-                f"Could not read {trade_path.name}: {error}"
+            raise RuntimeError(
+                f"Could not read saved trade file "
+                f"{trade_path.name}: {error}"
             )
 
     if all_trades:
@@ -355,7 +432,7 @@ def main():
     if trades_df.empty:
 
         raise RuntimeError(
-            "No breakout trades generated. "
+            "No breakout trades generated in this batch. "
             "Check historical data and signal conditions."
         )
 
@@ -386,23 +463,36 @@ def main():
     # FINAL REPORT
     # ------------------------------------------
 
+    successful = int(
+        (stock_df["Status"] == "PASS").sum()
+    )
+
+    failed = int(
+        (stock_df["Status"] == "FAIL").sum()
+    )
+
     print("\n======================================")
-    print("BREAKOUT RESEARCH COMPLETED")
+    print("BREAKOUT RESEARCH BATCH COMPLETED")
     print("======================================")
 
     print(
-        "Stocks processed:",
-        len(stock_df)
+        "Batch:",
+        f"{BATCH_NUMBER}/{TOTAL_BATCHES}"
+    )
+
+    print(
+        "Stocks in batch:",
+        len(files)
     )
 
     print(
         "Stocks successful:",
-        int((stock_df["Status"] == "PASS").sum())
+        successful
     )
 
     print(
         "Stocks failed:",
-        int((stock_df["Status"] == "FAIL").sum())
+        failed
     )
 
     print(
@@ -437,7 +527,10 @@ def main():
             "the minimum 30-trade sample."
         )
 
-    print("\nReports saved in:", OUTPUT_DIR)
+    print(
+        "\nBatch reports saved in:",
+        OUTPUT_DIR
+    )
 
     print("====================================")
 
