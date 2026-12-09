@@ -493,6 +493,7 @@ def validate_actual_entry(row, entry_price):
 # Never crosses a data segment boundary
 # ==========================================
 
+
 def simulate_trade(
     symbol,
     category,
@@ -513,9 +514,6 @@ def simulate_trade(
     ]["_segment_id"]
 
     entry_row = stock_df.iloc[entry_index]
-
-    # Do not enter on the first candle after a gap
-    # or in a different continuous segment.
 
     if entry_row["_segment_id"] != signal_segment:
         return None
@@ -544,13 +542,16 @@ def simulate_trade(
         len(stock_df) - 1
     )
 
-    # If the requested holding period would cross
-    # a data boundary, exclude the trade.
-    # Do not manufacture an exit price at the boundary.
+    exit_price = None
+    exit_reason = None
+    actual_exit_index = None
 
     for i in range(entry_index, exit_index + 1):
 
         candle = stock_df.iloc[i]
+
+        # Stop processing if a data gap is reached.
+        # A stop already hit before this point remains valid.
 
         if candle["_segment_id"] != signal_segment:
             return None
@@ -559,14 +560,6 @@ def simulate_trade(
             candle.get("_data_gap_before", False)
         ):
             return None
-
-    exit_price = None
-    exit_reason = None
-    actual_exit_index = None
-
-    for i in range(entry_index, exit_index + 1):
-
-        candle = stock_df.iloc[i]
 
         day_open = float(candle["Open"])
         day_low = float(candle["Low"])
