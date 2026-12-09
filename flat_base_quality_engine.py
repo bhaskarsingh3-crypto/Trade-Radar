@@ -3,16 +3,16 @@ import pandas as pd
 import numpy as np
 
 # ==========================================
-# FLAT BASE QUALITY ENGINE V3
-# Corrected historical base and breakout logic
-# Original qualification thresholds retained
-# Independent research module
+# FLAT BASE QUALITY ENGINE V4
+# Gap-aware data preparation
+# Original strategy thresholds retained
 # ==========================================
 
 MIN_DAILY_HISTORY = 350
 MIN_WEEKLY_HISTORY = 65
 
 BASE_LENGTHS_WEEKS = [20, 30, 40, 50, 60, 80, 100]
+MAX_GAP_DAYS = 7
 
 
 # ==========================================
@@ -46,6 +46,13 @@ def prepare_quality_daily_data(daily_df):
 
     df = df.rename(columns=rename_map)
 
+    # Preserve shared data-layer gap metadata.
+    if "_data_gap_before" not in df.columns:
+        df["_data_gap_before"] = False
+
+    if "_data_gap_days" not in df.columns:
+        df["_data_gap_days"] = 0
+
     df["Date"] = pd.to_datetime(
         df["Date"], errors="coerce"
     )
@@ -62,52 +69,143 @@ def prepare_quality_daily_data(daily_df):
             df[col], errors="coerce"
         )
 
-    df = df.dropna(
-        subset=[
-            "Date", "Open", "High",
-            "Low", "Close", "Volume"
-        ]
+    df["_data_gap_before"] = (
+        df["_data_gap_before"]
+        .fillna(False)
+        .astype(bool)
     )
 
-    df = df.sort_values("Date")
+    df["_data_gap_days"] = pd.to_numeric(
+        df["_data_gap_days"], errors="coerce"
+    ).fillna(0)
 
-    df = df.drop_duplicates(
-        subset=["Date"], keep="last"
-    ).reset_index(drop=True)
+    # Remove rows with invalid dates.
+    df = df.dropna(subset=["Date"]).copy()
 
-    df = df[
-        (df["Open"] > 0)
-        & (df["High"] > 0)
-        & (df["Low"] > 0)
-        & (df["Close"] > 0)
-        & (df["Volume"] >= 0)
-    ].reset_index(drop=True)
-
-    if len(df) < MIN_DAILY_HISTORY:
+    if df.empty:
         return None
 
-    df["EMA20"] = df["Close"].ewm(
-        span=20, adjust=False
-    ).mean()
+    df = (
+        df.sort_values("Date")
+        .drop_duplicates("Date", keep="last")
+        .reset_index(drop=True)
+    )
 
-    df["EMA50"] = df["Close"].ewm(
-        span=50, adjust=False
-    ).mean()
+    # Validate OHLCV. Never repair or alter source prices.
+    values = df[
+        ["Open", "High", "Low", "Close", "Volume"]
+    ].to_numpy(dtype=float)
 
-    previous_close = df["Close"].shift(1)
+    finite = np.isfinite(values).all(axis=1)
 
-    true_range = pd.concat(
-        [
-            df["High"] - df["Low"],
-            (df["High"] - previous_close).abs(),
-            (df["Low"] - previous_close).abs()
-        ],
-        axis=1
-    ).max(axis=1)
+    max_ohlc = df[
+        ["Open", "Close", "Low"]
+    ].max(axis=1).to_numpy()
 
-    df["ATR14"] = true_range.rolling(14).mean()
+    min_ohlc = df[
+        ["Open", "Close", "High"]
+    ].min(axis=1).to_numpy()
 
-    return df
+    valid = (
+        finite
+        & (df["Open"].to_numpy() > 0)
+        & (df["High"].to_numpy() > 0)
+        & (df["Low"].to_numpy() > 0)
+        & (df["Close"].to_numpy() > 0)
+        & (df["Volume"].to_numpy() >= 0)
+        & (df["High"].to_numpy() >= max_ohlc)
+        & (df["Low"].to_numpy() <= min_ohlc)
+    )
+
+    # An invalid row creates a boundary before the next valid row.
+    pending_invalid = False
+    boundary_flags = []
+
+    for is_valid, existing_flag in zip(
+        valid,
+        df["_data_gap_before"].to_numpy()
+    ):
+
+        if not is_valid:
+            pending_invalid = True
+            boundary_flags.append(False)
+            continue
+
+        boundary_flags.append(
+            bool(existing_flag) or pending_invalid
+        )
+
+        pending_invalid = False
+
+    df["_data_gap_before"] = boundary_flags
+
+    # Exclude invalid candles from calculations.
+    df = df.loc[valid].copy().reset_index(drop=True)
+
+    if df.empty:
+        return None
+
+    # Detect long gaps between remaining valid candles.
+    actual_gap_days = (
+        df["Date"].diff().dt.total_seconds() / 86400
+    ).fillna(0)
+
+    long_gap = actual_gap_days > MAX_GAP_DAYS
+
+    df["_data_gap_days"] = np.maximum(
+        df["_data_gap_days"].to_numpy(dtype=float),
+        actual_gap_days.to_numpy(dtype=float)
+    )
+
+    df["_data_gap_before"] = (
+        df["_data_gap_before"].to_numpy(dtype=bool)
+        | long_gap.to_numpy(dtype=bool)
+    )
+
+    # Assign a new segment at every boundary.
+    df["_segment_id"] = (
+        df["_data_gap_before"].astype(int).cumsum()
+    )
+
+    # Calculate indicators independently per segment.
+    df["EMA20"] = np.nan
+    df["EMA50"] = np.nan
+    df["ATR14"] = np.nan
+
+    for segment_id, indexes in df.groupby(
+        "_segment_id", sort=True
+    ).groups.items():
+
+        segment = df.loc[indexes]
+
+        df.loc[indexes, "EMA20"] = (
+            segment["Close"]
+            .ewm(span=20, adjust=False)
+            .mean()
+        )
+
+        df.loc[indexes, "EMA50"] = (
+            segment["Close"]
+            .ewm(span=50, adjust=False)
+            .mean()
+        )
+
+        previous_close = segment["Close"].shift(1)
+
+        true_range = pd.concat(
+            [
+                segment["High"] - segment["Low"],
+                (segment["High"] - previous_close).abs(),
+                (segment["Low"] - previous_close).abs()
+            ],
+            axis=1
+        ).max(axis=1)
+
+        df.loc[indexes, "ATR14"] = (
+            true_range.rolling(14).mean()
+        )
+
+    return df.reset_index(drop=True)
 
 
 # ==========================================
@@ -119,30 +217,72 @@ def prepare_quality_weekly_data(daily_df):
     if daily_df is None or daily_df.empty:
         return None
 
-    df = daily_df.copy().set_index("Date")
-
-    weekly = df.resample("W-FRI").agg({
-        "Open": "first",
-        "High": "max",
-        "Low": "min",
-        "Close": "last",
-        "Volume": "sum"
-    }).dropna()
-
-    weekly = weekly.reset_index()
-
-    if len(weekly) < MIN_WEEKLY_HISTORY:
+    if "_segment_id" not in daily_df.columns:
         return None
 
-    weekly["EMA20"] = weekly["Close"].ewm(
-        span=20, adjust=False
-    ).mean()
+    weekly_parts = []
 
-    weekly["EMA50"] = weekly["Close"].ewm(
-        span=50, adjust=False
-    ).mean()
+    for segment_id, segment in daily_df.groupby(
+        "_segment_id", sort=True
+    ):
 
-    return weekly
+        segment = (
+            segment.sort_values("Date")
+            .set_index("Date")
+        )
+
+        weekly = segment.resample("W-FRI").agg({
+            "Open": "first",
+            "High": "max",
+            "Low": "min",
+            "Close": "last",
+            "Volume": "sum"
+        }).dropna(
+            subset=["Open", "High", "Low", "Close"]
+        )
+
+        if weekly.empty:
+            continue
+
+        weekly = weekly.reset_index()
+
+        # Exclude the first potentially partial week
+        # after a data boundary.
+        if int(segment_id) > 0:
+            weekly = weekly.iloc[1:].copy()
+
+        if weekly.empty:
+            continue
+
+        weekly["_segment_id"] = int(segment_id)
+
+        weekly["EMA20"] = (
+            weekly["Close"]
+            .ewm(span=20, adjust=False)
+            .mean()
+        )
+
+        weekly["EMA50"] = (
+            weekly["Close"]
+            .ewm(span=50, adjust=False)
+            .mean()
+        )
+
+        weekly_parts.append(weekly)
+
+    if not weekly_parts:
+        return None
+
+    result = (
+        pd.concat(weekly_parts, ignore_index=True)
+        .sort_values(["Date", "_segment_id"])
+        .reset_index(drop=True)
+    )
+
+    if len(result) < MIN_WEEKLY_HISTORY:
+        return None
+
+    return result
 
 
 # ==========================================
@@ -188,7 +328,7 @@ def get_duration_category(length):
 
 # ==========================================
 # BASE QUALITY METRICS
-# Original calculations retained in V3
+# Original calculations retained
 # ==========================================
 
 def calculate_base_quality_metrics(base):
@@ -318,7 +458,8 @@ def calculate_base_quality_metrics(base):
 
 
 # ==========================================
-# MAIN DETECTION ENGINE V3
+# MAIN DETECTION ENGINE V4
+# Latest segment only
 # ==========================================
 
 def detect_flat_base_quality(
@@ -350,44 +491,55 @@ def detect_flat_base_quality(
 
         return result
 
-    # Prepare daily data
-
     daily = prepare_quality_daily_data(daily_df)
 
     if daily is None:
 
         diagnostics["Status"] = "REJECTED"
-
         diagnostics["Failure Reason"] = (
-            "Insufficient history (<350 candles), "
-            "invalid columns or invalid daily data"
+            "Invalid daily data or no valid candles"
         )
 
         return finish(pd.DataFrame())
+
+    # Only use the latest continuous segment.
+    latest_segment_id = daily["_segment_id"].iloc[-1]
+
+    daily = daily[
+        daily["_segment_id"] == latest_segment_id
+    ].copy().reset_index(drop=True)
 
     diagnostics["Daily Candles"] = len(daily)
 
-    # Prepare weekly data
-
-    weekly = prepare_quality_weekly_data(daily)
-
-    if weekly is None:
+    if len(daily) < MIN_DAILY_HISTORY:
 
         diagnostics["Status"] = "REJECTED"
-
         diagnostics["Failure Reason"] = (
-            "Insufficient weekly history (<65 candles)"
+            "Insufficient continuous daily history (<350 candles)"
         )
 
         return finish(pd.DataFrame())
 
-    latest_daily = daily.iloc[-1]
-
-    signal_date = pd.Timestamp(
-        latest_daily["Date"]
+    weekly_all = prepare_quality_weekly_data(
+        prepare_quality_daily_data(daily_df)
     )
 
-    # Friday ending date of the signal week
+    if weekly_all is None:
+
+        diagnostics["Status"] = "REJECTED"
+        diagnostics["Failure Reason"] = (
+            "Insufficient weekly history"
+        )
+
+        return finish(pd.DataFrame())
+
+    weekly = weekly_all[
+        weekly_all["_segment_id"] == latest_segment_id
+    ].copy().reset_index(drop=True)
+
+    latest_daily = daily.iloc[-1]
+
+    signal_date = pd.Timestamp(latest_daily["Date"])
 
     signal_week_end = (
         signal_date
@@ -396,16 +548,8 @@ def detect_flat_base_quality(
         )
     ).normalize()
 
-    # ======================================
-    # COMPLETED WEEKLY DATA
-    # ======================================
-
-    # On Friday, include the current completed
-    # week for weekly trend confirmation.
-    #
-    # Monday-Thursday: exclude the incomplete
-    # current week from weekly trend confirmation.
-
+    # Friday includes the current completed week.
+    # Monday-Thursday excludes the incomplete week.
     if signal_date.weekday() == 4:
 
         weekly_before_signal = weekly[
@@ -425,14 +569,11 @@ def detect_flat_base_quality(
     if len(weekly_before_signal) < MIN_WEEKLY_HISTORY:
 
         diagnostics["Status"] = "REJECTED"
-
         diagnostics["Failure Reason"] = (
-            "Insufficient completed weekly history (<65 candles)"
+            "Insufficient continuous completed weekly history (<65 candles)"
         )
 
         return finish(pd.DataFrame())
-
-    # Latest completed weekly candle for trend
 
     latest_weekly = weekly_before_signal.iloc[-1]
 
@@ -457,7 +598,6 @@ def detect_flat_base_quality(
 
         diagnostics["Status"] = "REJECTED"
         diagnostics["Weekly Trend"] = "FAILED"
-
         diagnostics["Failure Reason"] = (
             "Weekly trend failed: require Close > EMA20 > EMA50"
         )
@@ -466,26 +606,11 @@ def detect_flat_base_quality(
 
     diagnostics["Weekly Trend"] = "PASSED"
 
-    daily_close = float(
-        latest_daily["Close"]
-    )
+    daily_close = float(latest_daily["Close"])
 
-    volume_ratio = calculate_daily_volume_ratio(
-        daily
-    )
+    volume_ratio = calculate_daily_volume_ratio(daily)
 
-    # ======================================
-    # CRITICAL V3 CORRECTION
-    # EXCLUDE SIGNAL WEEK FROM BASE
-    # ======================================
-
-    # The signal week's high and low must not
-    # be part of the historical base.
-    #
-    # Otherwise, on Friday, the current week's
-    # high can raise the pivot and prevent a
-    # genuine Friday breakout from being detected.
-
+    # Exclude the signal week from the historical base.
     base_history = weekly_before_signal[
         weekly_before_signal["Date"] < signal_week_end
     ].copy()
@@ -495,15 +620,9 @@ def detect_flat_base_quality(
         .reset_index(drop=True)
     )
 
-    diagnostics["Base Weeks Available"] = len(
-        base_history
-    )
+    diagnostics["Base Weeks Available"] = len(base_history)
 
     results = []
-
-    # ======================================
-    # TEST BASE DURATIONS
-    # ======================================
 
     for length in BASE_LENGTHS_WEEKS:
 
@@ -512,24 +631,21 @@ def detect_flat_base_quality(
 
         diagnostics["Duration Checks"] += 1
 
-        # Only historical weeks are used here.
         base = base_history.iloc[-length:].copy()
 
-        metrics = calculate_base_quality_metrics(
-            base
-        )
+        # Explicitly verify that the base is one segment.
+        if base["_segment_id"].nunique() != 1:
+            continue
+
+        metrics = calculate_base_quality_metrics(base)
 
         if metrics is None:
 
             diagnostics["Invalid Base Metrics"] += 1
-
             continue
 
         base_high = metrics["Base High"]
         base_low = metrics["Base Low"]
-
-        # Base position uses latest completed
-        # weekly close, not the signal week's high.
 
         base_position = (
             (
@@ -542,29 +658,17 @@ def detect_flat_base_quality(
         if base_position < 70:
 
             diagnostics["Base Position Failed"] += 1
-
             continue
 
         diagnostics["Base Position Passed"] += 1
-
-        # ==================================
-        # CORRECTED BREAKOUT DETECTION
-        # ==================================
-
-        # Daily close is compared against the
-        # historical base high, excluding the
-        # entire signal week.
 
         breakout = daily_close > base_high
 
         if breakout and volume_ratio is not None:
 
             if volume_ratio >= 1.5:
-
                 breakout_status = "BREAKOUT CONFIRMED"
-
             else:
-
                 breakout_status = "BREAKOUT - LOW VOLUME"
 
         elif breakout:
@@ -580,9 +684,7 @@ def detect_flat_base_quality(
         result = {
 
             "Signal Date": signal_date,
-
             "Pattern": "FLAT BASE",
-
             "Base Duration Weeks": length,
 
             "Base Duration Category": (
@@ -599,14 +701,9 @@ def detect_flat_base_quality(
                 float(base_position), 2
             ),
 
-            "Daily Close": round(
-                daily_close, 2
-            ),
-
+            "Daily Close": round(daily_close, 2),
             "Daily Volume Ratio": volume_ratio,
-
             "Breakout": breakout,
-
             "Breakout Status": breakout_status,
 
             "Daily EMA20": round(
@@ -620,23 +717,15 @@ def detect_flat_base_quality(
             ),
 
             "Base Start Date": base["Date"].iloc[0],
-
             "Base End Date": base["Date"].iloc[-1],
-
             "Base Weeks Used": len(base),
-
             "Signal Week Excluded": True
         }
 
         result.update(metrics)
-
         results.append(result)
 
     result_df = pd.DataFrame(results)
-
-    # ======================================
-    # DIAGNOSTICS
-    # ======================================
 
     if not results:
 
@@ -666,7 +755,6 @@ def detect_flat_base_quality(
     else:
 
         diagnostics["Status"] = "QUALIFIED"
-
         diagnostics["Failure Reason"] = (
             "At least one historical base qualified"
         )
