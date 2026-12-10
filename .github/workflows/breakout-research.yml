@@ -3,6 +3,17 @@ name: Breakout Research V1
 
 on:
   workflow_dispatch:
+    inputs:
+      batch:
+        description: "Select stock batch"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+        default: "1"
 
 permissions:
   contents: read
@@ -27,25 +38,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install pandas numpy
 
-      # ------------------------------------------
-      # RESTORE PREVIOUS BREAKOUT CHECKPOINTS
-      # ------------------------------------------
-
-      - name: Restore previous breakout checkpoints
+      - name: Restore previous batch checkpoints
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
         with:
           workflow: breakout-research.yml
-          workflow_conclusion: failure
+          workflow_conclusion: success
           branch: main
-          name: breakout-research-results
+          name: breakout-research-batch-${{ inputs.batch }}
           path: breakout_research_results
           github_token: ${{ secrets.GITHUB_TOKEN }}
           if_no_artifact_found: warn
-
-      # ------------------------------------------
-      # DOWNLOAD HISTORICAL AUDIT DATA
-      # ------------------------------------------
 
       - name: Download Historical Audit Data
         uses: dawidd6/action-download-artifact@v6
@@ -58,54 +61,27 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           if_no_artifact_found: error
 
-      # ------------------------------------------
-      # VERIFY HISTORICAL DATA
-      # ------------------------------------------
-
-      - name: Verify historical CSV files
+      - name: Verify historical data
         run: |
-          echo "Checking downloaded historical data..."
-
           COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
-
           echo "Historical CSV count: $COUNT"
-
-          if [ "$COUNT" -eq 0 ]; then
-            echo "ERROR: No historical CSV files found"
+          if [ "$COUNT" -lt 1 ]; then
+            echo "ERROR: Historical data missing"
             exit 1
           fi
 
-      # ------------------------------------------
-      # VERIFY RESTORED CHECKPOINTS
-      # ------------------------------------------
-
-      - name: Check restored checkpoints
+      - name: Run selected batch
+        env:
+          BREAKOUT_BATCH: ${{ inputs.batch }}
         run: |
-          echo "Checking previous breakout results..."
+          echo "Running batch $BREAKOUT_BATCH"
+          python run_breakout_backtest.py
 
-          if [ -f breakout_research_results/stock_processing_checkpoint.csv ]; then
-            echo "Previous checkpoint found"
-            cat breakout_research_results/stock_processing_checkpoint.csv
-          else
-            echo "No previous checkpoint found. Starting fresh."
-          fi
-
-      # ------------------------------------------
-      # RUN BACKTEST
-      # ------------------------------------------
-
-      - name: Run breakout research
-        run: python run_breakout_backtest.py
-
-      # ------------------------------------------
-      # UPLOAD CHECKPOINTS AND REPORTS
-      # ------------------------------------------
-
-      - name: Upload breakout research reports
+      - name: Upload batch-specific results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: breakout-research-results
-          path: breakout_research_results/
+          name: breakout-research-batch-${{ inputs.batch }}
+          path: breakout_research_results/batch_${{ inputs.batch }}/
           if-no-files-found: warn
           retention-days: 30
