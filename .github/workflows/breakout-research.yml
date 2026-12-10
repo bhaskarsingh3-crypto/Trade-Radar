@@ -46,7 +46,7 @@ jobs:
           workflow_conclusion: success
           branch: main
           name: breakout-research-batch-${{ inputs.batch }}
-          path: breakout_research_results
+          path: breakout_research_results/batch_${{ inputs.batch }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           if_no_artifact_found: warn
 
@@ -65,8 +65,9 @@ jobs:
         run: |
           COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
           echo "Historical CSV count: $COUNT"
-          if [ "$COUNT" -lt 1 ]; then
-            echo "ERROR: Historical data missing"
+
+          if [ "$COUNT" -lt 200 ]; then
+            echo "ERROR: Expected at least 200 historical CSV files."
             exit 1
           fi
 
@@ -74,7 +75,10 @@ jobs:
         env:
           BREAKOUT_BATCH: ${{ inputs.batch }}
         run: |
-          echo "Running batch $BREAKOUT_BATCH"
+          echo "======================================"
+          echo "Running Breakout Research Batch $BREAKOUT_BATCH"
+          echo "======================================"
+
           python run_breakout_backtest.py
 
       - name: Upload batch-specific results
@@ -85,3 +89,4 @@ jobs:
           path: breakout_research_results/batch_${{ inputs.batch }}/
           if-no-files-found: warn
           retention-days: 30
+
