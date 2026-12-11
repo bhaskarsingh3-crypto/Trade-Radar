@@ -458,6 +458,63 @@ def main():
         reliable_sample,
         OUTPUT_DIR / "breakout_results_min_30_trades.csv"
     )
+    
+    # ------------------------------------------
+    # STOCK-WISE CONTRIBUTION: BEST BREAKOUT SETUP
+    # ------------------------------------------
+
+    candidate_trades = trades_df[
+        (trades_df["Lookback"] == 55)
+        & (trades_df["Volume Threshold"] == 2.5)
+        & (trades_df["Trend Filter"] == "EMA50")
+        & (trades_df["Exit Method"] == "EMA50_TRAIL")
+        & (trades_df["Holding Horizon"] == 250)
+    ].copy()
+
+    if not candidate_trades.empty:
+        stock_summary = (
+            candidate_trades.groupby("Symbol")
+            .agg(
+                Trades=("Net R", "size"),
+                Wins=("Net R", lambda x: (x > 0).sum()),
+                Losses=("Net R", lambda x: (x < 0).sum()),
+                Win_Rate_Pct=("Net R", lambda x: (x > 0).mean() * 100),
+                Average_Net_R=("Net R", "mean"),
+                Total_Net_R=("Net R", "sum"),
+                Average_Net_Return_Pct=("Net Return %", "mean"),
+            )
+            .reset_index()
+        )
+
+        def calculate_profit_factor(group):
+            gains = group.loc[group["Net R"] > 0, "Net R"].sum()
+            losses = abs(group.loc[group["Net R"] < 0, "Net R"].sum())
+            return gains / losses if losses > 0 else float("inf")
+
+        profit_factors = (
+            candidate_trades.groupby("Symbol")
+            .apply(calculate_profit_factor, include_groups=False)
+            .rename("Profit_Factor")
+            .reset_index()
+        )
+
+        stock_summary = stock_summary.merge(
+            profit_factors, on="Symbol", how="left"
+        )
+
+        stock_summary = stock_summary.sort_values(
+            "Total_Net_R", ascending=False
+        )
+
+        save_csv_safely(
+            stock_summary,
+            OUTPUT_DIR / "breakout_stock_contribution.csv"
+        )
+
+        print("Stock-wise contribution summary saved.")
+    else:
+        print("No trades found for the selected configuration.")
+
 
     # ------------------------------------------
     # FINAL REPORT
