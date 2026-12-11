@@ -1,5 +1,5 @@
 
-name: Breakout Research V1
+name: Breakout Research V2
 
 on:
   workflow_dispatch:
@@ -11,8 +11,6 @@ on:
         options:
           - "1"
           - "2"
-          - "3"
-          - "4"
         default: "1"
 
 permissions:
@@ -39,14 +37,15 @@ jobs:
           pip install pandas numpy
 
       - name: Restore previous batch checkpoints
+        if: inputs.batch == '1'
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
         with:
           workflow: breakout-research.yml
           workflow_conclusion: success
           branch: main
-          name: breakout-research-batch-${{ inputs.batch }}
-          path: breakout_research_results/batch_${{ inputs.batch }}
+          name: breakout-research-batch-1
+          path: breakout_research_results/batch_1
           github_token: ${{ secrets.GITHUB_TOKEN }}
           if_no_artifact_found: warn
 
@@ -89,4 +88,3 @@ jobs:
           path: breakout_research_results/batch_${{ inputs.batch }}/
           if-no-files-found: warn
           retention-days: 30
-
