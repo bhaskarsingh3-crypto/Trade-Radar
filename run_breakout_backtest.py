@@ -141,16 +141,140 @@ def is_stock_complete(symbol, result):
     except (TypeError, ValueError):
         return False
 
-    # A successful stock with zero trades needs no trade file.
     if trades_generated == 0:
         return True
 
-    # If trades were generated, the saved file must exist.
     trade_file = (
         CHECKPOINT_DIR / f"{symbol}_trades.csv"
     )
 
     return trade_file.exists()
+
+
+# ==========================================================
+# BUILD STOCK CONTRIBUTION REPORT
+# ==========================================================
+
+def build_stock_contribution(candidate_trades):
+
+    stock_summary = (
+        candidate_trades.groupby("Symbol")
+        .agg(
+            Trades=("Net R", "size"),
+            Wins=("Net R", lambda x: (x > 0).sum()),
+            Losses=("Net R", lambda x: (x < 0).sum()),
+            Win_Rate_Pct=("Net R", lambda x: (x > 0).mean() * 100),
+            Average_Net_R=("Net R", "mean"),
+            Total_Net_R=("Net R", "sum"),
+            Average_Net_Return_Pct=("Net Return %", "mean"),
+        )
+        .reset_index()
+    )
+
+    gross_wins = (
+        candidate_trades[candidate_trades["Net R"] > 0]
+        .groupby("Symbol")["Net R"]
+        .sum()
+        .rename("Gross_Winning_R")
+    )
+
+    gross_losses = (
+        candidate_trades[candidate_trades["Net R"] < 0]
+        .groupby("Symbol")["Net R"]
+        .sum()
+        .abs()
+        .rename("Gross_Losing_R")
+    )
+
+    stock_summary = stock_summary.merge(
+        gross_wins,
+        on="Symbol",
+        how="left"
+    )
+
+    stock_summary = stock_summary.merge(
+        gross_losses,
+        on="Symbol",
+        how="left"
+    )
+
+    stock_summary["Gross_Winning_R"] = (
+        stock_summary["Gross_Winning_R"].fillna(0)
+    )
+
+    stock_summary["Gross_Losing_R"] = (
+        stock_summary["Gross_Losing_R"].fillna(0)
+    )
+
+    stock_summary["Profit_Factor"] = (
+        stock_summary["Gross_Winning_R"]
+        / stock_summary["Gross_Losing_R"].replace(0, float("nan"))
+    )
+
+    stock_summary = stock_summary.sort_values(
+        "Total_Net_R",
+        ascending=False
+    )
+
+    return stock_summary
+
+
+# ==========================================================
+# BUILD WINNER CONCENTRATION REPORT
+# ==========================================================
+
+def build_winner_analysis(candidate_trades):
+
+    winner_rows = candidate_trades[
+        candidate_trades["Net R"] > 0
+    ].copy()
+
+    if winner_rows.empty:
+        return pd.DataFrame()
+
+    winner_summary = (
+        winner_rows.groupby("Symbol")
+        .agg(
+            Winning_Trades=("Net R", "size"),
+            Average_Win_R=("Net R", "mean"),
+            Median_Win_R=("Net R", "median"),
+            Largest_Win_R=("Net R", "max"),
+            Total_Winning_R=("Net R", "sum"),
+        )
+        .reset_index()
+    )
+
+    top5 = (
+        winner_rows.sort_values(
+            ["Symbol", "Net R"],
+            ascending=[True, False]
+        )
+        .groupby("Symbol")
+        .head(5)
+        .groupby("Symbol")["Net R"]
+        .sum()
+        .rename("Top_5_Winners_R")
+        .reset_index()
+    )
+
+    winner_summary = winner_summary.merge(
+        top5,
+        on="Symbol",
+        how="left"
+    )
+
+    winner_summary["Top_5_Profit_Share_Pct"] = (
+        winner_summary["Top_5_Winners_R"]
+        / winner_summary["Total_Winning_R"]
+        * 100
+    )
+
+    winner_summary = winner_summary.sort_values(
+        "Total_Winning_R",
+        ascending=False
+    )
+
+    return winner_summary
 
 
 # ==========================================================
@@ -300,7 +424,6 @@ def main():
                 trades
             )
 
-            # Save trades before marking the stock PASS.
             if not stock_trades_df.empty:
 
                 save_csv_safely(
@@ -352,7 +475,6 @@ def main():
 
             }
 
-        # Save after every stock.
         save_stock_checkpoint(
             stock_results
         )
@@ -411,66 +533,109 @@ def main():
         trades_df,
         OUTPUT_DIR / "breakout_all_trades.csv"
     )
-    
+
+    print(
+        "Combined trade rows:",
+        len(trades_df)
+    )
+
     # ------------------------------------------
-    # WINNER CONCENTRATION ANALYSIS
+    # FILTER BEST BREAKOUT CONFIGURATION
+    # ------------------------------------------
+
+    if not trades_df.empty:
+
+        required_columns = [
+            "Symbol",
+            "Lookback",
+            "Volume Threshold",
+            "Trend Filter",
+            "Exit Method",
+            "Holding Horizon",
+            "Net R",
+            "Net Return %"
+        ]
+
+        missing_columns = [
+            col for col in required_columns
+            if col not in trades_df.columns
+        ]
+
+        if missing_columns:
+
+            raise RuntimeError(
+                "Required trade columns missing: "
+                + ", ".join(missing_columns)
+            )
+
+        candidate_trades = trades_df[
+            (pd.to_numeric(trades_df["Lookback"], errors="coerce") == 55)
+            & (
+                pd.to_numeric(
+                    trades_df["Volume Threshold"],
+                    errors="coerce"
+                ) == 2.5
+            )
+            & (trades_df["Trend Filter"] == "EMA50")
+            & (trades_df["Exit Method"] == "EMA50_TRAIL")
+            & (
+                pd.to_numeric(
+                    trades_df["Holding Horizon"],
+                    errors="coerce"
+                ) == 250
+            )
+        ].copy()
+
+    else:
+
+        candidate_trades = pd.DataFrame()
+
+    print(
+        "Trades in selected configuration:",
+        len(candidate_trades)
+    )
+
+    # ------------------------------------------
+    # REPORT 1: STOCK CONTRIBUTION
     # ------------------------------------------
 
     if not candidate_trades.empty:
-        winner_rows = candidate_trades[
-            candidate_trades["Net R"] > 0
-        ].copy()
 
-        if not winner_rows.empty:
-            winner_summary = (
-                winner_rows.groupby("Symbol")
-                .agg(
-                    Winning_Trades=("Net R", "size"),
-                    Average_Win_R=("Net R", "mean"),
-                    Median_Win_R=("Net R", "median"),
-                    Largest_Win_R=("Net R", "max"),
-                    Total_Winning_R=("Net R", "sum"),
-                )
-                .reset_index()
-            )
+        stock_summary = build_stock_contribution(
+            candidate_trades
+        )
 
-            top5_contribution = (
-                winner_rows.sort_values(
-                    ["Symbol", "Net R"],
-                    ascending=[True, False]
-                )
-                .groupby("Symbol")
-                .head(5)
-                .groupby("Symbol")["Net R"]
-                .sum()
-                .rename("Top_5_Winners_R")
-                .reset_index()
-            )
+        save_csv_safely(
+            stock_summary,
+            OUTPUT_DIR / "breakout_stock_contribution.csv"
+        )
 
-            winner_summary = winner_summary.merge(
-                top5_contribution,
-                on="Symbol",
-                how="left"
-            )
+        print(
+            "Stock contribution report saved."
+        )
 
-            winner_summary["Top_5_Profit_Share_Pct"] = (
-                winner_summary["Top_5_Winners_R"]
-                / winner_summary["Total_Winning_R"]
-                * 100
-            )
+        # ------------------------------------------
+        # REPORT 2: WINNER CONCENTRATION
+        # ------------------------------------------
 
-            winner_summary = winner_summary.sort_values(
-                "Total_Winning_R",
-                ascending=False
-            )
+        winner_summary = build_winner_analysis(
+            candidate_trades
+        )
 
-            save_csv_safely(
-                winner_summary,
-                OUTPUT_DIR / "breakout_winner_analysis.csv"
-            )
+        save_csv_safely(
+            winner_summary,
+            OUTPUT_DIR / "breakout_winner_analysis.csv"
+        )
 
-            print("Winner concentration analysis saved.")
+        print(
+            "Winner concentration report saved."
+        )
 
+    else:
+
+        print(
+            "No trades found for the selected configuration."
+        )
 
     # ------------------------------------------
     # FINAL STOCK SUMMARY
@@ -518,63 +683,6 @@ def main():
         reliable_sample,
         OUTPUT_DIR / "breakout_results_min_30_trades.csv"
     )
-    
-    # ------------------------------------------
-    # STOCK-WISE CONTRIBUTION: BEST BREAKOUT SETUP
-    # ------------------------------------------
-
-    candidate_trades = trades_df[
-        (trades_df["Lookback"] == 55)
-        & (trades_df["Volume Threshold"] == 2.5)
-        & (trades_df["Trend Filter"] == "EMA50")
-        & (trades_df["Exit Method"] == "EMA50_TRAIL")
-        & (trades_df["Holding Horizon"] == 250)
-    ].copy()
-
-    if not candidate_trades.empty:
-        stock_summary = (
-            candidate_trades.groupby("Symbol")
-            .agg(
-                Trades=("Net R", "size"),
-                Wins=("Net R", lambda x: (x > 0).sum()),
-                Losses=("Net R", lambda x: (x < 0).sum()),
-                Win_Rate_Pct=("Net R", lambda x: (x > 0).mean() * 100),
-                Average_Net_R=("Net R", "mean"),
-                Total_Net_R=("Net R", "sum"),
-                Average_Net_Return_Pct=("Net Return %", "mean"),
-            )
-            .reset_index()
-        )
-
-        def calculate_profit_factor(group):
-            gains = group.loc[group["Net R"] > 0, "Net R"].sum()
-            losses = abs(group.loc[group["Net R"] < 0, "Net R"].sum())
-            return gains / losses if losses > 0 else float("inf")
-
-        profit_factors = (
-            candidate_trades.groupby("Symbol")
-            .apply(calculate_profit_factor, include_groups=False)
-            .rename("Profit_Factor")
-            .reset_index()
-        )
-
-        stock_summary = stock_summary.merge(
-            profit_factors, on="Symbol", how="left"
-        )
-
-        stock_summary = stock_summary.sort_values(
-            "Total_Net_R", ascending=False
-        )
-
-        save_csv_safely(
-            stock_summary,
-            OUTPUT_DIR / "breakout_stock_contribution.csv"
-        )
-
-        print("Stock-wise contribution summary saved.")
-    else:
-        print("No trades found for the selected configuration.")
-
 
     # ------------------------------------------
     # FINAL REPORT
