@@ -1,32 +1,32 @@
 
-
 import pandas as pd
 import numpy as np
 
 
 # ==========================================================
-# BREAKOUT RESEARCH ENGINE V1
-# Independent historical breakout testing
+# BREAKOUT RESEARCH ENGINE V2
+# SINGLE CONFIGURATION - FAST MODE
 # No order placement
 # ==========================================================
 
-BREAKOUT_LOOKBACKS = [20, 40, 55]
+# Selected configuration:
+# 55-day breakout
+# 2.5x volume
+# EMA50 trend
+# EMA50 trailing exit
+# 250-session maximum holding horizon
 
-VOLUME_THRESHOLDS = [1.5, 2.0, 2.5]
+BREAKOUT_LOOKBACKS = [55]
 
-TREND_FILTERS = ["EMA20", "EMA50"]
+VOLUME_THRESHOLDS = [2.5]
 
-HOLDING_HORIZONS = [
-    5, 10, 20, 40, 60, 120, 250, 500, 750
-]
+TREND_FILTERS = ["EMA50"]
 
-FIXED_TARGETS_R = [1.0, 2.0, 3.0]
+HOLDING_HORIZONS = [250]
 
-TRAILING_METHODS = [
-    "ATR_TRAIL",
-    "EMA20_TRAIL",
-    "EMA50_TRAIL"
-]
+FIXED_TARGETS_R = []
+
+TRAILING_METHODS = ["EMA50_TRAIL"]
 
 INITIAL_STOP_ATR = 1.5
 
@@ -36,8 +36,6 @@ ATR_PERIOD = 14
 
 VOLUME_AVERAGE_PERIOD = 20
 
-# Approximate round-trip costs: brokerage, taxes,
-# charges and slippage combined. Adjust after validation.
 ROUND_TRIP_COST_PCT = 0.001
 
 
@@ -111,9 +109,7 @@ def prepare_data(df):
             f"Insufficient history: {len(data)} candles"
         )
 
-    # ------------------------------------------
-    # EMA
-    # ------------------------------------------
+    # EMA indicators
 
     data["EMA20"] = data["Close"].ewm(
         span=20,
@@ -125,9 +121,7 @@ def prepare_data(df):
         adjust=False
     ).mean()
 
-    # ------------------------------------------
     # ATR 14 - Wilder smoothing
-    # ------------------------------------------
 
     previous_close = data["Close"].shift(1)
 
@@ -145,10 +139,8 @@ def prepare_data(df):
         adjust=False
     ).mean()
 
-    # ------------------------------------------
-    # PRIOR 20-DAY VOLUME AVERAGE
+    # Prior 20-day volume average
     # Excludes current breakout candle
-    # ------------------------------------------
 
     data["VolumeAvg20"] = (
         data["Volume"]
@@ -162,10 +154,8 @@ def prepare_data(df):
         / data["VolumeAvg20"].replace(0, np.nan)
     )
 
-    # ------------------------------------------
-    # PRIOR HIGH FOR EACH BREAKOUT LOOKBACK
+    # Prior breakout high
     # Excludes current candle
-    # ------------------------------------------
 
     for lookback in BREAKOUT_LOOKBACKS:
 
@@ -290,9 +280,7 @@ def simulate_trade(
     highest_high = entry_price
     lowest_low = entry_price
 
-    # ------------------------------------------
-    # WALK FORWARD THROUGH FUTURE CANDLES
-    # ------------------------------------------
+    # Walk forward through future candles
 
     for j in range(entry_index, last_index + 1):
 
@@ -313,9 +301,7 @@ def simulate_trade(
             low_price
         )
 
-        # --------------------------------------
-        # INITIAL / ACTIVE STOP
-        # --------------------------------------
+        # Active stop
 
         if open_price <= current_stop:
 
@@ -331,11 +317,7 @@ def simulate_trade(
             exit_index = j
             break
 
-        # --------------------------------------
-        # FIXED R TARGET
-        # Conservative assumption:
-        # stop is checked before target.
-        # --------------------------------------
+        # Fixed target, if enabled
 
         if target_price is not None:
 
@@ -353,38 +335,11 @@ def simulate_trade(
                 exit_index = j
                 break
 
-        # --------------------------------------
-        # TRAILING EXIT
-        # Updated only after today's candle closes.
-        # New stop applies from next session.
-        # --------------------------------------
+        # EMA50 trailing exit
+        # Uses today's close; exit at that close.
+        # No future candle information is used.
 
-        if exit_method == "ATR_TRAIL":
-
-            atr = row["ATR14"]
-
-            if pd.notna(atr) and atr > 0:
-
-                candidate_stop = (
-                    max(highest_close, close_price)
-                    - TRAILING_ATR_MULTIPLIER * float(atr)
-                )
-
-                current_stop = max(
-                    current_stop,
-                    candidate_stop
-                )
-
-        elif exit_method == "EMA20_TRAIL":
-
-            if close_price < row["EMA20"]:
-
-                exit_price = close_price
-                exit_reason = "EMA20_EXIT"
-                exit_index = j
-                break
-
-        elif exit_method == "EMA50_TRAIL":
+        if exit_method == "EMA50_TRAIL":
 
             if close_price < row["EMA50"]:
 
@@ -398,9 +353,7 @@ def simulate_trade(
             close_price
         )
 
-    # ------------------------------------------
-    # HORIZON EXIT
-    # ------------------------------------------
+    # Horizon exit
 
     if exit_price is None:
 
@@ -461,6 +414,7 @@ def simulate_trade(
         "Exit": round(exit_price, 2),
 
         "Exit Reason": exit_reason,
+
         "Holding Sessions": (
             exit_index - entry_index + 1
         ),
@@ -562,8 +516,9 @@ def backtest_symbol(symbol, raw_data):
 
                             all_trades.append(trade)
 
-                            # No overlapping trades for the
-                            # same stock/configuration.
+                            # No overlapping trades for
+                            # the same stock/configuration
+
                             exit_date = trade["Exit Date"]
 
                             matching = data.index[
