@@ -411,6 +411,66 @@ def main():
         trades_df,
         OUTPUT_DIR / "breakout_all_trades.csv"
     )
+    
+    # ------------------------------------------
+    # WINNER CONCENTRATION ANALYSIS
+    # ------------------------------------------
+
+    if not candidate_trades.empty:
+        winner_rows = candidate_trades[
+            candidate_trades["Net R"] > 0
+        ].copy()
+
+        if not winner_rows.empty:
+            winner_summary = (
+                winner_rows.groupby("Symbol")
+                .agg(
+                    Winning_Trades=("Net R", "size"),
+                    Average_Win_R=("Net R", "mean"),
+                    Median_Win_R=("Net R", "median"),
+                    Largest_Win_R=("Net R", "max"),
+                    Total_Winning_R=("Net R", "sum"),
+                )
+                .reset_index()
+            )
+
+            top5_contribution = (
+                winner_rows.sort_values(
+                    ["Symbol", "Net R"],
+                    ascending=[True, False]
+                )
+                .groupby("Symbol")
+                .head(5)
+                .groupby("Symbol")["Net R"]
+                .sum()
+                .rename("Top_5_Winners_R")
+                .reset_index()
+            )
+
+            winner_summary = winner_summary.merge(
+                top5_contribution,
+                on="Symbol",
+                how="left"
+            )
+
+            winner_summary["Top_5_Profit_Share_Pct"] = (
+                winner_summary["Top_5_Winners_R"]
+                / winner_summary["Total_Winning_R"]
+                * 100
+            )
+
+            winner_summary = winner_summary.sort_values(
+                "Total_Winning_R",
+                ascending=False
+            )
+
+            save_csv_safely(
+                winner_summary,
+                OUTPUT_DIR / "breakout_winner_analysis.csv"
+            )
+
+            print("Winner concentration analysis saved.")
+
 
     # ------------------------------------------
     # FINAL STOCK SUMMARY
