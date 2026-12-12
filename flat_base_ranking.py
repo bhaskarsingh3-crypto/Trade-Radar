@@ -171,6 +171,7 @@ def calculate_trade_levels(row):
 
     result = {
         "Entry Price": None,
+        "Max Valid Entry Price": None,
         "Stop Loss": None,
         "T1 Target": None,
         "T2 Target": None,
@@ -245,8 +246,14 @@ def calculate_trade_levels(row):
     t1_rr = t1_reward / risk
     t2_rr = t2_reward / risk
 
+    # Maximum next-session entry that preserves the minimum T1 reward/risk.
+    max_valid_entry = (
+        t1 + (MIN_REWARD_RISK * stop_loss)
+    ) / (1 + MIN_REWARD_RISK)
+
     result.update({
         "Entry Price": round(entry, 2),
+        "Max Valid Entry Price": round(max_valid_entry, 2),
         "Stop Loss": round(stop_loss, 2),
         "T1 Target": round(t1, 2),
         "T2 Target": round(t2, 2),
