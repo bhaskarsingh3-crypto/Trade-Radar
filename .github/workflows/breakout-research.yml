@@ -1,17 +1,8 @@
 
-name: Breakout Research V2
+name: Full 200 Stock Breakout Research
 
 on:
   workflow_dispatch:
-    inputs:
-      batch:
-        description: "Select stock batch"
-        required: true
-        type: choice
-        options:
-          - "1"
-          - "2"
-        default: "1"
 
 permissions:
   contents: read
@@ -36,20 +27,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install pandas numpy
 
-      - name: Restore previous batch checkpoints
-        if: inputs.batch == '1'
-        uses: dawidd6/action-download-artifact@v6
-        continue-on-error: true
-        with:
-          workflow: breakout-research.yml
-          workflow_conclusion: success
-          branch: main
-          name: breakout-research-batch-1
-          path: breakout_research_results/batch_1
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          if_no_artifact_found: warn
-
-      - name: Download Historical Audit Data
+      - name: Download Historical Data for All 200 Stocks
         uses: dawidd6/action-download-artifact@v6
         with:
           workflow: historical-data-audit.yml
@@ -60,31 +38,26 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           if_no_artifact_found: error
 
-      - name: Verify historical data
+      - name: Verify All 200 Stocks Are Available
         run: |
           COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
-          echo "Historical CSV count: $COUNT"
+          echo "Historical CSV files found: $COUNT"
 
-          if [ "$COUNT" -lt 200 ]; then
-            echo "ERROR: Expected at least 200 historical CSV files."
+          if [ "$COUNT" -ne 200 ]; then
+            echo "ERROR: Expected exactly 200 historical CSV files."
+            echo "Run Historical Data Audit again before starting research."
             exit 1
           fi
 
-      - name: Run selected batch
-        env:
-          BREAKOUT_BATCH: ${{ inputs.batch }}
+      - name: Run Full 200 Stock Breakout Research
         run: |
-          echo "======================================"
-          echo "Running Breakout Research Batch $BREAKOUT_BATCH"
-          echo "======================================"
-
           python run_breakout_backtest.py
 
-      - name: Upload batch-specific results
+      - name: Upload Complete Research Results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: breakout-research-batch-${{ inputs.batch }}
-          path: breakout_research_results/batch_${{ inputs.batch }}/
+          name: breakout-research-full-200
+          path: breakout_research_results/full_200/
           if-no-files-found: warn
           retention-days: 30
