@@ -33,6 +33,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flat-base-v6-research-results
+          name: flat-base-v7-research-results
           path: flat_base_v7_results/
           if-no-files-found: warn
