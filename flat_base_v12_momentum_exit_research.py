@@ -156,11 +156,13 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant="FIXED_T2"
         "T1 Hit": t1_hit, "T2 Hit": t2_hit, "Net Return %": net_pct, "Net R": net_r
     }
 
-def _summarize(trades):
+def _summarize(trades, include_year=False):
     if trades.empty:
         return pd.DataFrame()
     rows = []
     keys = ["Width Limit %", "Filter Variant", "Candle Filter", "Exit Variant", "Signal Category", "Base Category", "Holding Horizon"]
+    if include_year:
+        keys = ["Signal Year"] + keys
     for key, g in trades.groupby(keys, dropna=False):
         r = g["Net Return %"].astype(float)
         wins, losses = r[r > 0], r[r < 0]
@@ -305,10 +307,14 @@ def run_v9_research(stock_data, market_daily):
                                     last_exit[key] = pd.Timestamp(trade["Exit Date"])
 
     trade_df = pd.DataFrame(trades)
+    if not trade_df.empty:
+        trade_df["Signal Year"] = pd.to_datetime(trade_df["Signal Date"], errors="coerce").dt.year
     summary = _summarize(trade_df)
+    yearly = _summarize(trade_df, include_year=True)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     trade_df.to_csv(OUTPUT / "v12_trades.csv", index=False)
     summary.to_csv(OUTPUT / "v12_summary.csv", index=False)
+    yearly.to_csv(OUTPUT / "v12_yearly_results.csv", index=False)
     pd.DataFrame(failures).to_csv(OUTPUT / "v12_failures.csv", index=False)
     pd.DataFrame({"Symbol": list(prepared)}).to_csv(OUTPUT / "v12_stocks_prepared.csv", index=False)
     return trade_df, summary, pd.DataFrame(failures)
@@ -355,6 +361,7 @@ def main():
     pd.DataFrame(failures).to_csv(OUTPUT / "v12_download_and_run_failures.csv", index=False)
     print("V12 complete. Prepared:", len(stock_data), "Trades:", len(trades), "Benchmark: NIFTY 200")
     print(summary.to_string(index=False) if not summary.empty else "No qualifying trades.")
+    print("Yearly comparison:\\n", yearly.to_string(index=False) if not yearly.empty else "No yearly results.")
 
 
 if __name__ == "__main__":
