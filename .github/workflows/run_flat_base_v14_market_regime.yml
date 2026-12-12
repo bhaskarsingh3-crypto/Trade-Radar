@@ -1,0 +1,43 @@
+name: Flat Base V14 Market Regime Research
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated V14 research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/flat-base-v14-market-regime
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            flat_base_quality_engine.py \
+            flat_base_ranking.py \
+            flat_base_backtest_v2.py \
+            flat_base_v14_market_regime_research.py \
+            zerodha_data.py instruments.py universe.py
+      - name: Run V14 market-regime research
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python flat_base_v14_market_regime_research.py
+      - name: Upload V14 research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-base-v14-market-regime-results
+          path: flat_base_v14_results/
+          if-no-files-found: warn
