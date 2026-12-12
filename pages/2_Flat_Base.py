@@ -187,6 +187,7 @@ def display_opportunity_card(row):
     )
 
     entry = get_value(row, "Entry Price")
+    max_valid_entry = get_value(row, "Max Valid Entry Price")
     stop = get_value(row, "Stop Loss")
     target1 = get_value(row, "T1")
     target2 = get_value(row, "T2")
@@ -218,8 +219,17 @@ def display_opportunity_card(row):
 
         p1, p2 = st.columns(2)
 
-        p1.metric("Entry / Trigger", format_price(entry))
+        p1.metric("Signal Close / Trigger", format_price(entry))
         p2.metric("Stop Loss", format_price(stop))
+
+        st.metric(
+            "Maximum valid next-session entry (T1 ≥ 2:1)",
+            format_price(max_valid_entry)
+        )
+        st.caption(
+            "BUY is conditional: if the next session opens above this price, "
+            "skip the entry because the minimum 2:1 T1 reward/risk no longer holds."
+        )
 
         p3, p4 = st.columns(2)
 
