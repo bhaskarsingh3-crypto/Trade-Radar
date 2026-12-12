@@ -1,7 +1,7 @@
 """V10 fixed-rule out-of-sample audit of V9 trades.
 Runs the unchanged V9 signal engine once, then reports fixed 35%-width,
-unfiltered positional/swing results split into pre-2023 development and
-2023+ untouched test periods. Current-constituent survivorship bias remains.
+unfiltered positional/swing results split into development and later-period
+validation. Prior V8/V9 exploration means this is NOT a pristine untouched holdout.
 """
 from pathlib import Path
 import numpy as np
@@ -85,8 +85,9 @@ def main():
     fixed.to_csv(OUT / "v10_fixed_rule_trades.csv", index=False)
     (OUT / "V10_LIMITATIONS.txt").write_text(
         "Fixed, pre-registered evaluation: width limit 35%, no breakout-candle filter, "
-        "40-session horizon. Development period ends 2022-12-31; out-of-sample begins "
-        "2024-01-01. The same current Nifty 200 constituent list is used for historical "
+        "40-session horizon. Development period ends 2023-12-31; later-period validation begins "
+        "2024-01-01. This is not a pristine holdout because prior research inspected "
+        "some later-year results. The same current Nifty 200 constituent list is used for historical "
         "signals, so survivorship bias is NOT removed. Trade-level sequential drawdown "
         "is not a concurrent portfolio drawdown. Costs follow the V9 model. This is "
         "historical research, not a live performance guarantee.\n",
