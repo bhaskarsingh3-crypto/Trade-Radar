@@ -74,7 +74,13 @@ def _simulate(symbol, row, daily, signal_index, horizon):
         return None
     if candle_filter in ("BODY_RANGE_55", "CLOSE_AND_BODY") and body_ratio < 0.55:
         return None
-    last_index = min(entry_index + horizon - 1, len(daily) - 1)
+    # Do not count a trade as a completed horizon result when the dataset
+    # ends before the full holding period is observable. This avoids treating
+    # a partial 2026 trade as a completed 40-session TIME_EXIT.
+    required_last_index = entry_index + horizon - 1
+    if required_last_index >= len(daily):
+        return None
+    last_index = required_last_index
     remaining, realized = 1.0, 0.0
     t1_hit = t2_hit = False
     exit_reason, exit_index = "TIME_EXIT", last_index
