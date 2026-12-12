@@ -1,0 +1,38 @@
+name: Flat Base V11 Complete-Horizon Validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated V11 research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/flat-base-v11-complete-horizon
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Compile research scripts
+        run: |
+          python -m py_compile flat_base_v9_research.py flat_base_v10_validation.py flat_base_quality_engine.py flat_base_ranking.py flat_base_backtest_v2.py zerodha_data.py instruments.py universe.py
+      - name: Run complete-horizon validation
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python flat_base_v10_validation.py
+      - name: Upload V11 validation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-base-v11-complete-horizon-results
+          path: flat_base_v10_results/
+          if-no-files-found: warn
