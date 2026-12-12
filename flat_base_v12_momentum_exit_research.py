@@ -13,7 +13,7 @@ from flat_base_backtest_v2 import prepare_stock_data, get_cached_daily_signal
 from flat_base_ranking import add_flat_base_scores, classify_setup
 
 WIDTH_LIMITS = (35,)
-HORIZONS = (40,)
+HORIZONS = (120,)
 ROUND_TRIP_COST_PCT = 0.25
 OUTPUT = Path("flat_base_v12_results")
 FILTER_VARIANTS = ("BASELINE", "RELATIVE_STRENGTH")
@@ -153,7 +153,7 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant="FIXED_T2"
         "Setup Score": float(row["Setup Score"]), "Holding Horizon": horizon,
         "Entry Price": entry_price, "Stop Loss": stop, "T1 Target": t1, "T2 Target": t2,
         "Exit Price": round(entry_price + realized, 4), "Exit Reason": exit_reason,
-        "T1 Hit": t1_hit, "T2 Hit": t2_hit, "Net Return %": net_pct, "Net R": net_r
+        "T1 Hit": t1_hit, "T2 Hit": t2_hit, "Max Favorable Excursion %": round((highest_high / entry_price - 1) * 100, 3), "Net Return %": net_pct, "Net R": net_r
     }
 
 def _summarize(trades, include_year=False):
