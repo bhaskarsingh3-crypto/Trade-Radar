@@ -359,6 +359,8 @@ def main():
     if not sim_failures.empty:
         failures.extend(sim_failures.to_dict("records"))
     pd.DataFrame(failures).to_csv(OUTPUT / "v12_download_and_run_failures.csv", index=False)
+    yearly = _summarize(trades, include_year=True)
+    yearly.to_csv(OUTPUT / "v12_yearly_results.csv", index=False)
     print("V12 complete. Prepared:", len(stock_data), "Trades:", len(trades), "Benchmark: NIFTY 200")
     print(summary.to_string(index=False) if not summary.empty else "No qualifying trades.")
     print("Yearly comparison:\\n", yearly.to_string(index=False) if not yearly.empty else "No yearly results.")
