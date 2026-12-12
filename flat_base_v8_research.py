@@ -1,0 +1,321 @@
+"""Flat Base V8 market-regime and relative-strength validation. Does not modify the live scanner or V5 files."""
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from zerodha_data import connect_zerodha, get_historical_data
+from instruments import get_instrument_token
+from universe import get_nifty200_stocks
+from flat_base_quality_engine import prepare_quality_weekly_data, MIN_DAILY_HISTORY
+from flat_base_backtest_v2 import prepare_stock_data, get_cached_daily_signal
+from flat_base_ranking import add_flat_base_scores, classify_setup
+
+WIDTH_LIMITS = (15, 20, 25, 35)
+HORIZONS = (5, 10, 20, 40)
+ROUND_TRIP_COST_PCT = 0.25
+OUTPUT = Path("flat_base_v8_results")
+FILTER_VARIANTS = ("BASELINE", "MARKET_TREND", "RELATIVE_STRENGTH", "BOTH_FILTERS")
+
+
+def _simulate(symbol, row, daily, signal_index, horizon):
+    action = str(row["Action"]).upper()
+    pivot = float(row["Base High"])
+    segment = daily.iloc[signal_index]["_segment_id"]
+
+    # BUY is confirmed at signal close. STRONG WATCH must first produce
+    # a later close above pivot on >=1.5x its preceding 20-session volume.
+    if action == "BUY":
+        trigger_index = signal_index
+    elif action == "STRONG WATCH":
+        trigger_index = None
+        search_end = min(signal_index + 20, len(daily) - 2)
+        for j in range(signal_index + 1, search_end + 1):
+            c = daily.iloc[j]
+            if c["_segment_id"] != segment or bool(c.get("_data_gap_before", False)):
+                return None
+            prior = daily.iloc[max(0, j - 20):j]["Volume"]
+            avg_volume = float(prior.mean()) if len(prior) >= 20 else np.nan
+            volume_ratio = float(c["Volume"]) / avg_volume if np.isfinite(avg_volume) and avg_volume > 0 else np.nan
+            if float(c["Close"]) > pivot and np.isfinite(volume_ratio) and volume_ratio >= 1.5:
+                trigger_index = j
+                break
+        if trigger_index is None:
+            return None
+    else:
+        return None
+
+    entry_index = trigger_index + 1
+    if entry_index >= len(daily):
+        return None
+    entry = daily.iloc[entry_index]
+    if entry["_segment_id"] != segment or bool(entry.get("_data_gap_before", False)):
+        return None
+    entry_price = float(entry["Open"])
+    stop, t1, t2 = (float(row[k]) for k in ("Stop Loss", "T1 Target", "T2 Target"))
+    if not all(np.isfinite(x) and x > 0 for x in (entry_price, stop, t1, t2)):
+        return None
+    if entry_price <= stop or t1 <= entry_price or t2 <= t1:
+        return None
+    risk = entry_price - stop
+    if (t1 - entry_price) / risk < 2.0:
+        return None
+
+    last_index = min(entry_index + horizon - 1, len(daily) - 1)
+    remaining, realized = 1.0, 0.0
+    t1_hit = t2_hit = False
+    exit_reason, exit_index = "TIME_EXIT", last_index
+    for i in range(entry_index, last_index + 1):
+        candle = daily.iloc[i]
+        if candle["_segment_id"] != segment or (i > entry_index and bool(candle.get("_data_gap_before", False))):
+            return None
+        op, low, high = (float(candle[k]) for k in ("Open", "Low", "High"))
+        if not all(np.isfinite(x) and x > 0 for x in (op, low, high)):
+            return None
+
+        active_stop = entry_price if t1_hit else stop
+        # Conservative daily-OHLC ordering: stop first when stop and target
+        # are both touched on the same candle.
+        if op <= active_stop:
+            realized += remaining * (op - entry_price)
+            remaining, exit_reason, exit_index = 0.0, ("BREAKEVEN_GAP" if t1_hit else "STOP_GAP"), i
+            break
+        if low <= active_stop:
+            realized += remaining * (active_stop - entry_price)
+            remaining, exit_reason, exit_index = 0.0, ("BREAKEVEN" if t1_hit else "STOP"), i
+            break
+
+        if not t1_hit and high >= t1:
+            realized += 0.5 * (t1 - entry_price)
+            remaining, t1_hit = 0.5, True
+            # If T2 is also touched that day, count the runner at T2.
+            if high >= t2:
+                realized += remaining * (t2 - entry_price)
+                remaining, t2_hit = 0.0, True
+                exit_reason, exit_index = "T1_AND_T2", i
+                break
+        elif t1_hit and high >= t2:
+            realized += remaining * (t2 - entry_price)
+            remaining, t2_hit = 0.0, True
+            exit_reason, exit_index = "T2_AFTER_T1", i
+            break
+
+    if remaining > 0:
+        realized += remaining * (float(daily.iloc[last_index]["Close"]) - entry_price)
+
+    gross_pct = realized / entry_price * 100
+    net_pct = gross_pct - ROUND_TRIP_COST_PCT
+    net_r = (net_pct / 100) / (risk / entry_price)
+    return {
+        "Symbol": symbol, "Signal Date": row["Signal Date"],
+        "Entry Date": entry["Date"], "Exit Date": daily.iloc[exit_index]["Date"],
+        "Signal Category": action, "Base Category": row["Base Category"],
+        "Filter Variant": row["Filter Variant"],
+        "Base Width %": float(row["Base Width %"]), "Width Limit %": row["Width Limit %"],
+        "Base Duration Weeks": int(row["Base Duration Weeks"]),
+        "Setup Score": float(row["Setup Score"]), "Holding Horizon": horizon,
+        "Entry Price": entry_price, "Stop Loss": stop, "T1 Target": t1, "T2 Target": t2,
+        "Exit Price": round(entry_price + realized, 4), "Exit Reason": exit_reason,
+        "T1 Hit": t1_hit, "T2 Hit": t2_hit, "Net Return %": net_pct, "Net R": net_r
+    }
+
+def _summarize(trades):
+    if trades.empty:
+        return pd.DataFrame()
+    rows = []
+    keys = ["Width Limit %", "Filter Variant", "Signal Category", "Base Category", "Holding Horizon"]
+    for key, g in trades.groupby(keys, dropna=False):
+        r = g["Net Return %"].astype(float)
+        wins, losses = r[r > 0], r[r < 0]
+        gp, gl = wins.sum(), abs(losses.sum())
+        # Equal-weight sequential trade curve; explicitly not a concurrent portfolio curve.
+        curve = (1 + r / 100).cumprod()
+        dd = (curve / curve.cummax() - 1).min() * 100
+        rows.append(dict(zip(keys, key), Trades=len(g), Win_Rate_Pct=round((r > 0).mean()*100, 2),
+            Avg_Net_Return_Pct=round(r.mean(), 3), Median_Net_Return_Pct=round(r.median(), 3),
+            Profit_Factor=round(gp/gl, 3) if gl else (float("inf") if gp else 0),
+            Avg_Net_R=round(g["Net R"].mean(), 3), T1_Hit_Rate_Pct=round(g["T1 Hit"].mean()*100, 2),
+            T2_Hit_Rate_Pct=round(g["T2 Hit"].mean()*100, 2),
+            Stop_Hit_Rate_Pct=round(g["Exit Reason"].isin(["STOP", "STOP_GAP"]).mean()*100, 2),
+            Sequential_Trade_Drawdown_Pct=round(dd, 3)))
+    return pd.DataFrame(rows)
+
+
+def _filter_passes(variant, symbol, daily, signal_index, market):
+    if variant == "BASELINE":
+        return True
+    signal_date = pd.Timestamp(daily.iloc[signal_index]["Date"]).normalize()
+    market_dates = market["Date"].to_numpy(dtype="datetime64[ns]")
+    market_pos = int(np.searchsorted(market_dates, np.datetime64(signal_date), side="right") - 1)
+    if market_pos < 200:
+        return False
+    m = market.iloc[market_pos]
+    market_ok = float(m["Close"]) > float(m["EMA50"]) > float(m["EMA200"])
+    if not market_ok and variant in ("MARKET_TREND", "BOTH_FILTERS"):
+        return False
+    if variant in ("RELATIVE_STRENGTH", "BOTH_FILTERS"):
+        stock_segment = daily.iloc[signal_index]["_segment_id"]
+        same = daily[(daily.index <= signal_index) & (daily["_segment_id"] == stock_segment)]
+        if len(same) < 64 or market_pos < 63:
+            return False
+        stock_return = float(same.iloc[-1]["Close"]) / float(same.iloc[-64]["Close"]) - 1
+        market_return = float(m["Close"]) / float(market.iloc[market_pos - 63]["Close"]) - 1
+        if stock_return <= market_return:
+            return False
+    return True
+
+
+def run_v8_research(stock_data, market_daily):
+    prepared, weekly_cache, weekly_dates = {}, {}, {}
+    failures = []
+    for symbol, raw in stock_data.items():
+        try:
+            daily = prepare_stock_data(raw)
+            if daily is None:
+                continue
+            weekly = prepare_quality_weekly_data(daily)
+            if weekly is None or weekly.empty:
+                continue
+            prepared[symbol], weekly_cache[symbol] = daily, weekly
+            weekly_dates[symbol] = weekly["Date"].to_numpy(dtype="datetime64[ns]")
+        except Exception as exc:
+            failures.append({"Symbol": symbol, "Error": str(exc)})
+    if not prepared:
+        raise RuntimeError("No stocks had sufficient valid daily and weekly history.")
+    market = market_daily.copy().sort_values("Date").reset_index(drop=True)
+    market["EMA50"] = market["Close"].ewm(span=50, adjust=False).mean()
+    market["EMA200"] = market["Close"].ewm(span=200, adjust=False).mean()
+
+    # Build all eligible historical signal dates; preserve V5's continuous-segment logic.
+    events = {}
+    for symbol, daily in prepared.items():
+        for seg in daily["_segment_id"].drop_duplicates():
+            idxs = daily.index[daily["_segment_id"] == seg].tolist()
+            if len(idxs) < MIN_DAILY_HISTORY:
+                continue
+            for idx in idxs[MIN_DAILY_HISTORY - 1:]:
+                dt = pd.Timestamp(daily.iloc[idx]["Date"])
+                events.setdefault(dt, []).append((symbol, idx))
+
+    trades = []
+    # Each width/category/horizon has its own no-overlap guard.
+    last_exit = {}
+    for date, items in sorted(events.items()):
+        observations = []
+        for symbol, idx in items:
+            try:
+                obs = get_cached_daily_signal(symbol, prepared[symbol], weekly_cache[symbol],
+                                              weekly_dates[symbol], idx)
+                if not obs.empty:
+                    observations.append(obs)
+            except Exception as exc:
+                failures.append({"Symbol": symbol, "Date": str(date), "Error": str(exc)})
+        if not observations:
+            continue
+        raw_signals = pd.concat(observations, ignore_index=True)
+        scored = add_flat_base_scores(raw_signals)
+        if scored.empty:
+            continue
+        for width in WIDTH_LIMITS:
+            width_subset = scored[pd.to_numeric(scored["Base Width %"], errors="coerce") <= width].copy()
+            if width_subset.empty:
+                continue
+            classified = width_subset.apply(classify_setup, axis=1)
+            width_subset["Action"] = classified.apply(lambda x: x[0])
+            width_subset["Action Reason"] = classified.apply(lambda x: x[1])
+            width_subset = width_subset[width_subset["Action"].isin(["BUY", "STRONG WATCH"])].copy()
+            if width_subset.empty:
+                continue
+            width_subset["Base Category"] = np.where(
+                width_subset["Base Duration Weeks"].between(20, 39), "SWING",
+                np.where(width_subset["Base Duration Weeks"].between(40, 100), "POSITIONAL", "OTHER"))
+            width_subset = width_subset[width_subset["Base Category"].isin(["SWING", "POSITIONAL"])]
+            # Compare four filters on the same historical signal universe.
+            for variant in FILTER_VARIANTS:
+                subset = width_subset.copy()
+                keep = []
+                for _, candidate in subset.iterrows():
+                    symbol = candidate["Symbol"]
+                    match = prepared[symbol].index[prepared[symbol]["Date"] == date]
+                    keep.append(bool(len(match) and _filter_passes(variant, symbol, prepared[symbol], int(match[-1]), market)))
+                subset = subset.loc[keep].copy()
+                if subset.empty:
+                    continue
+                subset = subset.sort_values(["Setup Score", "Base Width %"],
+                                            ascending=[False, True]).drop_duplicates(
+                                                ["Symbol", "Base Category"], keep="first")
+                for _, signal in subset.iterrows():
+                    symbol = signal["Symbol"]
+                    match = prepared[symbol].index[prepared[symbol]["Date"] == date]
+                    if len(match) == 0:
+                        continue
+                    sig_idx = int(match[-1])
+                    signal_dict = signal.to_dict()
+                    signal_dict["Width Limit %"] = width
+                    signal_dict["Filter Variant"] = variant
+                    for horizon in HORIZONS:
+                        key = (width, variant, signal["Action"], signal["Base Category"], horizon, symbol)
+                        prev = last_exit.get(key)
+                        if prev is not None and date <= prev:
+                            continue
+                        trade = _simulate(symbol, signal_dict, prepared[symbol], sig_idx, horizon)
+                        if trade is not None:
+                            trades.append(trade)
+                            last_exit[key] = pd.Timestamp(trade["Exit Date"])
+
+    trade_df = pd.DataFrame(trades)
+    summary = _summarize(trade_df)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    trade_df.to_csv(OUTPUT / "v8_trades.csv", index=False)
+    summary.to_csv(OUTPUT / "v8_summary.csv", index=False)
+    pd.DataFrame(failures).to_csv(OUTPUT / "v8_failures.csv", index=False)
+    pd.DataFrame({"Symbol": list(prepared)}).to_csv(OUTPUT / "v8_stocks_prepared.csv", index=False)
+    return trade_df, summary, pd.DataFrame(failures)
+
+
+def main():
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    symbols = get_nifty200_stocks()
+    if len(symbols) < 180:
+        raise RuntimeError(f"Incomplete Nifty 200 universe: {len(symbols)}")
+    kite, _ = connect_zerodha()
+    if kite is None:
+        raise RuntimeError("Zerodha connection failed.")
+    market_token = get_instrument_token(kite, "NIFTY 200")
+    if market_token is None:
+        raise RuntimeError("NIFTY 200 index token not found in NSE instrument master.")
+    market_raw = get_historical_data(kite, market_token, interval="day", days=1825, symbol="NIFTY 200")
+    market_daily = prepare_stock_data(pd.DataFrame(market_raw))
+    if market_daily is None or len(market_daily) < 250:
+        raise RuntimeError("Insufficient NIFTY 200 benchmark history for regime and relative-strength filters.")
+    stock_data, failures = {}, []
+    for i, symbol in enumerate(symbols, 1):
+        try:
+            token = get_instrument_token(kite, symbol)
+            if token is None:
+                failures.append({"Symbol": symbol, "Error": "Instrument token not found"})
+                continue
+            candles = get_historical_data(kite, token, interval="day", days=1825)
+            frame = pd.DataFrame(candles)
+            if not frame.empty:
+                stock_data[symbol] = frame
+            else:
+                failures.append({"Symbol": symbol, "Error": "No historical candles"})
+        except Exception as exc:
+            failures.append({"Symbol": symbol, "Error": str(exc)})
+        finally:
+            time.sleep(0.40)
+        print(f"[{i}/{len(symbols)}] {symbol}: {len(stock_data)} stocks downloaded")
+    if len(stock_data) < 150:
+        raise RuntimeError(f"Only {len(stock_data)} stocks downloaded; minimum 150 required.")
+    trades, summary, sim_failures = run_v8_research(stock_data, market_daily)
+    if not sim_failures.empty:
+        failures.extend(sim_failures.to_dict("records"))
+    pd.DataFrame(failures).to_csv(OUTPUT / "download_and_run_failures.csv", index=False)
+    print("V8 complete. Prepared:", len(stock_data), "Trades:", len(trades), "Benchmark: NIFTY 200")
+    print(summary.to_string(index=False) if not summary.empty else "No qualifying trades.")
+
+
+if __name__ == "__main__":
+    main()
