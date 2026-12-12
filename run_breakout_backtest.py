@@ -1,647 +1,189 @@
+from pathlib import Path
+from datetime import datetime, timezone
+import json
+import traceback
 
-import pandas as pd
 import numpy as np
+import pandas as pd
+
+from breakout_engine import backtest_symbol, summarize_results
+
+INPUT_DIR = Path("historical_data_audit_results")
+OUTPUT_DIR = Path("breakout_research_results/full_200")
+EXPECTED_STOCKS = 200
+REQUIRED_COLUMNS = ["Date", "Open", "High", "Low", "Close", "Volume"]
 
 
-# ==========================================================
-# BREAKOUT RESEARCH ENGINE V2
-# SINGLE CONFIGURATION - FAST MODE
-# No order placement
-# ==========================================================
-
-# Selected configuration:
-# 55-day breakout
-# 2.5x volume
-# EMA50 trend
-# EMA50 trailing exit
-# 250-session maximum holding horizon
-
-BREAKOUT_LOOKBACKS = [55]
-
-VOLUME_THRESHOLDS = [2.5]
-
-TREND_FILTERS = ["EMA50"]
-
-HOLDING_HORIZONS = [250]
-
-FIXED_TARGETS_R = []
-
-TRAILING_METHODS = ["EMA50_TRAIL"]
-
-INITIAL_STOP_ATR = 1.5
-
-TRAILING_ATR_MULTIPLIER = 2.0
-
-ATR_PERIOD = 14
-
-VOLUME_AVERAGE_PERIOD = 20
-
-ROUND_TRIP_COST_PCT = 0.001
+def profit_factor(values):
+    values = pd.to_numeric(values, errors="coerce").dropna()
+    gains = values[values > 0].sum()
+    losses = abs(values[values < 0].sum())
+    return round(float(gains / losses), 3) if losses > 0 else np.nan
 
 
-# ==========================================================
-# PREPARE HISTORICAL DATA
-# ==========================================================
+def main():
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    files = sorted(INPUT_DIR.rglob("*_daily_history.csv"))
+    symbols = [p.name.replace("_daily_history.csv", "").upper() for p in files]
 
-def prepare_data(df):
-
-    required = [
-        "Date",
-        "Open",
-        "High",
-        "Low",
-        "Close",
-        "Volume"
-    ]
-
-    missing = [
-        col for col in required
-        if col not in df.columns
-    ]
-
-    if missing:
-        raise ValueError(
-            f"Missing columns: {missing}"
+    if len(files) != EXPECTED_STOCKS or len(set(symbols)) != EXPECTED_STOCKS:
+        raise RuntimeError(
+            f"Expected exactly {EXPECTED_STOCKS} unique daily-history files; "
+            f"found {len(files)} files and {len(set(symbols))} unique symbols. "
+            "Run Historical Data Audit first; refusing to publish a partial scan."
         )
 
-    data = df[required].copy()
+    trades = []
+    quality = []
+    failures = []
+    no_signal = []
 
-    data["Date"] = pd.to_datetime(
-        data["Date"],
-        errors="coerce"
-    )
+    print(f"Starting full-universe breakout research: {len(files)} stocks", flush=True)
 
-    for col in [
-        "Open", "High", "Low", "Close", "Volume"
-    ]:
-        data[col] = pd.to_numeric(
-            data[col],
-            errors="coerce"
+    for number, path in enumerate(files, start=1):
+        symbol = path.name.replace("_daily_history.csv", "").upper()
+        try:
+            raw = pd.read_csv(path)
+            missing = [c for c in REQUIRED_COLUMNS if c not in raw.columns]
+            if missing:
+                raise ValueError(f"Missing columns: {missing}")
+
+            raw_count = len(raw)
+            stock_trades = backtest_symbol(symbol, raw)
+            trades.extend(stock_trades)
+
+            quality.append({
+                "Symbol": symbol,
+                "Status": "PASS",
+                "Raw Candles": raw_count,
+                "Trades Generated": len(stock_trades),
+                "First Date": pd.to_datetime(raw["Date"], errors="coerce").min(),
+                "Last Date": pd.to_datetime(raw["Date"], errors="coerce").max(),
+                "Error": ""
+            })
+            if not stock_trades:
+                no_signal.append({"Symbol": symbol, "Reason": "No qualifying breakout signals"})
+            print(f"[{number}/{len(files)}] {symbol}: {raw_count} candles, {len(stock_trades)} trades", flush=True)
+
+        except Exception as exc:
+            failures.append({"Symbol": symbol, "Error": str(exc), "Traceback": traceback.format_exc()})
+            quality.append({
+                "Symbol": symbol,
+                "Status": "FAIL",
+                "Raw Candles": 0,
+                "Trades Generated": 0,
+                "First Date": "",
+                "Last Date": "",
+                "Error": str(exc)
+            })
+            print(f"[{number}/{len(files)}] {symbol}: ERROR - {exc}", flush=True)
+
+    trades_df = pd.DataFrame(trades)
+    quality_df = pd.DataFrame(quality)
+
+    quality_df.to_csv(OUTPUT_DIR / "data_quality.csv", index=False)
+    pd.DataFrame(failures).to_csv(OUTPUT_DIR / "stock_errors.csv", index=False)
+    pd.DataFrame(no_signal).to_csv(OUTPUT_DIR / "stocks_without_signals.csv", index=False)
+
+    if not trades_df.empty:
+        trades_df.to_csv(OUTPUT_DIR / "all_trades.csv", index=False)
+        summarize_results(trades_df).to_csv(OUTPUT_DIR / "overall_summary.csv", index=False)
+
+        per_stock = trades_df.groupby("Symbol").agg(
+            Trades=("Net R", "size"),
+            Win_Rate_Pct=("Net R", lambda x: round((x > 0).mean() * 100, 2)),
+            Average_Net_R=("Net R", "mean"),
+            Median_Net_R=("Net R", "median"),
+            Total_Net_R=("Net R", "sum"),
+            Average_Net_Return_Pct=("Net Return %", "mean"),
+            Average_MFE_R=("MFE R", "mean"),
+            Average_MAE_R=("MAE R", "mean"),
+            Average_Holding_Sessions=("Holding Sessions", "mean")
+        ).reset_index()
+        per_stock = per_stock.merge(
+            trades_df.groupby("Symbol")["Net R"].apply(profit_factor).rename("Profit_Factor"),
+            on="Symbol", how="left"
+        ).sort_values("Total_Net_R", ascending=False)
+        per_stock.to_csv(OUTPUT_DIR / "per_stock_performance.csv", index=False)
+
+        dated = trades_df.copy()
+        dated["Exit_Year"] = pd.to_datetime(dated["Exit Date"], errors="coerce").dt.year
+        dated.groupby("Exit_Year").agg(
+            Trades=("Net R", "size"),
+            Win_Rate_Pct=("Net R", lambda x: round((x > 0).mean() * 100, 2)),
+            Average_Net_R=("Net R", "mean"),
+            Total_Net_R=("Net R", "sum"),
+            Profit_Factor=("Net R", profit_factor)
+        ).reset_index().to_csv(OUTPUT_DIR / "yearly_performance.csv", index=False)
+
+        trades_df.groupby("Exit Reason").agg(
+            Trades=("Net R", "size"),
+            Win_Rate_Pct=("Net R", lambda x: round((x > 0).mean() * 100, 2)),
+            Average_Net_R=("Net R", "mean"),
+            Total_Net_R=("Net R", "sum"),
+            Profit_Factor=("Net R", profit_factor)
+        ).reset_index().to_csv(OUTPUT_DIR / "exit_reason_analysis.csv", index=False)
+
+        trades_df.groupby("Holding Sessions").agg(
+            Trades=("Net R", "size"),
+            Average_Net_R=("Net R", "mean"),
+            Total_Net_R=("Net R", "sum")
+        ).reset_index().to_csv(OUTPUT_DIR / "holding_period_analysis.csv", index=False)
+
+        trades_df.sort_values("Net R", ascending=False).head(50).to_csv(
+            OUTPUT_DIR / "top_50_winning_trades.csv", index=False
+        )
+        trades_df.sort_values("Net R", ascending=True).head(50).to_csv(
+            OUTPUT_DIR / "top_50_losing_trades.csv", index=False
         )
 
-    data = (
-        data.dropna()
-        .sort_values("Date")
-        .drop_duplicates("Date", keep="last")
-        .reset_index(drop=True)
-    )
-
-    data = data[
-        (data["Open"] > 0)
-        & (data["High"] > 0)
-        & (data["Low"] > 0)
-        & (data["Close"] > 0)
-        & (data["Volume"] >= 0)
-        & (
-            data["High"]
-            >= data[["Open", "Close", "Low"]].max(axis=1)
-        )
-        & (
-            data["Low"]
-            <= data[["Open", "Close", "High"]].min(axis=1)
-        )
-    ].copy()
-
-    data = data.reset_index(drop=True)
-
-    if len(data) < 300:
-        raise ValueError(
-            f"Insufficient history: {len(data)} candles"
-        )
-
-    # EMA indicators
-
-    data["EMA20"] = data["Close"].ewm(
-        span=20,
-        adjust=False
-    ).mean()
-
-    data["EMA50"] = data["Close"].ewm(
-        span=50,
-        adjust=False
-    ).mean()
-
-    # ATR 14 - Wilder smoothing
-
-    previous_close = data["Close"].shift(1)
-
-    true_range = pd.concat(
-        [
-            data["High"] - data["Low"],
-            (data["High"] - previous_close).abs(),
-            (data["Low"] - previous_close).abs()
-        ],
-        axis=1
-    ).max(axis=1)
-
-    data["ATR14"] = true_range.ewm(
-        alpha=1 / ATR_PERIOD,
-        adjust=False
-    ).mean()
-
-    # Prior 20-day volume average
-    # Excludes current breakout candle
-
-    data["VolumeAvg20"] = (
-        data["Volume"]
-        .shift(1)
-        .rolling(VOLUME_AVERAGE_PERIOD)
-        .mean()
-    )
-
-    data["VolumeRatio"] = (
-        data["Volume"]
-        / data["VolumeAvg20"].replace(0, np.nan)
-    )
-
-    # Prior breakout high
-    # Excludes current candle
-
-    for lookback in BREAKOUT_LOOKBACKS:
-
-        data[f"PriorHigh_{lookback}"] = (
-            data["High"]
-            .shift(1)
-            .rolling(lookback)
-            .max()
-        )
-
-    return data.reset_index(drop=True)
-
-
-# ==========================================================
-# BUILD BREAKOUT SIGNAL
-# ==========================================================
-
-def get_breakout_signal(
-    data,
-    index,
-    lookback,
-    volume_threshold,
-    trend_filter
-):
-
-    row = data.iloc[index]
-
-    prior_high = row[f"PriorHigh_{lookback}"]
-
-    if pd.isna(prior_high):
-        return False
-
-    if pd.isna(row["VolumeRatio"]):
-        return False
-
-    if pd.isna(row["ATR14"]) or row["ATR14"] <= 0:
-        return False
-
-    if row["Close"] <= prior_high:
-        return False
-
-    if row["VolumeRatio"] < volume_threshold:
-        return False
-
-    if trend_filter == "EMA20":
-
-        if row["Close"] <= row["EMA20"]:
-            return False
-
-    elif trend_filter == "EMA50":
-
-        if row["Close"] <= row["EMA50"]:
-            return False
-
-    return True
-
-
-# ==========================================================
-# SIMULATE ONE TRADE
-# ==========================================================
-
-def simulate_trade(
-    data,
-    symbol,
-    signal_index,
-    lookback,
-    volume_threshold,
-    trend_filter,
-    exit_method,
-    horizon,
-    target_r=None
-):
-
-    entry_index = signal_index + 1
-
-    if entry_index >= len(data):
-        return None
-
-    signal_row = data.iloc[signal_index]
-    entry_row = data.iloc[entry_index]
-
-    entry_price = float(entry_row["Open"])
-
-    signal_atr = float(signal_row["ATR14"])
-
-    initial_stop = (
-        entry_price
-        - INITIAL_STOP_ATR * signal_atr
-    )
-
-    initial_risk = entry_price - initial_stop
-
-    if (
-        entry_price <= 0
-        or initial_risk <= 0
-        or initial_stop <= 0
-    ):
-        return None
-
-    target_price = None
-
-    if target_r is not None:
-
-        target_price = (
-            entry_price
-            + target_r * initial_risk
-        )
-
-    last_index = min(
-        entry_index + horizon - 1,
-        len(data) - 1
-    )
-
-    exit_price = None
-    exit_reason = None
-    exit_index = last_index
-
-    current_stop = initial_stop
-
-    highest_close = entry_price
-
-    highest_high = entry_price
-    lowest_low = entry_price
-
-    # Walk forward through future candles
-
-    for j in range(entry_index, last_index + 1):
-
-        row = data.iloc[j]
-
-        open_price = float(row["Open"])
-        high_price = float(row["High"])
-        low_price = float(row["Low"])
-        close_price = float(row["Close"])
-
-        highest_high = max(
-            highest_high,
-            high_price
-        )
-
-        lowest_low = min(
-            lowest_low,
-            low_price
-        )
-
-        # Active stop
-
-        if open_price <= current_stop:
-
-            exit_price = open_price
-            exit_reason = "STOP_GAP"
-            exit_index = j
-            break
-
-        if low_price <= current_stop:
-
-            exit_price = current_stop
-            exit_reason = "STOP"
-            exit_index = j
-            break
-
-        # Fixed target, if enabled
-
-        if target_price is not None:
-
-            if open_price >= target_price:
-
-                exit_price = open_price
-                exit_reason = "TARGET_GAP"
-                exit_index = j
-                break
-
-            if high_price >= target_price:
-
-                exit_price = target_price
-                exit_reason = "TARGET"
-                exit_index = j
-                break
-
-        # EMA50 trailing exit
-        # Uses today's close; exit at that close.
-        # No future candle information is used.
-
-        if exit_method == "EMA50_TRAIL":
-
-            if close_price < row["EMA50"]:
-
-                exit_price = close_price
-                exit_reason = "EMA50_EXIT"
-                exit_index = j
-                break
-
-        highest_close = max(
-            highest_close,
-            close_price
-        )
-
-    # Horizon exit
-
-    if exit_price is None:
-
-        exit_price = float(
-            data.iloc[exit_index]["Close"]
-        )
-
-        exit_reason = "HORIZON_EXIT"
-
-    gross_return_pct = (
-        (exit_price / entry_price) - 1
-    ) * 100
-
-    net_return_pct = (
-        gross_return_pct
-        - ROUND_TRIP_COST_PCT * 100
-    )
-
-    gross_r = (
-        (exit_price - entry_price)
-        / initial_risk
-    )
-
-    cost_r = (
-        entry_price
-        * ROUND_TRIP_COST_PCT
-        / initial_risk
-    )
-
-    net_r = gross_r - cost_r
-
-    mfe_r = (
-        (highest_high - entry_price)
-        / initial_risk
-    )
-
-    mae_r = (
-        (lowest_low - entry_price)
-        / initial_risk
-    )
-
-    return {
-        "Symbol": symbol,
-        "Signal Date": signal_row["Date"],
-        "Entry Date": entry_row["Date"],
-        "Exit Date": data.iloc[exit_index]["Date"],
-
-        "Lookback": lookback,
-        "Volume Threshold": volume_threshold,
-        "Trend Filter": trend_filter,
-
-        "Exit Method": exit_method,
-        "Target R": target_r,
-        "Holding Horizon": horizon,
-
-        "Entry": round(entry_price, 2),
-        "Initial Stop": round(initial_stop, 2),
-        "Exit": round(exit_price, 2),
-
-        "Exit Reason": exit_reason,
-
-        "Holding Sessions": (
-            exit_index - entry_index + 1
-        ),
-
-        "Volume Ratio": round(
-            float(signal_row["VolumeRatio"]), 2
-        ),
-
-        "Gross Return %": round(
-            gross_return_pct, 3
-        ),
-
-        "Net Return %": round(
-            net_return_pct, 3
-        ),
-
-        "Gross R": round(gross_r, 3),
-        "Net R": round(net_r, 3),
-
-        "MFE R": round(mfe_r, 3),
-        "MAE R": round(mae_r, 3)
+        total_r = float(trades_df["Net R"].sum())
+        top5_r = float(trades_df.nlargest(5, "Net R")["Net R"].sum())
+        pd.DataFrame([{
+            "Total Trades": len(trades_df),
+            "Total Net R": round(total_r, 3),
+            "Top 5 Trade Net R": round(top5_r, 3),
+            "Top 5 Share of Total Net R Pct": round(top5_r / total_r * 100, 2) if total_r > 0 else np.nan,
+            "Stocks With Trades": trades_df["Symbol"].nunique(),
+            "Stocks Scanned": len(files),
+            "Stocks Passed": int((quality_df["Status"] == "PASS").sum()),
+            "Stocks Failed": int((quality_df["Status"] == "FAIL").sum())
+        }]).to_csv(OUTPUT_DIR / "portfolio_concentration.csv", index=False)
+    else:
+        pd.DataFrame().to_csv(OUTPUT_DIR / "all_trades.csv", index=False)
+        pd.DataFrame().to_csv(OUTPUT_DIR / "overall_summary.csv", index=False)
+
+    manifest = {
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "universe_expected": EXPECTED_STOCKS,
+        "stocks_found": len(files),
+        "stocks_processed": len(quality_df),
+        "stocks_passed": int((quality_df["Status"] == "PASS").sum()),
+        "stocks_failed": int((quality_df["Status"] == "FAIL").sum()),
+        "trades_generated": len(trades_df),
+        "configuration": {
+            "breakout_lookback_sessions": 55,
+            "volume_threshold": 2.5,
+            "trend_filter": "EMA50",
+            "exit_method": "EMA50_TRAIL",
+            "maximum_holding_sessions": 250,
+            "initial_stop_atr": 1.5,
+            "round_trip_cost_pct": 0.1,
+            "entry": "Next session open after completed-day breakout signal"
+        },
+        "output_directory": str(OUTPUT_DIR)
     }
-
-
-# ==========================================================
-# BACKTEST ONE STOCK
-# ==========================================================
-
-def backtest_symbol(symbol, raw_data):
-
-    data = prepare_data(raw_data)
-
-    all_trades = []
-
-    for lookback in BREAKOUT_LOOKBACKS:
-
-        for volume_threshold in VOLUME_THRESHOLDS:
-
-            for trend_filter in TREND_FILTERS:
-
-                signals = []
-
-                for i in range(len(data) - 1):
-
-                    if get_breakout_signal(
-                        data,
-                        i,
-                        lookback,
-                        volume_threshold,
-                        trend_filter
-                    ):
-                        signals.append(i)
-
-                if not signals:
-                    continue
-
-                exit_configurations = []
-
-                for target in FIXED_TARGETS_R:
-
-                    exit_configurations.append(
-                        ("FIXED_TARGET", target)
-                    )
-
-                for method in TRAILING_METHODS:
-
-                    exit_configurations.append(
-                        (method, None)
-                    )
-
-                for exit_method, target_r in exit_configurations:
-
-                    for horizon in HOLDING_HORIZONS:
-
-                        next_available_signal = 0
-
-                        for signal_index in signals:
-
-                            if (
-                                signal_index
-                                < next_available_signal
-                            ):
-                                continue
-
-                            trade = simulate_trade(
-                                data=data,
-                                symbol=symbol,
-                                signal_index=signal_index,
-                                lookback=lookback,
-                                volume_threshold=volume_threshold,
-                                trend_filter=trend_filter,
-                                exit_method=exit_method,
-                                horizon=horizon,
-                                target_r=target_r
-                            )
-
-                            if trade is None:
-                                continue
-
-                            all_trades.append(trade)
-
-                            # No overlapping trades for
-                            # the same stock/configuration
-
-                            exit_date = trade["Exit Date"]
-
-                            matching = data.index[
-                                data["Date"] == exit_date
-                            ]
-
-                            if len(matching):
-
-                                next_available_signal = (
-                                    int(matching[0]) + 1
-                                )
-
-    return all_trades
-
-
-# ==========================================================
-# SUMMARIZE RESULTS
-# ==========================================================
-
-def summarize_results(trades_df):
-
-    if trades_df.empty:
-        return pd.DataFrame()
-
-    group_columns = [
-        "Lookback",
-        "Volume Threshold",
-        "Trend Filter",
-        "Exit Method",
-        "Target R",
-        "Holding Horizon"
-    ]
-
-    results = []
-
-    for keys, group in trades_df.groupby(
-        group_columns,
-        dropna=False
-    ):
-
-        net_r = group["Net R"]
-
-        winners = group[
-            group["Net R"] > 0
-        ]
-
-        losers = group[
-            group["Net R"] < 0
-        ]
-
-        gross_profit = winners["Net R"].sum()
-
-        gross_loss = abs(
-            losers["Net R"].sum()
-        )
-
-        profit_factor = (
-            gross_profit / gross_loss
-            if gross_loss > 0
-            else np.nan
-        )
-
-        results.append({
-
-            **dict(zip(group_columns, keys)),
-
-            "Trades": len(group),
-
-            "Win Rate %": round(
-                (group["Net R"] > 0).mean() * 100,
-                2
-            ),
-
-            "Average Net R": round(
-                net_r.mean(), 3
-            ),
-
-            "Median Net R": round(
-                net_r.median(), 3
-            ),
-
-            "Profit Factor": round(
-                profit_factor, 3
-            ) if pd.notna(profit_factor) else np.nan,
-
-            "Average Net Return %": round(
-                group["Net Return %"].mean(), 3
-            ),
-
-            "Average MFE R": round(
-                group["MFE R"].mean(), 3
-            ),
-
-            "Average MAE R": round(
-                group["MAE R"].mean(), 3
-            ),
-
-            "Reached 2R MFE %": round(
-                (group["MFE R"] >= 2).mean() * 100,
-                2
-            ),
-
-            "Reached 3R MFE %": round(
-                (group["MFE R"] >= 3).mean() * 100,
-                2
-            ),
-
-            "Reached 5R MFE %": round(
-                (group["MFE R"] >= 5).mean() * 100,
-                2
-            ),
-
-            "Average Holding Sessions": round(
-                group["Holding Sessions"].mean(), 1
-            )
-        })
-
-    return (
-        pd.DataFrame(results)
-        .sort_values(
-            ["Average Net R", "Profit Factor"],
-            ascending=False,
-            na_position="last"
-        )
-        .reset_index(drop=True)
+    (OUTPUT_DIR / "run_manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
     )
+
+    print("\n========== FULL 200-STOCK RESEARCH COMPLETE ==========", flush=True)
+    print(json.dumps(manifest, indent=2), flush=True)
+    if failures:
+        print(f"WARNING: {len(failures)} stocks failed; inspect stock_errors.csv", flush=True)
+    if len(quality_df) != EXPECTED_STOCKS:
+        raise RuntimeError("Not all 200 stocks were accounted for.")
+
+
+if __name__ == "__main__":
+    main()
