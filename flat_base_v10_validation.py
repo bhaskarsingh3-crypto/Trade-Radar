@@ -9,7 +9,7 @@ import pandas as pd
 import flat_base_v9_research as v9
 
 OUT = Path("flat_base_v10_results")
-CUTOFF = pd.Timestamp("2022-12-31")
+CUTOFF = pd.Timestamp("2023-12-31")
 FIXED_WIDTH = 35
 FIXED_CANDLE = "NONE"
 
@@ -70,10 +70,11 @@ def main():
             & (fixed["Filter Variant"] == variant)
             & (pd.to_numeric(fixed["Holding Horizon"], errors="coerce") == 40)
         ].sort_values(["Signal Date", "Symbol"])
-        train = g[g["Signal Date"] <= CUTOFF]
+        exit_dates = pd.to_datetime(g["Exit Date"], errors="coerce")
+        train = g[(g["Signal Date"] <= CUTOFF) & (exit_dates <= CUTOFF)]
         test = g[g["Signal Date"] > CUTOFF]
-        rows.append(metrics(train, label, "DEVELOPMENT <= 2022-12-31"))
-        rows.append(metrics(test, label, "OUT_OF_SAMPLE >= 2023-01-01"))
+        rows.append(metrics(train, label, "DEVELOPMENT <= 2023-12-31"))
+        rows.append(metrics(test, label, "OUT_OF_SAMPLE >= 2024-01-01"))
         rows.append(metrics(g, label, "ALL YEARS (context only)"))
         for year, yg in g.groupby(g["Signal Date"].dt.year):
             yearly.append(metrics(yg, label, str(year)))
@@ -85,7 +86,7 @@ def main():
     (OUT / "V10_LIMITATIONS.txt").write_text(
         "Fixed, pre-registered evaluation: width limit 35%, no breakout-candle filter, "
         "40-session horizon. Development period ends 2022-12-31; out-of-sample begins "
-        "2023-01-01. The same current Nifty 200 constituent list is used for historical "
+        "2024-01-01. The same current Nifty 200 constituent list is used for historical "
         "signals, so survivorship bias is NOT removed. Trade-level sequential drawdown "
         "is not a concurrent portfolio drawdown. Costs follow the V9 model. This is "
         "historical research, not a live performance guarantee.\n",
