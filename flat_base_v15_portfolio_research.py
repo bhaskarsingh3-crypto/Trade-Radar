@@ -406,7 +406,7 @@ def run_v15_research(stock_data, market_daily):
     portfolio.to_csv(OUTPUT / "v15_portfolio_results.csv", index=False)
     pd.DataFrame(failures).to_csv(OUTPUT / "v15_failures.csv", index=False)
     pd.DataFrame({"Symbol": list(prepared)}).to_csv(OUTPUT / "v15_stocks_prepared.csv", index=False)
-    return trade_df, summary, pd.DataFrame(failures)
+    return trade_df, summary, pd.DataFrame(failures), portfolio
 
 
 def main():
@@ -444,7 +444,7 @@ def main():
         print(f"[{i}/{len(symbols)}] {symbol}: {len(stock_data)} stocks downloaded")
     if len(stock_data) < 150:
         raise RuntimeError(f"Only {len(stock_data)} stocks downloaded; minimum 150 required.")
-    trades, summary, sim_failures = run_v15_research(stock_data, market_daily)
+    trades, summary, sim_failures, portfolio = run_v15_research(stock_data, market_daily)
     if not sim_failures.empty:
         failures.extend(sim_failures.to_dict("records"))
     pd.DataFrame(failures).to_csv(OUTPUT / "v15_download_and_run_failures.csv", index=False)
