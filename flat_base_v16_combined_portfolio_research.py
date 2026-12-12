@@ -185,7 +185,7 @@ def _summarize(trades, include_year=False):
 
 
 def _combined_portfolio_simulation(trades, max_positions):
-    """One combined portfolio per volume/filter combination, with daily marked equity."""
+    """One combined portfolio per volume/filter; cash and daily marked equity reconcile."""
     if trades.empty:
         return pd.DataFrame()
     rows = []
@@ -208,15 +208,15 @@ def _combined_portfolio_simulation(trades, max_positions):
         cash, active = 1.0, []
         accepted = skipped = 0
         peak, max_dd = 1.0, 0.0
-        daily_rows = []
         for day in sorted(all_dates):
-            keep = []
+            # Release positions only after their exit-day close.
+            still_open = []
             for p in active:
-                if p["exit_date"] == day:
-                    cash += p["capital"] * p["net_return"] / 100.0
+                if p["exit_date"] < day:
+                    cash += p["capital"] * (1.0 + p["net_return"] / 100.0)
                 else:
-                    keep.append(p)
-            active = keep
+                    still_open.append(p)
+            active = still_open
             seen = set()
             for t, path in sorted(candidates.get(day, []), key=lambda x: float(x[0]["Setup Score"]), reverse=True):
                 symbol = str(t["Symbol"])
@@ -230,13 +230,14 @@ def _combined_portfolio_simulation(trades, max_positions):
                 if entry <= stop or entry <= 0:
                     skipped += 1
                     continue
-                equity_now = cash + sum(p["capital"] * p["path"].get(day, p["last_price"]) / p["entry"] for p in active)
-                invested = sum(p["capital"] for p in active)
+                marked_open = sum(p["capital"] * p["path"].get(day, p["last_price"]) / p["entry"] for p in active)
+                equity_now = cash + marked_open
                 weight = min(0.20, 0.01 / ((entry - stop) / entry))
-                capital = min(equity_now * weight, max(0.0, equity_now - invested))
+                capital = min(equity_now * weight, cash)
                 if capital <= 0:
                     skipped += 1
                     continue
+                cash -= capital
                 active.append({"symbol":symbol, "entry":entry, "capital":capital,
                                "exit_date":t["Exit Date"], "net_return":float(t["Net Return %"]),
                                "path":path, "last_price":entry})
@@ -248,17 +249,17 @@ def _combined_portfolio_simulation(trades, max_positions):
                 marked += p["capital"] * px / p["entry"]
             peak = max(peak, marked)
             max_dd = min(max_dd, (marked / peak - 1.0) * 100.0)
-            daily_rows.append((day, marked))
+        # Close remaining positions at their modeled exit proceeds.
         for p in active:
-            cash += p["capital"] * p["net_return"] / 100.0
+            cash += p["capital"] * (1.0 + p["net_return"] / 100.0)
         peak = max(peak, cash)
         max_dd = min(max_dd, (cash / peak - 1.0) * 100.0)
         rows.append({**dict(zip(group_cols, group_key)), "Max Open Positions":max_positions,
                      "Accepted Trades":accepted, "Skipped Trades":skipped,
                      "Portfolio Return %":round((cash-1.0)*100.0,3),
                      "Ending Equity (Start=1)":round(cash,4),
-                     "Realized Equity Max Drawdown %":round(max_dd,3),
-                     "Daily Marked Equity Observations":len(daily_rows)})
+                     "Daily Marked Max Drawdown %":round(max_dd,3),
+                     "Daily Marked Equity Observations":len(all_dates)})
     return pd.DataFrame(rows)
 
 
