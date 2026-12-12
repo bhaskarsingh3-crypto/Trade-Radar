@@ -22,7 +22,7 @@ FILTER_VARIANTS = ("BASELINE", "RELATIVE_STRENGTH")
 CANDLE_FILTERS = ("NONE",)
 
 
-def _simulate(symbol, row, daily, signal_index, horizon, volume_threshold):
+def _simulate(symbol, row, daily, signal_index, horizon, exit_variant, volume_threshold):
     action = str(row["Action"]).upper()
     pivot = float(row["Base High"])
     segment = daily.iloc[signal_index]["_segment_id"]
@@ -299,19 +299,19 @@ def run_v9_research(stock_data, market_daily):
                             signal_dict["Width Limit %"] = width
                             signal_dict["Filter Variant"] = variant
                             signal_dict["Candle Filter"] = candle_filter
-                        signal_dict["Volume Threshold"] = volume_threshold
+                            signal_dict["Volume Threshold"] = volume_threshold
                             for horizon in HORIZONS:
-                                for exit_variant in ("FIXED_T2", "EMA20_TRAIL", "ATR_TRAIL"):
-                                    key = (width, variant, candle_filter, exit_variant, signal["Action"], signal["Base Category"], horizon, symbol)
-                                    prev = last_exit.get(key)
-                                    if prev is not None and date <= prev:
-                                        continue
-                                    trade = _simulate(symbol, signal_dict, prepared[symbol], sig_idx, horizon, exit_variant)
-                                    if trade is not None:
-                                        trades.append(trade)
-                                        last_exit[key] = pd.Timestamp(trade["Exit Date"])
-    
-        trade_df = pd.DataFrame(trades)
+                                exit_variant = "FIXED_T2"
+                                key = (width, volume_threshold, variant, candle_filter, exit_variant, signal["Action"], signal["Base Category"], horizon, symbol)
+                                prev = last_exit.get(key)
+                                if prev is not None and date <= prev:
+                                    continue
+                                trade = _simulate(symbol, signal_dict, prepared[symbol], sig_idx, horizon, exit_variant, volume_threshold)
+                                if trade is not None:
+                                    trades.append(trade)
+                                    last_exit[key] = pd.Timestamp(trade["Exit Date"])
+
+trade_df = pd.DataFrame(trades)
     if not trade_df.empty:
         trade_df["Signal Year"] = pd.to_datetime(trade_df["Signal Date"], errors="coerce").dt.year
     summary = _summarize(trade_df)
