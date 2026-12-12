@@ -311,7 +311,7 @@ def run_v9_research(stock_data, market_daily):
                                     trades.append(trade)
                                     last_exit[key] = pd.Timestamp(trade["Exit Date"])
 
-trade_df = pd.DataFrame(trades)
+    trade_df = pd.DataFrame(trades)
     if not trade_df.empty:
         trade_df["Signal Year"] = pd.to_datetime(trade_df["Signal Date"], errors="coerce").dt.year
     summary = _summarize(trade_df)
