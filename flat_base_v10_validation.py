@@ -85,11 +85,12 @@ def main():
     fixed.to_csv(OUT / "v10_fixed_rule_trades.csv", index=False)
     (OUT / "V10_LIMITATIONS.txt").write_text(
         "Fixed, pre-registered evaluation: width limit 35%, no breakout-candle filter, "
-        "40-session horizon. Development period ends 2023-12-31; later-period validation begins "
-        "2024-01-01. This is not a pristine holdout because prior research inspected "
-        "some later-year results. The same current Nifty 200 constituent list is used for historical "
-        "signals, so survivorship bias is NOT removed. Trade-level sequential drawdown "
-        "is not a concurrent portfolio drawdown. Costs follow the V9 model. This is "
+        "40-session horizon. Trades without a complete holding horizon at the end of the "
+        "available data are excluded. Development period ends 2023-12-31; later-period "
+        "validation begins 2024-01-01. This is not a pristine holdout because prior research "
+        "inspected some later-year results. The same current Nifty 200 constituent list is used "
+        "for historical signals, so survivorship bias is NOT removed. Trade-level sequential "
+        "drawdown is not a concurrent portfolio drawdown. Costs follow the V9 model. This is "
         "historical research, not a live performance guarantee.\n",
         encoding="utf-8",
     )
