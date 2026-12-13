@@ -16,9 +16,9 @@ HISTORY_DAYS = 1900
 REQUEST_DELAY_SECONDS = 0.40
 IST = ZoneInfo("Asia/Kolkata")
 COMPLETED_CANDLE_CUTOFF = "15:45"
-SKIP_RECENT_SESSIONS = 21
-LOOKBACK_6M = 126
-LOOKBACK_12M = 252
+LOOKBACK_6M_MONTHS = 6
+LOOKBACK_12M_MONTHS = 12
+VOLATILITY_DAYS = 252
 TOP_LEADERS = 30
 WATCH_RANK_LIMIT = 50
 
@@ -73,35 +73,63 @@ def completed_daily_data(candles):
 def calculate_stock_metrics(symbol, daily):
     close = daily["close"].astype(float).reset_index(drop=True)
 
-    # Need one full year plus the skipped most-recent month.
-    required = SKIP_RECENT_SESSIONS + LOOKBACK_12M + 1
-    if len(close) < required:
-        return None, "Insufficient history (need at least 1 year plus 1-month skip)"
+    if len(close) < VOLATILITY_DAYS + 1:
+        return None, "Insufficient daily history for one-year volatility"
 
-    # Standard momentum convention: exclude the most recent month.
-    reference_index = len(close) - 1 - SKIP_RECENT_SESSIONS
-    price_ref = float(close.iloc[reference_index])
-    price_6m = float(close.iloc[reference_index - LOOKBACK_6M])
-    price_12m = float(close.iloc[reference_index - LOOKBACK_12M])
+    data = daily[["date", "close"]].copy()
+    data["date"] = pd.to_datetime(data["date"])
+    data = data.sort_values("date").drop_duplicates("date", keep="last")
+
+    # NSE Nifty200 Momentum 30 uses month-end prices:
+    # P(M-1)/P(M-7)-1 and P(M-1)/P(M-13)-1.
+    monthly_close = (
+        data.set_index("date")["close"]
+        .astype(float)
+        .resample("ME")
+        .last()
+        .dropna()
+    )
+    if len(monthly_close) < LOOKBACK_12M_MONTHS + 1:
+        return None, "Insufficient month-end history for 12-month momentum"
+
+    # Use the last fully completed calendar month, never the partial current month.
+    latest_daily_date = pd.Timestamp(data["date"].iloc[-1])
+    anchor_period = latest_daily_date.to_period("M") - 1
+    monthly_periods = monthly_close.copy()
+    monthly_periods.index = monthly_periods.index.to_period("M")
+
+    required_periods = [
+        anchor_period,
+        anchor_period - LOOKBACK_6M_MONTHS,
+        anchor_period - LOOKBACK_12M_MONTHS,
+    ]
+    if any(period not in monthly_periods.index for period in required_periods):
+        return None, "Missing required month-end price for momentum calculation"
+
+    price_ref = float(monthly_periods.loc[anchor_period])
+    price_6m = float(monthly_periods.loc[anchor_period - LOOKBACK_6M_MONTHS])
+    price_12m = float(monthly_periods.loc[anchor_period - LOOKBACK_12M_MONTHS])
 
     if min(price_ref, price_6m, price_12m) <= 0:
-        return None, "Invalid prices for momentum calculation"
+        return None, "Invalid month-end prices for momentum calculation"
 
     return_6m = price_ref / price_6m - 1.0
     return_12m = price_ref / price_12m - 1.0
 
-    weekly_close = (
-        daily.set_index("date")["close"]
-        .astype(float)
-        .resample("W-FRI")
-        .last()
-        .dropna()
-    )
-    weekly_returns = weekly_close.pct_change().dropna().tail(156)
-    if len(weekly_returns) < 100:
-        return None, "Insufficient weekly history for volatility adjustment"
+    # NSE methodology: annualised standard deviation of log daily returns
+    # over one year, ending at the M-1 month-end observation.
+    anchor_date = monthly_close.index[
+        monthly_close.index.to_period("M") == anchor_period
+    ]
+    if len(anchor_date) != 1:
+        return None, "Month-end volatility anchor unavailable"
+    anchor_date = anchor_date[0]
+    close_to_anchor = data.loc[data["date"] <= anchor_date, "close"].astype(float)
+    log_returns = np.log(close_to_anchor / close_to_anchor.shift(1)).dropna().tail(VOLATILITY_DAYS)
+    if len(log_returns) < VOLATILITY_DAYS:
+        return None, "Insufficient one-year daily returns for volatility"
 
-    annual_vol = float(weekly_returns.std(ddof=1) * np.sqrt(52))
+    annual_vol = float(log_returns.std(ddof=1) * np.sqrt(252))
     if not np.isfinite(annual_vol) or annual_vol <= 0:
         return None, "Volatility calculation unavailable"
 
@@ -113,7 +141,7 @@ def calculate_stock_metrics(symbol, daily):
     latest = float(close.iloc[-1])
 
     below_50_two_closes = bool(
-        len(close) >= 2
+        len(close) >= 52
         and close.iloc[-1] < ma50
         and close.iloc[-2] < float(close.iloc[-52:-2].tail(50).mean())
     )
@@ -130,6 +158,7 @@ def calculate_stock_metrics(symbol, daily):
         "Risk Adj 6M": risk_adj_6m,
         "Risk Adj 12M": risk_adj_12m,
         "Annual Volatility %": annual_vol * 100,
+        "Momentum As Of": anchor_period.to_timestamp("M").date(),
         "50 DMA": ma50,
         "200 DMA": ma200,
         "Trend Confirmed": trend_ok,
@@ -144,8 +173,8 @@ def build_momentum_ranking(rows):
 
     df = pd.DataFrame(rows)
 
-    # Cross-sectional standardization, following the published risk-adjusted
-    # 6M/12M momentum-score concept. Clip outliers to reduce single-stock distortion.
+    # NSE Nifty200 Momentum 30: standardize the 6M and 12M
+    # volatility-adjusted momentum ratios across the eligible universe.
     for source, target in [
         ("Risk Adj 6M", "Z 6M"),
         ("Risk Adj 12M", "Z 12M"),
@@ -156,7 +185,13 @@ def build_momentum_ranking(rows):
             (df[source] - mean) / std
         ).clip(-3, 3)
 
-    df["Momentum Score"] = 0.5 * df["Z 6M"] + 0.5 * df["Z 12M"]
+    combined_z = 0.5 * df["Z 6M"] + 0.5 * df["Z 12M"]
+    df["Weighted Average Z"] = combined_z
+    df["Momentum Score"] = np.where(
+        combined_z >= 0,
+        1.0 + combined_z,
+        1.0 / (1.0 - combined_z)
+    )
     df = df.sort_values(
         ["Momentum Score", "12M Return %"],
         ascending=[False, False]
@@ -165,13 +200,17 @@ def build_momentum_ranking(rows):
     df["Rank"] = np.arange(1, len(df) + 1)
 
     def classify(row):
-        if row["Two Closes Below 50 DMA"]:
-            return "TREND WEAKENING"
-        if row["Rank"] <= TOP_LEADERS and row["Absolute Strength"] and row["Trend Confirmed"]:
+        if row["Rank"] <= TOP_LEADERS:
             return "MOMENTUM LEADER"
-        if row["Rank"] <= WATCH_RANK_LIMIT and row["Absolute Strength"]:
+        if row["Rank"] <= WATCH_RANK_LIMIT:
             return "WATCH"
         return "NOT QUALIFIED"
+
+    df["Trend Status"] = np.where(
+        df["Two Closes Below 50 DMA"],
+        "WEAKENING",
+        np.where(df["Trend Confirmed"], "HEALTHY", "BELOW TREND")
+    )
 
     df["Status"] = df.apply(classify, axis=1)
     return df
@@ -195,9 +234,9 @@ def show_table(df):
     view["Rank"] = view["Rank"].astype(int)
 
     columns = [
-        "Rank", "Symbol", "Status", "Close", "6M Return %",
+        "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
         "12M Return %", "Momentum Score", "50 DMA", "200 DMA",
-        "Latest Date"
+        "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
         view[[c for c in columns if c in view.columns]],
@@ -223,10 +262,11 @@ else:
     st.caption("Load the Nifty 200 universe to begin.")
 
 st.caption(
-    "Scoring: 6-month and 12-month price returns, each excluding the latest "
-    "21 sessions; each divided by 3-year weekly return volatility; cross-sectional "
-    "z-scores combined equally. The top 30 are the leader cohort, subject to "
-    "positive 6M/12M absolute strength and a rising 50/200 DMA trend."
+    "Scoring follows the published NSE Nifty200 Momentum 30 formula: month-end "
+    "6M and 12M returns divided by one-year annualised daily log-return volatility; "
+    "cross-sectional z-scores combined 50/50 and converted to a Normalized Momentum "
+    "Score. This page ranks the top 30 but does not replicate official weights, "
+    "eligibility checks or semi-annual buffer/reconstitution."
 )
 
 scan_clicked = st.button(
@@ -294,26 +334,25 @@ if "momentum_results" in st.session_state:
 
     leaders = df[df["Status"] == "MOMENTUM LEADER"].copy() if not df.empty else pd.DataFrame()
     watches = df[df["Status"] == "WATCH"].copy() if not df.empty else pd.DataFrame()
-    weakening = df[df["Status"] == "TREND WEAKENING"].copy() if not df.empty else pd.DataFrame()
+    trend_alerts = df[df["Trend Status"] != "HEALTHY"].copy() if not df.empty else pd.DataFrame()
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3 = st.columns(3)
     c1.metric("Stocks ranked", len(df))
-    c2.metric("Momentum leaders", len(leaders))
-    c3.metric("Watch", len(watches))
-    c4.metric("Trend weakening", len(weakening))
+    c2.metric("Top 30 momentum leaders", len(leaders))
+    c3.metric("Trend alerts", len(trend_alerts))
 
-    leader_tab, watch_tab, weakening_tab, all_tab = st.tabs(
-        ["Momentum Leaders", "Watch", "Trend Weakening", "Full Ranking"]
+    leader_tab, watch_tab, alert_tab, all_tab = st.tabs(
+        ["Momentum Leaders", "Next 20 Watch", "Trend Alerts", "Full Ranking"]
     )
     with leader_tab:
-        st.caption("Top-ranked stocks with positive 6M/12M momentum and price above rising 50/200 DMA.")
+        st.caption("Top 30 by the NSE-style Normalized Momentum Score. Trend health is shown separately.")
         show_table(leaders)
     with watch_tab:
-        st.caption("Top 50 by score with positive absolute momentum, but not all leader conditions are met.")
+        st.caption("Ranks 31–50 by the same momentum score; a monitoring shortlist, not official index constituents.")
         show_table(watches)
-    with weakening_tab:
-        st.caption("Two consecutive completed closes below the 50 DMA. Monitoring alert only, not an automatic sell.")
-        show_table(weakening)
+    with alert_tab:
+        st.caption("Stocks with two closes below the 50 DMA or not currently above the 50/200 DMA trend structure. Not automatic sell instructions.")
+        show_table(trend_alerts)
     with all_tab:
         show_table(df)
 
@@ -323,8 +362,10 @@ if "momentum_results" in st.session_state:
 
 st.divider()
 st.caption(
-    "Method reference: NSE Indices Nifty Momentum Factor methodology and "
-    "MSCI Momentum Index methodology. The monitor uses a documented approximation "
-    "for ranking and does not reproduce official constituent weights, eligibility "
-    "rules, or index rebalancing. Historical results do not guarantee future returns."
+    "Method reference: NSE Indices, Methodology Document for Equity Indices "
+    "(March 2026), Nifty200 Momentum 30. Scores use month-end observations and "
+    "the published 1-year daily-volatility formula. This is a monitoring approximation: "
+    "it does not yet apply all NSE eligibility filters, free-float market-cap weights, "
+    "stock caps, corporate-action adjustments or June/December rank-buffer rules. "
+    "Historical results do not guarantee future returns."
 )
