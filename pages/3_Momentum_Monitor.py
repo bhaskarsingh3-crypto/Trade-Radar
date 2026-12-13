@@ -10,6 +10,7 @@ from zerodha_data import connect_zerodha, get_historical_data
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from ui_theme import apply_dashboard_theme
+from supertrend import calculate_supertrend
 
 
 PAGE_TITLE = "Nifty 200 Momentum Monitor"
@@ -144,6 +145,26 @@ def calculate_stock_metrics(symbol, daily):
     trend_ok = latest > ma50 > ma200 and rising_50_dma
     absolute_strength = return_6m > 0 and return_12m > 0
 
+    # Descriptive long-term leader / runner context. RSI is displayed, never
+    # used as a hard filter; Supertrend is a reference trailing line, not an
+    # automatic sell instruction (the scanner does not know the user's entry).
+    rsi_delta = close.diff()
+    avg_gain = rsi_delta.clip(lower=0).ewm(
+        alpha=1 / 14, adjust=False, min_periods=14
+    ).mean()
+    avg_loss = (-rsi_delta.clip(upper=0)).ewm(
+        alpha=1 / 14, adjust=False, min_periods=14
+    ).mean()
+    rs = avg_gain / avg_loss.replace(0, np.nan)
+    rsi14 = float((100 - 100 / (1 + rs)).iloc[-1])
+    st_data = calculate_supertrend(daily, period=10, multiplier=2)
+    supertrend_value = float(st_data["Supertrend"].iloc[-1])
+    supertrend_bullish = bool(st_data["ST_Bullish"].iloc[-1])
+    runner_trend = (
+        "ABOVE SUPERTREND" if supertrend_bullish and latest >= supertrend_value
+        else "BELOW SUPERTREND"
+    )
+
     # Entry triggers use completed daily candles only. Compare today's close/volume
     # with the preceding 20 sessions, excluding the current candle from the baseline.
     has_ohlcv = all(col in daily.columns for col in ["open", "high", "volume"])
@@ -185,6 +206,9 @@ def calculate_stock_metrics(symbol, daily):
         "Trend Confirmed": trend_ok,
         "Absolute Strength": absolute_strength,
         "Rising 50 DMA": rising_50_dma,
+        "RSI 14": rsi14,
+        "Supertrend 10,2": supertrend_value,
+        "Runner Trend": runner_trend,
         "Breakout Confirmed": breakout,
         "Near Entry Setup": near_entry,
         "Two Closes Below 50 DMA": below_50_two_closes,
@@ -276,12 +300,17 @@ def show_table(df):
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
     for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
+    if "Supertrend 10,2" in view.columns:
+        view["Supertrend 10,2"] = view["Supertrend 10,2"].map(lambda x: f"₹{x:,.2f}")
+    if "RSI 14" in view.columns:
+        view["RSI 14"] = view["RSI 14"].map(lambda x: f"{x:.1f}")
     view["Momentum Score"] = view["Momentum Score"].map(lambda x: f"{x:.2f}")
     view["Rank"] = view["Rank"].astype(int)
 
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
-        "12M Return %", "Momentum Score", "20 DMA", "50 DMA", "200 DMA",
+        "12M Return %", "Momentum Score", "RSI 14", "Runner Trend",
+        "Supertrend 10,2", "20 DMA", "50 DMA", "200 DMA",
         "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
@@ -420,7 +449,7 @@ if "momentum_results" in st.session_state:
         st.caption("Top 3 ranked stocks approaching a 20-session breakout level or a bullish candle near the 20 DMA.")
         show_table(near)
     with strong_tab:
-        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend.")
+        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend. RSI is informational only; ABOVE SUPERTREND is a trend-strength reference for monitoring a potential runner, not an automatic exit rule.")
         show_table(strongest)
     with weak_tab:
         st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
