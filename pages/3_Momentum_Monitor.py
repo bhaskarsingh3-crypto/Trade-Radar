@@ -462,6 +462,37 @@ if "momentum_results" in st.session_state:
         st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
         show_table(weakening)
 
+    st.divider()
+    st.subheader("Inspect any scanned stock")
+    st.caption("Search the full scanned universe, including stocks outside the four top-three display groups. This is a detail view only; it does not change rankings or signals.")
+    stock_options = sorted(df["Symbol"].dropna().astype(str).unique().tolist()) if not df.empty else []
+    if stock_options:
+        selected_symbol = st.selectbox("Find a stock", stock_options, key="momentum_stock_detail")
+        selected = df.loc[df["Symbol"].astype(str) == selected_symbol].iloc[0]
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric("Rank / Momentum score", f"#{int(selected['Rank'])} / {selected['Momentum Score']:.2f}")
+        d2.metric("Latest close", f"₹{selected['Close']:,.2f}")
+        d3.metric("6M / 12M return", f"{selected['6M Return %']:+.1f}% / {selected['12M Return %']:+.1f}%")
+        d4.metric("Trend status", str(selected["Trend Status"]))
+
+        e1, e2, e3, e4 = st.columns(4)
+        e1.metric("EMA20", f"₹{selected['EMA20']:,.2f}")
+        e2.metric("Distance from 20 DMA", f"{selected['Distance from 20 DMA %']:+.1f}%")
+        high_gap = selected["Distance from 20D High %"]
+        e3.metric("Distance from prior 20D high", f"{high_gap:+.1f}%" if pd.notna(high_gap) else "N/A")
+        vol_multiple = selected["Volume vs 20D Avg"]
+        e4.metric("Volume vs 20D average", f"{vol_multiple:.2f}x" if pd.notna(vol_multiple) else "N/A")
+
+        context = {
+            "READY TO BUY": "A 20-session breakout and volume condition are confirmed by this scan. Check the distance from the 20 DMA and prior high before considering an entry; the label is not an instruction to buy.",
+            "NEAR BUY": "The stock is a high-ranked leader near a breakout level or bullish 20-DMA area. Wait for the setup to confirm rather than treating proximity as a buy signal.",
+            "STRONGEST MOMENTUM": "This is an established momentum leader, not necessarily a fresh entry. Use the EMA20 and distance readings to avoid chasing an extended move; reassess while the trend remains healthy.",
+            "TREND WEAKENING": "The stock is showing deterioration in its trend structure. Review existing exposure and price action; this label is an alert, not an automatic sell instruction.",
+        }
+        st.info(f"**{selected['Status']} — {selected_symbol}.** {context.get(str(selected['Status']), 'This stock was scanned but is outside the four displayed action groups. Review its rank and trend readings before acting.')}")
+    else:
+        st.info("No stock metrics are available yet. Run a scan first.")
+
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
             st.dataframe(errors, use_container_width=True, hide_index=True)
