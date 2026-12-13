@@ -1,0 +1,180 @@
+"""Research-only comparison of momentum entry methods."""
+import time
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from zerodha_data import connect_zerodha, get_historical_data
+from instruments import get_instrument_token
+from universe import get_nifty200_stocks
+
+OUT = Path("momentum_entry_results")
+DAYS, DELAY, TOP_N = 1900, 0.40, 30
+COST_PCT, ATR_MULT, TARGET_R, MAX_HOLD = 0.25, 2.0, 2.0, 120
+METHODS = ("BREAKOUT_20D", "PULLBACK_20DMA", "CONTINUATION_10D")
+
+
+def prepare(candles):
+    d = pd.DataFrame(candles)
+    if d.empty or "date" not in d:
+        return pd.DataFrame()
+    d["date"] = pd.to_datetime(d["date"], errors="coerce")
+    if d["date"].dt.tz is not None:
+        d["date"] = d["date"].dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
+    d = d.dropna(subset=["date"]).sort_values("date").drop_duplicates("date").reset_index(drop=True)
+    for c in ("open", "high", "low", "close", "volume"):
+        d[c] = pd.to_numeric(d[c], errors="coerce")
+    d = d.dropna(subset=["open", "high", "low", "close", "volume"])
+    d = d[(d[["open", "high", "low", "close"]] > 0).all(axis=1)].reset_index(drop=True)
+    if len(d) < 500:
+        return pd.DataFrame()
+    c, p = d.close, d.close.shift(1)
+    tr = pd.concat([d.high-d.low, (d.high-p).abs(), (d.low-p).abs()], axis=1).max(axis=1)
+    d["ema20"] = c.ewm(span=20, adjust=False).mean()
+    d["ma20"], d["ma50"], d["ma200"] = c.rolling(20).mean(), c.rolling(50).mean(), c.rolling(200).mean()
+    d["atr"] = tr.rolling(14).mean()
+    d["vol20"] = d.volume.shift(1).rolling(20).mean()
+    d["high20"], d["high10"] = d.high.shift(1).rolling(20).max(), d.high.shift(1).rolling(10).max()
+    d["range10"] = d.high.rolling(10).max()/d.low.rolling(10).min()-1
+    d["trend"] = (c>d.ma20)&(d.ma20>d.ma50)&(d.ma50>d.ma200)&(d.ma50>d.ma50.shift(20))
+    return d
+
+
+def rank_snapshots(data):
+    rows = []
+    for sym, d in data.items():
+        x=d.copy(); x["period"]=x.date.dt.to_period("M")
+        monthly=x.groupby("period").close.last()
+        for p in monthly.index:
+            if p-6 not in monthly.index or p-12 not in monthly.index: continue
+            end=x[x.period==p]
+            if end.empty: continue
+            date=end.date.iloc[-1]; px=float(end.close.iloc[-1])
+            p6,p12=float(monthly.loc[p-6]),float(monthly.loc[p-12])
+            hist=x[x.date<=date].close.astype(float)
+            lr=np.log(hist/hist.shift()).dropna().tail(252)
+            if len(lr)<252 or min(px,p6,p12)<=0: continue
+            vol=float(lr.std(ddof=1)*np.sqrt(252))
+            if not np.isfinite(vol) or vol<=0: continue
+            r6,r12=px/p6-1,px/p12-1
+            rows.append({"symbol":sym,"period":p,"r6":r6,"r12":r12,"a6":r6/vol,"a12":r12/vol})
+    m=pd.DataFrame(rows); result={}
+    if m.empty: return result
+    for p,g in m.groupby("period"):
+        g=g.copy()
+        for col in ("a6","a12"):
+            sd=g[col].std(ddof=0); g["z"+col]=0 if not np.isfinite(sd) or sd==0 else (g[col]-g[col].mean())/sd
+        z=.5*g.za6+.5*g.za12
+        g["score"]=np.where(z>=0,1+z,1/(1-z))
+        g=g.sort_values(["score","r12"],ascending=False).head(TOP_N)
+        result[p]={r.symbol:{"rank":i+1,"r6":r.r6,"r12":r.r12} for i,r in enumerate(g.itertuples())}
+    return result
+
+
+def trigger(method,r):
+    if not bool(r.trend): return False
+    if method=="BREAKOUT_20D":
+        return r.close>r.high20 and r.vol20>0 and r.volume>=1.5*r.vol20
+    if method=="PULLBACK_20DMA":
+        return r.close>r.ma50 and abs(r.close/r.ma20-1)<=.03 and r.close>r.open
+    if method=="CONTINUATION_10D":
+        return r.close>r.high10 and r.vol20>0 and r.volume>=1.2*r.vol20 and r.range10<=.12
+    return False
+
+
+def simulate(sym,method,d,i,leader):
+    en=i+1
+    if en>=len(d): return None
+    entry=float(d.iloc[en].open); atr=float(d.iloc[i].atr)
+    if not np.isfinite(atr) or atr<=0 or entry<=0: return None
+    stop=entry-ATR_MULT*atr
+    if stop<=0: return None
+    risk=entry-stop; target=entry+TARGET_R*risk
+    rem,realized,hit=1.,0.,False
+    end=min(en+MAX_HOLD-1,len(d)-1); reason="TIME_EXIT"; exitpx=float(d.iloc[end].close)
+    for j in range(en,end+1):
+        b=d.iloc[j]; op,lo,hi=float(b.open),float(b.low),float(b.high)
+        active=entry if hit else stop
+        if op<=active or lo<=active:
+            exitpx=op if op<=active else active
+            realized+=rem*(exitpx-entry); rem=0.
+            reason=("BREAKEVEN" if hit else "STOP") + ("_GAP" if op<=active else "")
+            end=j; break
+        if not hit and hi>=target:
+            realized+=.5*(target-entry); rem=.5; hit=True
+        if hit and j>=en+2 and (d.iloc[j-2:j].close<d.iloc[j-2:j].ema20).all():
+            end=min(j+1,len(d)-1); exitpx=float(d.iloc[end].open)
+            realized+=rem*(exitpx-entry); rem=0.; reason="TWO_CLOSES_BELOW_EMA20"; break
+    if rem>0: exitpx=float(d.iloc[end].close); realized+=rem*(exitpx-entry)
+    net=realized/entry*100-COST_PCT
+    return {"Symbol":sym,"Method":method,"Signal Date":d.iloc[i].date,"Entry Date":d.iloc[en].date,
+      "Exit Date":d.iloc[end].date,"Entry":entry,"Initial Stop":stop,"T1 2R":target,
+      "Exit Price":exitpx,"Exit Reason":reason,"T1 Hit":hit,"Momentum Rank":leader["rank"],
+      "6M Return at Signal %":leader["r6"]*100,"12M Return at Signal %":leader["r12"]*100,
+      "Net Return %":net,"Net R":(net/100)/(risk/entry),"Holding Days":end-en+1}
+
+
+def summary(trades):
+    out=[]
+    if trades.empty: return pd.DataFrame()
+    for method,g in trades.groupby("Method"):
+        r=g["Net Return %"]; win=r[r>0]; loss=r[r<0]
+        curve=(1+r/100).cumprod(); dd=(curve/curve.cummax()-1).min()*100
+        out.append({"Method":method,"Trades":len(g),"Win Rate %":round((r>0).mean()*100,2),
+          "Avg Net Return %":round(r.mean(),3),"Median Net Return %":round(r.median(),3),
+          "Profit Factor":round(win.sum()/abs(loss.sum()),3) if len(loss) else float("inf"),
+          "Avg Net R":round(g["Net R"].mean(),3),"T1 Hit Rate %":round(g["T1 Hit"].mean()*100,2),
+          "Avg Holding Days":round(g["Holding Days"].mean(),1),"Sequential Drawdown %":round(dd,2)})
+    return pd.DataFrame(out)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    kite,_=connect_zerodha()
+    if kite is None: raise RuntimeError("Zerodha connection failed; verify Actions secrets.")
+    universe=get_nifty200_stocks()
+    nfo=pd.DataFrame(kite.instruments("NFO"))
+    eligible=set(nfo.loc[nfo.instrument_type.astype(str).str.upper().eq("FUT"),"name"].astype(str).str.upper())
+    symbols=[s for s in universe if s.upper() in eligible]
+    data,errors={},[]
+    for i,sym in enumerate(symbols,1):
+        try:
+            token=get_instrument_token(kite,sym)
+            raw=get_historical_data(kite,token,interval="day",days=DAYS,symbol=sym) if token else []
+            d=prepare(raw)
+            if d.empty: errors.append({"Symbol":sym,"Error":"Missing token or insufficient history"})
+            else: data[sym]=d
+        except Exception as e: errors.append({"Symbol":sym,"Error":str(e)})
+        print(f"Downloaded {i}/{len(symbols)}: {sym}")
+        if i<len(symbols): time.sleep(DELAY)
+    snaps=rank_snapshots(data); trades=[]
+    for sym,d in data.items():
+        last_exit={m:-1 for m in METHODS}
+        for i in range(250,len(d)-1):
+            p=d.iloc[i].date.to_period("M")-1; leader=snaps.get(p,{}).get(sym)
+            if not leader or leader["r6"]<=0 or leader["r12"]<=0: continue
+            for method in METHODS:
+                if i<=last_exit[method] or not trigger(method,d.iloc[i]): continue
+                t=simulate(sym,method,d,i,leader)
+                if t:
+                    trades.append(t)
+                    last_exit[method]=int(d.index[d.date==t["Exit Date"]][0])
+    td=pd.DataFrame(trades); sm=summary(td)
+    td.to_csv(OUT/"trades.csv",index=False); sm.to_csv(OUT/"summary.csv",index=False)
+    pd.DataFrame(errors).to_csv(OUT/"data_errors.csv",index=False)
+    (OUT/"methodology.txt").write_text(
+      "Research only. Current Nifty 200 constituents and current F&O eligibility are applied to all historical dates (survivorship/constituent bias). "
+      "Monthly top-30 cohort uses month-end 6M/12M returns divided by one-year annualised daily log-return volatility, then cross-sectional z-scores. "
+      "Daily signals require positive 6M/12M returns and close>20DMA>50DMA>200DMA with rising 50DMA. "
+      "BREAKOUT_20D: prior 20-session high plus 1.5x prior 20-session volume. "
+      "PULLBACK_20DMA: bullish close within 3% of 20DMA and above 50DMA. "
+      "CONTINUATION_10D: 10-session consolidation range <=12%, close above prior 10-session high, volume >=1.2x prior 20-session average. "
+      "Entry next session open; initial stop 2 ATR(14); sell 50% at +2R; move runner stop to breakeven; runner exits after two closes below EMA20 or 120 sessions. "
+      "Conservative stop-first OHLC handling; estimated round-trip cost 0.25%. Sequential trade drawdown is not portfolio drawdown. "
+      "No concurrent portfolio, taxes, market impact, liquidity constraints, or historical constituent reconstruction. Do not treat as proof of future performance.\n",
+      encoding="utf-8")
+    print("\n",sm.to_string(index=False) if not sm.empty else "No trades generated")
+    print("Results:",OUT.resolve())
+
+
+if __name__=="__main__":
+    main()
