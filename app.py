@@ -19,6 +19,7 @@ from multi_year import (
 )
 from supertrend import calculate_supertrend
 from target_engine import calculate_targets
+from ui_theme import apply_dashboard_theme
 
 
 st.set_page_config(
@@ -28,90 +29,7 @@ st.set_page_config(
 )
 
 
-# ==========================================
-# TRADE RADAR - PREMIUM LIGHT THEME
-# ==========================================
-
-st.markdown("""
-<style>
-    .stApp {
-        background-color: #F1F5F9;
-        color: #172554;
-    }
-
-    [data-testid="stHeader"] {
-        background-color: #F1F5F9;
-    }
-
-    [data-testid="stSidebar"] {
-        background-color: #E2EAF5;
-    }
-
-    h1, h2, h3, h4 {
-        color: #142B4A !important;
-    }
-
-    p, label, .stMarkdown,
-    [data-testid="stWidgetLabel"] {
-        color: #263B57 !important;
-    }
-
-    [data-testid="stMetric"] {
-        background-color: #FFFFFF;
-        border: 1px solid #D7E2EF;
-        padding: 14px;
-        border-radius: 14px;
-    }
-
-    [data-testid="stMetricLabel"] {
-        color: #526782 !important;
-    }
-
-    [data-testid="stMetricValue"] {
-        color: #087F68 !important;
-    }
-
-    [data-testid="stVerticalBlockBorderWrapper"] {
-        background-color: #FFFFFF;
-        border: 1px solid #D7E2EF;
-        border-radius: 14px;
-    }
-
-    [data-testid="stExpander"] {
-        background-color: #FFFFFF;
-        border: 1px solid #D7E2EF;
-        border-radius: 12px;
-    }
-
-    .stButton button {
-        background-color: #2563EB;
-        color: #FFFFFF !important;
-        border: none;
-        border-radius: 10px;
-    }
-
-    .stButton button:hover {
-        background-color: #1D4ED8;
-        color: #FFFFFF !important;
-    }
-
-    [data-testid="stDataFrame"] {
-        background-color: #FFFFFF;
-        border: 1px solid #D7E2EF;
-        border-radius: 10px;
-    }
-
-    [data-testid="stTextInput"] input,
-    [data-testid="stNumberInput"] input {
-        background-color: #FFFFFF;
-        color: #172554 !important;
-    }
-
-    hr {
-        border-color: #D7E2EF;
-    }
-</style>
-""", unsafe_allow_html=True)
+apply_dashboard_theme()
 
 
 st.title("📈 Trade Radar")
