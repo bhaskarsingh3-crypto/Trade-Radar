@@ -229,7 +229,7 @@ def main():
         except Exception as e: errors.append({"Symbol":sym,"Error":str(e)})
         print(f"Downloaded {i}/{len(symbols)}: {sym}")
         if i<len(symbols): time.sleep(DELAY)
-    snaps=rank_snapshots(data); trades=[]
+    snaps=rank_snapshots(data); trades=[]; horizon_rows=[]
     exit_models = ("EMA20_2CLOSE", "SMA50_2CLOSE", "RSI14_BELOW_50_2CLOSE", "EMA20_OR_RSI50", "SUPERTREND_10_2")
     for sym,d in data.items():
         last_exit={(m,e):-1 for m in METHODS for e in exit_models}
@@ -238,6 +238,22 @@ def main():
             if not leader or leader["r6"]<=0 or leader["r12"]<=0: continue
             for method in METHODS:
                 if not trigger(method,d.iloc[i],d.iloc[i-1].rsi14): continue
+                # Fixed forward horizons measure whether selected leaders sustain momentum.
+                horizon_entry = i + 1
+                if horizon_entry < len(d):
+                    entry_px = float(d.iloc[horizon_entry].open)
+                    if np.isfinite(entry_px) and entry_px > 0:
+                        for horizon, label in ((63, "3M"), (126, "6M"), (252, "12M")):
+                            h_end = horizon_entry + horizon - 1
+                            if h_end < len(d):
+                                future = d.iloc[horizon_entry:h_end+1]
+                                horizon_rows.append({
+                                    "Symbol": sym, "Method": method,
+                                    "Signal Date": d.iloc[i].date, "Horizon": label,
+                                    "Return %": (float(d.iloc[h_end].close)/entry_px-1)*100,
+                                    "Max Upside %": (float(future.high.max())/entry_px-1)*100,
+                                    "Max Drawdown %": (float(future.low.min())/entry_px-1)*100
+                                })
                 for exit_model in exit_models:
                     key=(method,exit_model)
                     if i<=last_exit[key]: continue
@@ -247,6 +263,22 @@ def main():
                         last_exit[key]=int(d.index[d.date==t["Exit Date"]][0])
     td=pd.DataFrame(trades)
     sm=summary(td,["Method","Exit Model"])
+    hd=pd.DataFrame(horizon_rows)
+    if not hd.empty:
+        hs=hd.groupby(["Method","Horizon"]).agg(
+            Signals=("Return %","size"),
+            Avg_Return_Pct=("Return %","mean"),
+            Median_Return_Pct=("Return %","median"),
+            Positive_Return_Pct=("Return %",lambda x:(x>0).mean()*100),
+            Winners_20Pct=("Return %",lambda x:(x>=20).mean()*100),
+            Winners_30Pct=("Return %",lambda x:(x>=30).mean()*100),
+            Winners_50Pct=("Return %",lambda x:(x>=50).mean()*100),
+            Winners_100Pct=("Return %",lambda x:(x>=100).mean()*100),
+            Avg_Max_Upside_Pct=("Max Upside %","mean"),
+            Avg_Max_Drawdown_Pct=("Max Drawdown %","mean")
+        ).round(2).reset_index()
+        hd.to_csv(OUT/"signal_horizon_returns.csv",index=False)
+        hs.to_csv(OUT/"horizon_summary.csv",index=False)
     if not td.empty:
         td["Signal Year"] = pd.to_datetime(td["Signal Date"]).dt.year
         yearly=summary(td,["Method","Exit Model","Signal Year"])
