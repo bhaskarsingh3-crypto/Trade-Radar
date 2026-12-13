@@ -9,6 +9,7 @@ import streamlit as st
 from zerodha_data import connect_zerodha, get_historical_data
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
+from ui_theme import apply_dashboard_theme
 
 
 PAGE_TITLE = "Nifty 200 Momentum Monitor"
@@ -27,6 +28,8 @@ st.set_page_config(
     page_icon="🚀",
     layout="wide"
 )
+
+apply_dashboard_theme()
 
 st.title("🚀 Nifty 200 Momentum Monitor")
 st.caption(
