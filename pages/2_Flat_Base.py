@@ -11,6 +11,7 @@ from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from flat_base_quality_engine import detect_flat_base_quality
 from flat_base_ranking import build_ranked_watchlists
+from ui_theme import apply_dashboard_theme
 
 
 # ==========================================
@@ -30,6 +31,8 @@ st.set_page_config(
     page_icon="📊",
     layout="wide"
 )
+
+apply_dashboard_theme()
 
 st.title("📊 Flat Base Scanner")
 st.caption(
