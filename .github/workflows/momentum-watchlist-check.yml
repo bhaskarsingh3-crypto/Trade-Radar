@@ -1,0 +1,25 @@
+name: Momentum Watchlist Syntax Check
+on:
+  push:
+    branches:
+      - research/momentum-entry-backtest
+    paths:
+      - pages/3_Momentum_Monitor.py
+      - .github/workflows/momentum-watchlist-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/momentum-entry-backtest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install compile-time dependencies
+        run: pip install numpy pandas streamlit
+      - name: Compile momentum monitor
+        run: python -m py_compile pages/3_Momentum_Monitor.py
