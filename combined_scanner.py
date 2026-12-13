@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from zerodha_data import get_historical_data
+from zerodha_data import get_historical_data, get_live_prices
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from flat_base_ranking import build_ranked_watchlists
@@ -48,6 +48,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
         fno_error = str(exc)
 
     trade_rows, trade_errors = [], []
+    flat_no_setup_count = 0
     flat_frames, flat_errors = [], []
     momentum_rows, momentum_errors = [], []
     if fno_error:
@@ -78,12 +79,15 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             ]
 
             try:
-                trade_rows.append(scan_trade_radar_stock(kite, symbol, trade_candles))
+                trade_rows.append(scan_trade_radar_stock(kite, symbol, trade_candles, token=token))
             except Exception as exc:
                 trade_errors.append({"Symbol": symbol, "Error": str(exc)})
+                trade_rows.append({"Rank Score": 0, "Stock": symbol, "Signal": "ERROR", "Entry Readiness": "ERROR", "Rank Explanation": str(exc)})
 
             try:
-                flat_setups, _reason = scan_flat_base_stock(kite, symbol, candles)
+                flat_setups, _reason = scan_flat_base_stock(kite, symbol, candles, token=token)
+                if _reason == "No qualifying base":
+                    flat_no_setup_count += 1
                 if flat_setups is not None and not flat_setups.empty:
                     flat_frames.append(flat_setups)
             except Exception as exc:
@@ -106,6 +110,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
         except Exception as exc:
             message = str(exc)
             trade_errors.append({"Symbol": symbol, "Error": message})
+            trade_rows.append({"Rank Score": 0, "Stock": symbol, "Signal": "ERROR", "Entry Readiness": "ERROR", "Rank Explanation": message})
             flat_errors.append({"Symbol": symbol, "Error": message})
             if symbol in fno_symbols and not fno_error:
                 momentum_errors.append({"Symbol": symbol, "Error": message})
@@ -114,6 +119,12 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             progress_callback(index / total)
         if index < total:
             time.sleep(REQUEST_DELAY_SECONDS)
+
+    # Live CMP is display-only, matching the original Trade Radar page.
+    live_prices = get_live_prices(kite, symbols)
+    for row in trade_rows:
+        symbol = row.get("Stock")
+        row["Live CMP"] = live_prices.get(symbol) if symbol else None
 
     trade_df = pd.DataFrame(trade_rows)
     if not trade_df.empty and "Rank Score" in trade_df.columns:
@@ -141,7 +152,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
         "flat_base_scan_summary": {
             "scanned": total,
             "observations": len(flat_df),
-            "no_setup": max(0, total - len(flat_df) - len(flat_errors)),
+            "no_setup": flat_no_setup_count,
             "errors": len(flat_errors),
             "scan_time": scan_time,
         },
