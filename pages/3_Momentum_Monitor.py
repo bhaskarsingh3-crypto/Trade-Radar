@@ -384,6 +384,64 @@ def build_emerging_leaders(daily_history, current_ranked):
     ).head(10).reset_index(drop=True)
 
 
+
+def build_position_status(positions, daily_history):
+    rows = []
+    if positions is None or positions.empty:
+        return pd.DataFrame()
+    for _, position in positions.iterrows():
+        symbol = str(position.get("Symbol", "")).strip().upper()
+        try:
+            entry = float(position.get("Entry Price", 0))
+            quantity = float(position.get("Quantity", 0))
+            initial_stop = float(position.get("Initial Stop", 0))
+        except (TypeError, ValueError):
+            continue
+        if not symbol or entry <= 0 or quantity <= 0 or initial_stop <= 0 or initial_stop >= entry:
+            continue
+        daily = daily_history.get(symbol)
+        if daily is None or len(daily) < 20:
+            rows.append({"Symbol": symbol, "Action": "DATA NEEDED", "Note": "Run scan with this symbol included"})
+            continue
+        d = daily.copy().reset_index(drop=True)
+        close = float(d["close"].iloc[-1])
+        high = d["high"].astype(float) if "high" in d.columns else d["close"].astype(float)
+        low = d["low"].astype(float) if "low" in d.columns else d["close"].astype(float)
+        previous_close = d["close"].astype(float).shift(1)
+        true_range = pd.concat([(high-low), (high-previous_close).abs(), (low-previous_close).abs()], axis=1).max(axis=1)
+        atr = float(true_range.tail(14).mean())
+        trail_candidate = float(low.tail(10).min() - 0.5 * atr)
+        risk_per_share = entry - initial_stop
+        r_multiple = (close - entry) / risk_per_share
+        booked = bool(position.get("50% Booked", False))
+        active_stop = max(initial_stop, trail_candidate) if booked else initial_stop
+        ma20 = float(d["close"].astype(float).tail(20).mean())
+        ma50 = float(d["close"].astype(float).tail(50).mean()) if len(d) >= 50 else np.nan
+        if close <= active_stop:
+            action = "EXIT"
+            note = "Completed close at/below active stop"
+        elif not booked and r_multiple >= 2:
+            action = "BOOK 50%"
+            note = "2R reached; book half, then activate trailing stop"
+        elif booked and close < ma20:
+            action = "TRAIL / CAUTION"
+            note = "Below 20 DMA; protect remaining position"
+        elif np.isfinite(ma50) and close < ma50:
+            action = "TRAIL / CAUTION"
+            note = "Below 50 DMA; review trend deterioration"
+        else:
+            action = "HOLD"
+            note = "Trend intact; keep monitoring active stop"
+        rows.append({
+            "Symbol": symbol, "Close": close, "Qty": quantity,
+            "P/L %": (close / entry - 1) * 100, "R Multiple": r_multiple,
+            "50% Booked": booked, "Active Stop": active_stop,
+            "10D Low - 0.5 ATR": trail_candidate,
+            "20 DMA": ma20, "50 DMA": ma50, "Action": action, "Note": note
+        })
+    return pd.DataFrame(rows)
+
+
 def fmt_pct(value):
     return f"{value:+.1f}%"
 
@@ -511,6 +569,7 @@ if scan_clicked:
         emerging = build_emerging_leaders(daily_history, ranked)
         st.session_state["momentum_results"] = ranked
         st.session_state["emerging_leaders"] = emerging
+        st.session_state["momentum_daily_history"] = daily_history
         st.session_state["momentum_errors"] = pd.DataFrame(errors)
         st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
             "%d-%b-%Y %I:%M %p"
@@ -564,6 +623,63 @@ if "momentum_results" in st.session_state:
                 view[col] = view[col].map(fmt_pct)
             view["Emerging Score"] = view["Emerging Score"].map(lambda x: f"{x:.1f}")
             st.dataframe(view[["Symbol", "Emerging Score", "Current Rank", "Rank 1M Ago", "Rank 3M Ago", "Rank Gain 1M", "Rank Gain 3M", "6M Return %", "12M Return %", "Close", "50 DMA"]], use_container_width=True, hide_index=True)
+
+
+    st.divider()
+    st.subheader("Position Tracker — HOLD / BOOK 50% / TRAIL / EXIT")
+    st.caption("Add positions manually. The tracker uses completed daily candles only. Initial stop is entered by you; after you mark 50% booked, the trailing stop ratchets upward to the higher of the initial stop and 10-day low minus 0.5 ATR. No orders are placed.")
+    if "tracked_positions" not in st.session_state:
+        st.session_state["tracked_positions"] = pd.DataFrame(columns=["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked"])
+    uploaded_positions = st.file_uploader("Load saved positions CSV", type=["csv"], key="position_csv_upload")
+    if uploaded_positions is not None:
+        try:
+            loaded = pd.read_csv(uploaded_positions)
+            required = ["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked"]
+            if all(column in loaded.columns for column in required):
+                st.session_state["tracked_positions"] = loaded[required].copy()
+                st.success("Positions loaded. Review the table and save an updated CSV after changes.")
+            else:
+                st.error("CSV needs columns: " + ", ".join(required))
+        except Exception as exc:
+            st.error(f"Could not read positions CSV: {exc}")
+    edited_positions = st.data_editor(
+        st.session_state["tracked_positions"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="position_editor",
+        column_config={
+            "Symbol": st.column_config.TextColumn("Symbol"),
+            "Entry Price": st.column_config.NumberColumn("Entry Price", min_value=0.0, format="%.2f"),
+            "Quantity": st.column_config.NumberColumn("Quantity", min_value=0.0),
+            "Initial Stop": st.column_config.NumberColumn("Initial Stop", min_value=0.0, format="%.2f"),
+            "50% Booked": st.column_config.CheckboxColumn("50% Booked")
+        }
+    )
+    st.session_state["tracked_positions"] = edited_positions
+    st.download_button(
+        "Download positions CSV",
+        data=edited_positions.to_csv(index=False).encode("utf-8"),
+        file_name="momentum_positions.csv",
+        mime="text/csv"
+    )
+    if st.button("Refresh position actions", use_container_width=True):
+        st.session_state["position_refresh"] = datetime.now(IST).isoformat()
+    position_status = build_position_status(
+        st.session_state["tracked_positions"],
+        st.session_state.get("momentum_daily_history", {})
+    )
+    if position_status.empty:
+        st.info("Add a position above. After a scan, the tracker will calculate its current action and stop.")
+    else:
+        st.dataframe(position_status, use_container_width=True, hide_index=True)
+        if "Action" in position_status.columns:
+            exits = position_status[position_status["Action"] == "EXIT"]["Symbol"].tolist()
+            bookings = position_status[position_status["Action"] == "BOOK 50%"]["Symbol"].tolist()
+            if exits:
+                st.error("EXIT alert: " + ", ".join(exits))
+            if bookings:
+                st.warning("BOOK 50% alert: " + ", ".join(bookings))
 
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
