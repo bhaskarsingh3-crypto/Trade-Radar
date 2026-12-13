@@ -1,4 +1,5 @@
 name: Momentum Entry Route Historical Comparison
+# Default-branch workflow definition listens for research-branch updates.
 
 on:
   workflow_dispatch:
