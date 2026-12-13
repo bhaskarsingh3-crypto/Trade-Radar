@@ -1,4 +1,4 @@
-"""V15 entry-quality research: base width and breakout-volume thresholds. Research only."""
+"""V17 partial-exit accounting audit for the combined portfolio. Research only."""
 import time
 from pathlib import Path
 
@@ -70,8 +70,6 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant, volume_th
     close_location = (float(trigger["Close"]) - float(trigger["Low"])) / candle_range
     body_ratio = abs(float(trigger["Close"]) - float(trigger["Open"])) / candle_range
 
-    # Indicators are calculated from completed daily candles. Trailing stops
-    # for day i use indicator/high-water data only through day i-1.
     close = pd.to_numeric(daily["Close"], errors="coerce")
     ema20 = close.ewm(span=20, adjust=False).mean()
     prev_close = close.shift(1)
@@ -88,6 +86,9 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant, volume_th
     last_index = required_last_index
     remaining, realized = 1.0, 0.0
     t1_hit = t2_hit = False
+    t1_date = None
+    t1_fill_price = None
+    runner_exit_price = None
     exit_reason, exit_index = "TIME_EXIT", last_index
     highest_high = entry_price
 
@@ -112,24 +113,31 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant, volume_th
 
         # Conservative stop-first handling for daily OHLC ambiguity.
         if op <= active_stop:
-            realized += remaining * (op - entry_price)
+            runner_exit_price = op
+            realized += remaining * (runner_exit_price - entry_price)
             remaining, exit_reason, exit_index = 0.0, ("RUNNER_GAP" if t1_hit else "STOP_GAP"), i
             break
         if low <= active_stop:
-            realized += remaining * (active_stop - entry_price)
+            runner_exit_price = active_stop
+            realized += remaining * (runner_exit_price - entry_price)
             remaining, exit_reason, exit_index = 0.0, ("RUNNER_TRAIL" if t1_hit else "STOP"), i
             break
 
         if not t1_hit and high >= t1:
+            t1_hit = True
+            t1_date = pd.Timestamp(candle["Date"]).date().isoformat()
+            t1_fill_price = t1
             realized += 0.5 * (t1 - entry_price)
-            remaining, t1_hit = 0.5, True
+            remaining = 0.5
             if exit_variant == "FIXED_T2" and high >= t2:
-                realized += remaining * (t2 - entry_price)
+                runner_exit_price = t2
+                realized += remaining * (runner_exit_price - entry_price)
                 remaining, t2_hit = 0.0, True
                 exit_reason, exit_index = "T1_AND_T2", i
                 break
         elif t1_hit and exit_variant == "FIXED_T2" and high >= t2:
-            realized += remaining * (t2 - entry_price)
+            runner_exit_price = t2
+            realized += remaining * (runner_exit_price - entry_price)
             remaining, t2_hit = 0.0, True
             exit_reason, exit_index = "T2_AFTER_T1", i
             break
@@ -137,7 +145,8 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant, volume_th
         highest_high = max(highest_high, high)
 
     if remaining > 0:
-        realized += remaining * (float(daily.iloc[last_index]["Close"]) - entry_price)
+        runner_exit_price = float(daily.iloc[last_index]["Close"])
+        realized += remaining * (runner_exit_price - entry_price)
 
     gross_pct = realized / entry_price * 100
     net_pct = gross_pct - ROUND_TRIP_COST_PCT
@@ -154,10 +163,15 @@ def _simulate(symbol, row, daily, signal_index, horizon, exit_variant, volume_th
         "Base Duration Weeks": int(row["Base Duration Weeks"]),
         "Setup Score": float(row["Setup Score"]), "Holding Horizon": horizon,
         "Entry Price": entry_price, "Stop Loss": stop, "T1 Target": t1, "T2 Target": t2,
+        "T1 Date": t1_date, "T1 Fill Price": t1_fill_price,
+        "Runner Exit Price": round(float(runner_exit_price), 4),
         "Exit Price": round(entry_price + realized, 4), "Exit Reason": exit_reason,
         "Daily Close Path": "|".join("{}:{:.6f}".format(pd.Timestamp(daily.iloc[k]["Date"]).date(), float(daily.iloc[k]["Close"])) for k in range(entry_index, exit_index + 1)),
-        "T1 Hit": t1_hit, "T2 Hit": t2_hit, "Max Favorable Excursion %": round((highest_high / entry_price - 1) * 100, 3), "Net Return %": net_pct, "Net R": net_r
+        "T1 Hit": t1_hit, "T2 Hit": t2_hit,
+        "Max Favorable Excursion %": round((highest_high / entry_price - 1) * 100, 3),
+        "Net Return %": net_pct, "Net R": net_r
     }
+
 
 def _summarize(trades, include_year=False):
     if trades.empty:
@@ -185,7 +199,7 @@ def _summarize(trades, include_year=False):
 
 
 def _combined_portfolio_simulation(trades, max_positions):
-    """One combined portfolio per volume/filter; cash and daily marked equity reconcile."""
+    """Single combined portfolio with explicit T1 cash realization and runner marking."""
     if trades.empty:
         return pd.DataFrame()
     rows = []
@@ -194,6 +208,7 @@ def _combined_portfolio_simulation(trades, max_positions):
         g = group.copy()
         g["Entry Date"] = pd.to_datetime(g["Entry Date"]).dt.date
         g["Exit Date"] = pd.to_datetime(g["Exit Date"]).dt.date
+        g["T1 Date Parsed"] = pd.to_datetime(g["T1 Date"], errors="coerce").dt.date
         g = g.sort_values(["Entry Date", "Setup Score"], ascending=[True, False])
         candidates, all_dates = {}, set()
         for _, t in g.iterrows():
@@ -205,19 +220,15 @@ def _combined_portfolio_simulation(trades, max_positions):
             if path:
                 candidates.setdefault(t["Entry Date"], []).append((t, path))
                 all_dates.update(path)
+                if pd.notna(t["T1 Date Parsed"]):
+                    all_dates.add(t["T1 Date Parsed"])
         cash, active = 1.0, []
         accepted = skipped = 0
         peak, max_dd = 1.0, 0.0
         for day in sorted(all_dates):
-            # Release positions only after their exit-day close.
-            still_open = []
-            for p in active:
-                if p["exit_date"] < day:
-                    cash += p["capital"] * (1.0 + p["net_return"] / 100.0)
-                else:
-                    still_open.append(p)
-            active = still_open
             seen = set()
+            # Size new entries from equity marked using the prior session's close.
+            marked_before_entries = cash + sum(p["shares"] * p["last_price"] for p in active)
             for t, path in sorted(candidates.get(day, []), key=lambda x: float(x[0]["Setup Score"]), reverse=True):
                 symbol = str(t["Symbol"])
                 if symbol in seen:
@@ -230,36 +241,59 @@ def _combined_portfolio_simulation(trades, max_positions):
                 if entry <= stop or entry <= 0:
                     skipped += 1
                     continue
-                marked_open = sum(p["capital"] * p["path"].get(day, p["last_price"]) / p["entry"] for p in active)
-                equity_now = cash + marked_open
-                weight = min(0.20, 0.01 / ((entry - stop) / entry))
-                capital = min(equity_now * weight, cash)
+                risk_fraction = (entry - stop) / entry
+                weight = min(0.20, 0.01 / risk_fraction)
+                # The trade-level model charges 0.25% of initial notional once.
+                # Pay that cost at entry so the daily equity curve reflects it immediately.
+                capital = min(marked_before_entries * weight, cash / (1.0 + ROUND_TRIP_COST_PCT / 100.0))
                 if capital <= 0:
                     skipped += 1
                     continue
-                cash -= capital
-                active.append({"symbol":symbol, "entry":entry, "capital":capital,
-                               "exit_date":t["Exit Date"], "net_return":float(t["Net Return %"]),
-                               "path":path, "last_price":entry})
+                entry_fee = capital * ROUND_TRIP_COST_PCT / 100.0
+                cash -= capital + entry_fee
+                t1_hit = bool(t["T1 Hit"])
+                t1_date = t["T1 Date Parsed"] if t1_hit else None
+                active.append({
+                    "symbol": symbol, "entry": entry, "capital": capital,
+                    "shares": capital / entry, "exit_date": t["Exit Date"],
+                    "runner_exit_price": float(t["Runner Exit Price"]),
+                    "t1_hit": t1_hit, "t1_date": t1_date,
+                    "t1_price": float(t["T1 Fill Price"]) if t1_hit else None,
+                    "t1_sold": False, "path": path, "last_price": entry
+                })
                 accepted += 1
-            marked = cash
+
+            still_active = []
             for p in active:
-                px = p["path"].get(day, p["last_price"])
-                p["last_price"] = px
-                marked += p["capital"] * px / p["entry"]
+                if p["t1_hit"] and not p["t1_sold"] and p["t1_date"] == day:
+                    sold_shares = p["shares"] * 0.5
+                    cash += sold_shares * p["t1_price"]
+                    p["shares"] -= sold_shares
+                    p["t1_sold"] = True
+                if p["exit_date"] == day:
+                    cash += p["shares"] * p["runner_exit_price"]
+                    p["shares"] = 0.0
+                    continue
+                if day in p["path"]:
+                    p["last_price"] = p["path"][day]
+                still_active.append(p)
+            active = still_active
+
+            marked = cash + sum(p["shares"] * p["last_price"] for p in active)
             peak = max(peak, marked)
             max_dd = min(max_dd, (marked / peak - 1.0) * 100.0)
-        # Close remaining positions at their modeled exit proceeds.
+
+        # Defensive settlement: all complete-horizon trades should already be closed.
         for p in active:
-            cash += p["capital"] * (1.0 + p["net_return"] / 100.0)
+            cash += p["shares"] * p["runner_exit_price"]
         peak = max(peak, cash)
         max_dd = min(max_dd, (cash / peak - 1.0) * 100.0)
-        rows.append({**dict(zip(group_cols, group_key)), "Max Open Positions":max_positions,
-                     "Accepted Trades":accepted, "Skipped Trades":skipped,
-                     "Portfolio Return %":round((cash-1.0)*100.0,3),
-                     "Ending Equity (Start=1)":round(cash,4),
-                     "Daily Marked Max Drawdown %":round(max_dd,3),
-                     "Daily Marked Equity Observations":len(all_dates)})
+        rows.append({**dict(zip(group_cols, group_key)), "Max Open Positions": max_positions,
+                     "Accepted Trades": accepted, "Skipped Trades": skipped,
+                     "Portfolio Return %": round((cash - 1.0) * 100.0, 3),
+                     "Ending Equity (Start=1)": round(cash, 4),
+                     "Daily Marked Max Drawdown %": round(max_dd, 3),
+                     "Daily Marked Equity Observations": len(all_dates)})
     return pd.DataFrame(rows)
 
 
