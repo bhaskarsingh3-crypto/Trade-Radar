@@ -38,7 +38,7 @@ st.info(
     "Monitoring only — no automatic orders and no guaranteed BUY signals. "
     "This follows the published NSE Nifty200 Momentum 30 momentum-score calculation "
     "for ranking, but is a monitoring tool rather than an official index replication. "
-    "It does not calculate index portfolio weights or apply all index eligibility and buffer rules. Only the top 3 per action category are displayed; there is no separate watchlist."
+    "It does not calculate index portfolio weights or apply all index eligibility and buffer rules. The top 3 per established action category are displayed, alongside an experimental 10-stock RISING LEADERS watchlist. The experimental list is not a BUY signal."
 )
 
 
@@ -266,6 +266,124 @@ def build_momentum_ranking(rows):
     return df
 
 
+def build_emerging_leaders(daily_history, current_ranked):
+    """Rank improving stocks outside the established top-30 cohort.
+
+    Uses completed month-end cross-sectional ranks; no look-ahead data.
+    This is a watchlist only, never a BUY signal.
+    """
+    if current_ranked.empty or not daily_history:
+        return pd.DataFrame()
+
+    monthly_rows = []
+    monthly_by_symbol = {}
+    for symbol, daily in daily_history.items():
+        data = daily[["date", "close"]].copy()
+        data["date"] = pd.to_datetime(data["date"])
+        data = data.sort_values("date").drop_duplicates("date", keep="last")
+        monthly = data.groupby(data["date"].dt.to_period("M"))["close"].last().dropna()
+        monthly_by_symbol[symbol] = (data, monthly)
+
+    all_periods = sorted(set(p for _, monthly in monthly_by_symbol.values() for p in monthly.index))
+    for period in all_periods:
+        for symbol, (data, monthly) in monthly_by_symbol.items():
+            if period not in monthly.index or period - 6 not in monthly.index or period - 12 not in monthly.index:
+                continue
+            anchor_rows = data.loc[data["date"].dt.to_period("M") == period, "date"]
+            if anchor_rows.empty:
+                continue
+            anchor_date = anchor_rows.max()
+            closes = data.loc[data["date"] <= anchor_date, "close"].astype(float)
+            log_returns = np.log(closes / closes.shift(1)).dropna().tail(VOLATILITY_DAYS)
+            if len(log_returns) < VOLATILITY_DAYS:
+                continue
+            volatility = float(log_returns.std(ddof=1) * np.sqrt(252))
+            if not np.isfinite(volatility) or volatility <= 0:
+                continue
+            p0, p6, p12 = float(monthly[period]), float(monthly[period-6]), float(monthly[period-12])
+            if min(p0, p6, p12) <= 0:
+                continue
+            r6, r12 = p0 / p6 - 1, p0 / p12 - 1
+            monthly_rows.append({
+                "Symbol": symbol, "Period": period,
+                "A6": r6 / volatility, "A12": r12 / volatility
+            })
+
+    raw = pd.DataFrame(monthly_rows)
+    if raw.empty:
+        return pd.DataFrame()
+
+    ranked_periods = {}
+    for period, group in raw.groupby("Period"):
+        g = group.copy()
+        for source, target in [("A6", "Z6"), ("A12", "Z12")]:
+            sd = g[source].std(ddof=0)
+            g[target] = 0.0 if not np.isfinite(sd) or sd == 0 else (g[source] - g[source].mean()) / sd
+        z = 0.5 * g["Z6"] + 0.5 * g["Z12"]
+        g["Score"] = np.where(z >= 0, 1 + z, 1 / (1 - z))
+        g = g.sort_values(["Score", "A12"], ascending=False).reset_index(drop=True)
+        g["Historical Rank"] = np.arange(1, len(g) + 1)
+        ranked_periods[period] = g.set_index("Symbol")[["Historical Rank", "A6"]]
+
+    latest_date = max(pd.Timestamp(d["date"].iloc[-1]) for d in daily_history.values() if not d.empty)
+    anchor = latest_date.to_period("M") - 1
+    current = ranked_periods.get(anchor)
+    one_month = ranked_periods.get(anchor - 1)
+    three_month = ranked_periods.get(anchor - 3)
+    if current is None or one_month is None or three_month is None:
+        return pd.DataFrame()
+
+    rows = []
+    live = current_ranked.set_index("Symbol")
+    for symbol in current.index:
+        if symbol not in live.index or symbol not in one_month.index or symbol not in three_month.index:
+            continue
+        stock = live.loc[symbol]
+        rank_now = int(current.loc[symbol, "Historical Rank"])
+        rank_1m = int(one_month.loc[symbol, "Historical Rank"])
+        rank_3m = int(three_month.loc[symbol, "Historical Rank"])
+        change_1m = rank_1m - rank_now
+        change_3m = rank_3m - rank_now
+        acceleration_6m = float(current.loc[symbol, "A6"] - one_month.loc[symbol, "A6"])
+        close = float(stock["Close"])
+        above_50 = close > float(stock["50 DMA"])
+        rising_50 = bool(stock["Rising 50 DMA"])
+        positive_6m = float(stock["6M Return %"]) > 0
+        if rank_now <= TOP_LEADERS or not positive_6m or not above_50 or not rising_50:
+            continue
+        if change_1m <= 0 and change_3m <= 0 and acceleration_6m <= 0:
+            continue
+        rows.append({
+            "Symbol": symbol, "Current Rank": rank_now,
+            "Rank 1M Ago": rank_1m, "Rank 3M Ago": rank_3m,
+            "Rank Gain 1M": change_1m, "Rank Gain 3M": change_3m,
+            "6M Momentum Acceleration": acceleration_6m,
+            "6M Return %": float(stock["6M Return %"]),
+            "12M Return %": float(stock["12M Return %"]),
+            "Close": close, "50 DMA": float(stock["50 DMA"]),
+            "Momentum Score": float(stock["Momentum Score"])
+        })
+
+    result = pd.DataFrame(rows)
+    if result.empty:
+        return result
+    # Percentile components are cross-sectional and do not alter the established rank.
+    result["Momentum Percentile"] = result["Momentum Score"].rank(pct=True)
+    result["1M Rank Percentile"] = result["Rank Gain 1M"].rank(pct=True)
+    result["3M Rank Percentile"] = result["Rank Gain 3M"].rank(pct=True)
+    result["Acceleration Percentile"] = result["6M Momentum Acceleration"].rank(pct=True)
+    result["Emerging Score"] = 100 * (
+        0.40 * result["Momentum Percentile"]
+        + 0.25 * result["1M Rank Percentile"]
+        + 0.20 * result["3M Rank Percentile"]
+        + 0.15 * result["Acceleration Percentile"]
+    )
+    return result.sort_values(
+        ["Emerging Score", "Rank Gain 1M", "Rank Gain 3M"],
+        ascending=False
+    ).head(10).reset_index(drop=True)
+
+
 def fmt_pct(value):
     return f"{value:+.1f}%"
 
@@ -332,6 +450,7 @@ if scan_clicked:
         st.error("Zerodha connection failed. Check API key and access token.")
     else:
         metrics = []
+        daily_history = {}
         errors = []
         progress = st.progress(0)
         status = st.empty()
@@ -375,6 +494,7 @@ if scan_clicked:
                     if daily.empty:
                         errors.append({"Symbol": symbol, "Error": "No usable daily history"})
                     else:
+                        daily_history[symbol] = daily.copy()
                         result, reason = calculate_stock_metrics(symbol, daily)
                         if result is not None:
                             metrics.append(result)
@@ -388,7 +508,9 @@ if scan_clicked:
                 time.sleep(REQUEST_DELAY_SECONDS)
 
         ranked = build_momentum_ranking(metrics)
+        emerging = build_emerging_leaders(daily_history, ranked)
         st.session_state["momentum_results"] = ranked
+        st.session_state["emerging_leaders"] = emerging
         st.session_state["momentum_errors"] = pd.DataFrame(errors)
         st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
             "%d-%b-%Y %I:%M %p"
@@ -398,6 +520,7 @@ if scan_clicked:
 if "momentum_results" in st.session_state:
     df = st.session_state["momentum_results"]
     errors = st.session_state.get("momentum_errors", pd.DataFrame())
+    emerging = st.session_state.get("emerging_leaders", pd.DataFrame())
 
     st.divider()
     st.subheader("Latest momentum monitor")
@@ -414,8 +537,8 @@ if "momentum_results" in st.session_state:
     c3.metric("Strong momentum", len(strongest))
     c4.metric("Trend weakening", len(weakening))
 
-    ready_tab, near_tab, strong_tab, weak_tab = st.tabs(
-        ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING"]
+    ready_tab, near_tab, strong_tab, weak_tab, emerging_tab = st.tabs(
+        ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING", "RISING LEADERS"]
     )
     with ready_tab:
         st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average.")
@@ -429,6 +552,18 @@ if "momentum_results" in st.session_state:
     with weak_tab:
         st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
         show_table(weakening)
+    with emerging_tab:
+        st.caption("Experimental watchlist: up to 10 stocks outside the top 30 with positive 6M returns, price above a rising 50 DMA, and improving cross-sectional momentum/rank. Not BUY signals; ranking history uses completed month-end data.")
+        if emerging.empty:
+            st.info("No emerging leaders met the current conditions on this scan.")
+        else:
+            view = emerging.copy()
+            for col in ["Close", "50 DMA"]:
+                view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
+            for col in ["6M Return %", "12M Return %"]:
+                view[col] = view[col].map(fmt_pct)
+            view["Emerging Score"] = view["Emerging Score"].map(lambda x: f"{x:.1f}")
+            st.dataframe(view[["Symbol", "Emerging Score", "Current Rank", "Rank 1M Ago", "Rank 3M Ago", "Rank Gain 1M", "Rank Gain 3M", "6M Return %", "12M Return %", "Close", "50 DMA"]], use_container_width=True, hide_index=True)
 
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
