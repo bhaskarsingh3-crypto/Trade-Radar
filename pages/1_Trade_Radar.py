@@ -889,6 +889,9 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
             ).reset_index(drop=True)
 
             scan_store["results"] = results_df
+            st.session_state["trade_radar_results"] = results_df
+            st.session_state["trade_radar_scan_time"] = scan_store["scan_time"]
+            st.session_state["trade_radar_stocks_count"] = scan_store["stocks_count"]
             scan_store["stocks_count"] = len(stocks)
             scan_store["scan_time"] = pd.Timestamp.now(
                 tz="Asia/Kolkata"
