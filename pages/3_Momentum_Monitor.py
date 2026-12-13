@@ -14,6 +14,7 @@ from supertrend import calculate_supertrend
 
 
 PAGE_TITLE = "Nifty 200 Momentum Monitor"
+# Integration branch: emerging-leader watchlist and manual position-management tracker.
 HISTORY_DAYS = 1900
 REQUEST_DELAY_SECONDS = 0.40
 IST = ZoneInfo("Asia/Kolkata")
