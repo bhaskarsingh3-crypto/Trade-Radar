@@ -127,11 +127,6 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
 
     momentum_df = build_momentum_ranking(momentum_rows)
     scan_time = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
-    data_dates = [
-        pd.to_datetime(row.get("date"), errors="coerce")
-        for row in []
-    ]
-
     return {
         "scan_time": scan_time,
         "stocks_count": total,
