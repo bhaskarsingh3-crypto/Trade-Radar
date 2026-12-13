@@ -12,7 +12,7 @@ from universe import get_nifty200_stocks
 OUT = Path("momentum_entry_results")
 DAYS, DELAY, TOP_N = 1900, 0.40, 30
 COST_PCT, ATR_MULT, TARGET_R, MAX_HOLD = 0.25, 2.0, 2.0, 120
-METHODS = ("BREAKOUT_20D", "PULLBACK_20DMA", "CONTINUATION_10D")
+METHODS = ("BREAKOUT_20D", "PULLBACK_20DMA", "PULLBACK_RSI60", "PULLBACK_RSI60_RISING", "CONTINUATION_10D")
 
 
 def prepare(candles):
@@ -80,12 +80,17 @@ def rank_snapshots(data):
     return result
 
 
-def trigger(method,r):
+def trigger(method,r,previous_rsi=None):
     if not bool(r.trend): return False
     if method=="BREAKOUT_20D":
         return r.close>r.high20 and r.vol20>0 and r.volume>=1.5*r.vol20
-    if method=="PULLBACK_20DMA":
-        return r.close>r.ma50 and abs(r.close/r.ma20-1)<=.03 and r.close>r.open
+    if method in ("PULLBACK_20DMA", "PULLBACK_RSI60", "PULLBACK_RSI60_RISING"):
+        base = r.close>r.ma50 and abs(r.close/r.ma20-1)<=.03 and r.close>r.open
+        if method == "PULLBACK_RSI60":
+            return base and r.rsi14 > 60
+        if method == "PULLBACK_RSI60_RISING":
+            return base and r.rsi14 > 60 and previous_rsi is not None and r.rsi14 > previous_rsi
+        return base
     if method=="CONTINUATION_10D":
         return r.close>r.high10 and r.vol20>0 and r.volume>=1.2*r.vol20 and r.range10<=.12
     return False
@@ -168,8 +173,6 @@ def summary(trades, group_cols):
             keys = (keys,)
         r = g["Net Return %"]
         win, loss = r[r > 0], r[r < 0]
-        curve = (1 + r / 100).cumprod()
-        dd = (curve / curve.cummax() - 1).min() * 100
         row = dict(zip(group_cols, keys))
         row.update({
             "Trades": len(g),
@@ -180,7 +183,6 @@ def summary(trades, group_cols):
             "Avg Net R": round(g["Net R"].mean(), 3),
             "T1 Hit Rate %": round(g["T1 Hit"].mean() * 100, 2),
             "Avg Holding Days": round(g["Holding Days"].mean(), 1),
-            "Sequential Drawdown %": round(dd, 2),
         })
         out.append(row)
     return pd.DataFrame(out)
@@ -212,7 +214,7 @@ def main():
             p=d.iloc[i].date.to_period("M")-1; leader=snaps.get(p,{}).get(sym)
             if not leader or leader["r6"]<=0 or leader["r12"]<=0: continue
             for method in METHODS:
-                if not trigger(method,d.iloc[i]): continue
+                if not trigger(method,d.iloc[i],d.iloc[i-1].rsi14): continue
                 for exit_model in exit_models:
                     key=(method,exit_model)
                     if i<=last_exit[key]: continue
@@ -234,6 +236,7 @@ def main():
       "Daily signals require positive 6M/12M returns and close>20DMA>50DMA>200DMA with rising 50DMA. "
       "BREAKOUT_20D: prior 20-session high plus 1.5x prior 20-session volume. "
       "PULLBACK_20DMA: bullish close within 3% of 20DMA and above 50DMA. "
+      "PULLBACK_RSI60: same pullback plus RSI14>60. PULLBACK_RSI60_RISING: same pullback plus RSI14>60 and greater than prior day's RSI. "
       "CONTINUATION_10D: 10-session consolidation range <=12%, close above prior 10-session high, volume >=1.2x prior 20-session average. "
       "Entry next session open; initial stop 2 ATR(14); sell 50% at +2R; move runner stop to breakeven. Compare runner exits: two closes below EMA20, two closes below SMA50, two RSI14 closes below 50, or EMA20/RSI combined. Maximum hold 120 sessions. "
       "Conservative stop-first OHLC handling; estimated round-trip cost 0.25%. Sequential trade drawdown is not portfolio drawdown. "
