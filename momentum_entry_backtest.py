@@ -11,7 +11,7 @@ from universe import get_nifty200_stocks
 
 OUT = Path("momentum_entry_results")
 DAYS, DELAY, TOP_N = 1900, 0.40, 30
-COST_PCT, ATR_MULT, TARGET_R, MAX_HOLD = 0.25, 2.0, 2.0, 120
+COST_PCT, ATR_MULT, TARGET_R, MAX_HOLD = 0.25, 2.0, 2.0, 252
 METHODS = ("BREAKOUT_20D", "PULLBACK_20DMA", "PULLBACK_RSI60", "PULLBACK_RSI60_RISING", "CONTINUATION_10D")
 
 
@@ -37,6 +37,25 @@ def prepare(candles):
     d["ema20"] = c.ewm(span=20, adjust=False).mean()
     d["ma20"], d["ma50"], d["ma200"] = c.rolling(20).mean(), c.rolling(50).mean(), c.rolling(200).mean()
     d["atr"] = tr.rolling(14).mean()
+    # Sequential daily Supertrend(10, 2).
+    atr10 = tr.rolling(10).mean().to_numpy(dtype=float)
+    mid = ((d.high + d.low) / 2).to_numpy(dtype=float)
+    close_values = c.to_numpy(dtype=float)
+    upper, lower = mid + 2 * atr10, mid - 2 * atr10
+    fu, fl = np.full(len(d), np.nan), np.full(len(d), np.nan)
+    st = np.full(len(d), np.nan)
+    for k in range(len(d)):
+        if not np.isfinite(atr10[k]): continue
+        if k == 0 or not np.isfinite(fu[k-1]):
+            fu[k], fl[k], st[k] = upper[k], lower[k], lower[k]
+            continue
+        fu[k] = upper[k] if upper[k] < fu[k-1] or close_values[k-1] > fu[k-1] else fu[k-1]
+        fl[k] = lower[k] if lower[k] > fl[k-1] or close_values[k-1] < fl[k-1] else fl[k-1]
+        if st[k-1] == fu[k-1]:
+            st[k] = fu[k] if close_values[k] <= fu[k] else fl[k]
+        else:
+            st[k] = fl[k] if close_values[k] >= fl[k] else fu[k]
+    d["supertrend_10_2"] = st
     delta = c.diff()
     avg_gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     avg_loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
@@ -117,7 +136,7 @@ def simulate(sym, method, exit_model, d, i, leader):
         b = d.iloc[j]
         # The prior two completed closes are known before today's open.
         # Execute the runner exit at today's open, not tomorrow's open.
-        if hit and j >= en + 2:
+        if hit and exit_model != "SUPERTREND_10_2" and j >= en + 2:
             window = d.iloc[j-2:j]
             below_ema = bool((window.close < window.ema20).all())
             below_sma50 = bool((window.close < window.ma50).all())
@@ -137,6 +156,10 @@ def simulate(sym, method, exit_model, d, i, leader):
                 break
         op, lo, hi = float(b.open), float(b.low), float(b.high)
         active = entry if hit else stop
+        if hit and exit_model == "SUPERTREND_10_2" and j > en:
+            prior_st = float(d.iloc[j-1].supertrend_10_2)
+            if np.isfinite(prior_st):
+                active = max(active, prior_st)
         if op <= active or lo <= active:
             exitpx = op if op <= active else active
             realized += rem * (exitpx - entry)
@@ -207,7 +230,7 @@ def main():
         print(f"Downloaded {i}/{len(symbols)}: {sym}")
         if i<len(symbols): time.sleep(DELAY)
     snaps=rank_snapshots(data); trades=[]
-    exit_models = ("EMA20_2CLOSE", "SMA50_2CLOSE", "RSI14_BELOW_50_2CLOSE", "EMA20_OR_RSI50")
+    exit_models = ("EMA20_2CLOSE", "SMA50_2CLOSE", "RSI14_BELOW_50_2CLOSE", "EMA20_OR_RSI50", "SUPERTREND_10_2")
     for sym,d in data.items():
         last_exit={(m,e):-1 for m in METHODS for e in exit_models}
         for i in range(250,len(d)-1):
@@ -238,7 +261,7 @@ def main():
       "PULLBACK_20DMA: bullish close within 3% of 20DMA and above 50DMA. "
       "PULLBACK_RSI60: same pullback plus RSI14>60. PULLBACK_RSI60_RISING: same pullback plus RSI14>60 and greater than prior day's RSI. "
       "CONTINUATION_10D: 10-session consolidation range <=12%, close above prior 10-session high, volume >=1.2x prior 20-session average. "
-      "Entry next session open; initial stop 2 ATR(14); sell 50% at +2R; move runner stop to breakeven. Compare runner exits: two closes below EMA20, two closes below SMA50, two RSI14 closes below 50, or EMA20/RSI combined. Maximum hold 120 sessions. "
+      "Entry next session open; initial stop 2 ATR(14); sell 50% at +2R; move runner stop to breakeven. Compare runner exits: two closes below EMA20, two closes below SMA50, two RSI14 closes below 50, or EMA20/RSI combined. Maximum hold 252 sessions; Supertrend(10,2) ratchets the runner stop using the prior completed day's value. "
       "Conservative stop-first OHLC handling; estimated round-trip cost 0.25%. Sequential trade drawdown is not portfolio drawdown. "
       "No concurrent portfolio, taxes, market impact, liquidity constraints, or historical constituent reconstruction. Do not treat as proof of future performance.\n",
       encoding="utf-8")
