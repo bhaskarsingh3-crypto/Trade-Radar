@@ -110,6 +110,26 @@ def simulate(sym, method, exit_model, d, i, leader):
     exitpx = float(d.iloc[end].close)
     for j in range(en, end + 1):
         b = d.iloc[j]
+        # The prior two completed closes are known before today's open.
+        # Execute the runner exit at today's open, not tomorrow's open.
+        if hit and j >= en + 2:
+            window = d.iloc[j-2:j]
+            below_ema = bool((window.close < window.ema20).all())
+            below_sma50 = bool((window.close < window.ma50).all())
+            below_rsi = bool((window.rsi14 < 50).all())
+            should_exit = {
+                "EMA20_2CLOSE": below_ema,
+                "SMA50_2CLOSE": below_sma50,
+                "RSI14_BELOW_50_2CLOSE": below_rsi,
+                "EMA20_OR_RSI50": below_ema or below_rsi,
+            }[exit_model]
+            if should_exit:
+                exitpx = float(b.open)
+                realized += rem * (exitpx - entry)
+                rem = 0.0
+                reason = exit_model
+                end = j
+                break
         op, lo, hi = float(b.open), float(b.low), float(b.high)
         active = entry if hit else stop
         if op <= active or lo <= active:
@@ -123,25 +143,6 @@ def simulate(sym, method, exit_model, d, i, leader):
             realized += 0.5 * (target - entry)
             rem = 0.5
             hit = True
-        if hit and j >= en + 2:
-            # Keep the original backtest's two-completed-session confirmation.
-            window = d.iloc[j-2:j]
-            below_ema = bool((window.close < window.ema20).all())
-            below_sma50 = bool((window.close < window.ma50).all())
-            below_rsi = bool((window.rsi14 < 50).all())
-            should_exit = {
-                "EMA20_2CLOSE": below_ema,
-                "SMA50_2CLOSE": below_sma50,
-                "RSI14_BELOW_50_2CLOSE": below_rsi,
-                "EMA20_OR_RSI50": below_ema or below_rsi,
-            }[exit_model]
-            if should_exit:
-                end = min(j + 1, len(d) - 1)
-                exitpx = float(d.iloc[end].open)
-                realized += rem * (exitpx - entry)
-                rem = 0.0
-                reason = exit_model
-                break
     if rem > 0:
         exitpx = float(d.iloc[end].close)
         realized += rem * (exitpx - entry)
