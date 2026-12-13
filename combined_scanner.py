@@ -86,10 +86,12 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
 
             try:
                 flat_setups, _reason = scan_flat_base_stock(kite, symbol, candles, token=token)
-                if _reason == "No qualifying base":
-                    flat_no_setup_count += 1
                 if flat_setups is not None and not flat_setups.empty:
                     flat_frames.append(flat_setups)
+                elif _reason == "No qualifying base":
+                    flat_no_setup_count += 1
+                else:
+                    flat_errors.append({"Symbol": symbol, "Error": _reason or "No usable Flat Base result"})
             except Exception as exc:
                 flat_errors.append({"Symbol": symbol, "Error": str(exc)})
 
