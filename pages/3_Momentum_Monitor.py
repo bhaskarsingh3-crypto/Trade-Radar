@@ -135,6 +135,13 @@ def calculate_stock_metrics(symbol, daily):
     risk_adj_6m = return_6m / annual_vol
     risk_adj_12m = return_12m / annual_vol
 
+    ema20_series = close.ewm(span=20, adjust=False).mean()
+    ema20 = float(ema20_series.iloc[-1])
+    two_closes_below_ema20 = bool(
+        len(close) >= 2
+        and close.iloc[-1] < ema20_series.iloc[-1]
+        and close.iloc[-2] < ema20_series.iloc[-2]
+    )
     ma20 = float(close.tail(20).mean())
     ma50 = float(close.tail(50).mean())
     ma200 = float(close.tail(200).mean())
@@ -156,6 +163,16 @@ def calculate_stock_metrics(symbol, daily):
     prior_high = float(prior["high"].max()) if len(prior) == 20 and has_ohlcv else np.nan
     prior_avg_volume = float(prior["volume"].mean()) if len(prior) == 20 and has_ohlcv else np.nan
     latest_volume = float(latest_row["volume"]) if has_ohlcv and pd.notna(latest_row["volume"]) else np.nan
+    volume_multiple = (
+        latest_volume / prior_avg_volume
+        if np.isfinite(latest_volume) and np.isfinite(prior_avg_volume) and prior_avg_volume > 0
+        else np.nan
+    )
+    breakout_distance_pct = (
+        (latest / prior_high - 1.0) * 100
+        if np.isfinite(prior_high) and prior_high > 0 else np.nan
+    )
+    distance_20dma_pct = (latest / ma20 - 1.0) * 100 if ma20 > 0 else np.nan
     breakout = bool(
         np.isfinite(prior_high) and np.isfinite(prior_avg_volume)
         and prior_avg_volume > 0 and latest > prior_high
@@ -184,6 +201,11 @@ def calculate_stock_metrics(symbol, daily):
         "Annual Volatility %": annual_vol * 100,
         "Momentum As Of": anchor_period.to_timestamp("M").date(),
         "20 DMA": ma20,
+        "EMA20": ema20,
+        "Distance from 20 DMA %": distance_20dma_pct,
+        "Distance from 20D High %": breakout_distance_pct,
+        "Volume vs 20D Avg": volume_multiple,
+        "Two Closes Below EMA20": two_closes_below_ema20,
         "50 DMA": ma50,
         "200 DMA": ma200,
         "Trend Confirmed": trend_ok,
@@ -276,8 +298,16 @@ def show_table(df):
         return
 
     view = df.copy()
-    for col in ["Close", "20 DMA", "50 DMA", "200 DMA"]:
+    for col in ["Close", "20 DMA", "EMA20", "50 DMA", "200 DMA"]:
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
+    for col in ["Distance from 20 DMA %", "Distance from 20D High %"]:
+        view[col] = view[col].map(lambda x: f"{x:+.1f}%" if pd.notna(x) else "N/A")
+    view["Volume vs 20D Avg"] = view["Volume vs 20D Avg"].map(
+        lambda x: f"{x:.2f}x" if pd.notna(x) else "N/A"
+    )
+    view["Runner Trend"] = np.where(
+        view["Two Closes Below EMA20"], "EMA20 weakening", "Above/holding EMA20"
+    )
     for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
     view["Momentum Score"] = view["Momentum Score"].map(lambda x: f"{x:.2f}")
@@ -285,7 +315,9 @@ def show_table(df):
 
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
-        "12M Return %", "Momentum Score", "20 DMA", "50 DMA", "200 DMA",
+        "12M Return %", "Momentum Score", "20 DMA", "EMA20",
+        "Distance from 20 DMA %", "Distance from 20D High %",
+        "Volume vs 20D Avg", "Runner Trend", "50 DMA", "200 DMA",
         "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
@@ -418,13 +450,13 @@ if "momentum_results" in st.session_state:
         ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING"]
     )
     with ready_tab:
-        st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average.")
+        st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average. Distance and volume columns help assess whether the move is already extended.")
         show_table(ready)
     with near_tab:
         st.caption("Top 3 ranked stocks approaching a 20-session breakout level or a bullish candle near the 20 DMA.")
         show_table(near)
     with strong_tab:
-        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend.")
+        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend. Runner Trend is an informational EMA20 check, not an automatic exit signal.")
         show_table(strongest)
     with weak_tab:
         st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
