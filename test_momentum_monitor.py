@@ -44,6 +44,9 @@ def test_momentum_groups_are_capped_and_mutually_exclusive():
             "Breakout Confirmed": i < 3,
             "Near Entry Setup": 3 <= i < 6,
             "Two Closes Below 50 DMA": not healthy,
+            "50 DMA": 100 if healthy else 90,
+            "200 DMA": 95,
+            "Rising 50 DMA": healthy,
         })
 
     result = build(rows)
