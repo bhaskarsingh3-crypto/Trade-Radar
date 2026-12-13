@@ -55,3 +55,7 @@ def test_momentum_groups_are_capped_and_mutually_exclusive():
     displayed = result[result["Status"] != "NOT DISPLAYED"]
     assert displayed["Symbol"].is_unique
     assert displayed.groupby("Status").size().max() <= 3
+
+if __name__ == "__main__":
+    test_momentum_monitor_page_loads_without_credentials_or_network()
+    test_momentum_groups_are_capped_and_mutually_exclusive()
