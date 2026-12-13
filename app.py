@@ -86,7 +86,8 @@ def show_status(title, timestamp, scanned, metrics, page):
 if isinstance(trade_df, pd.DataFrame):
     buy_count = int((trade_df.get("Signal", pd.Series(dtype=str)) == "BUY").sum())
     watch_count = int((trade_df.get("Signal", pd.Series(dtype=str)) == "STRONG WATCH").sum())
-    trade_metrics = f"{buy_count} BUY · {watch_count} STRONG WATCH · {safe_len(trade_errors)} errors"
+    error_count = int((trade_df.get("Signal", pd.Series(dtype=str)) == "ERROR").sum())
+    trade_metrics = f"{buy_count} BUY · {watch_count} STRONG WATCH · {error_count} errors"
 else:
     trade_metrics = "No Trade Radar results available."
 
