@@ -413,8 +413,15 @@ def build_position_status(positions, daily_history):
         trail_candidate = float(low.tail(10).min() - 0.5 * atr)
         risk_per_share = entry - initial_stop
         r_multiple = (close - entry) / risk_per_share
-        booked = bool(position.get("50% Booked", False))
-        active_stop = max(initial_stop, trail_candidate) if booked else initial_stop
+        booked_value = position.get("50% Booked", False)
+        booked = bool(booked_value) if pd.notna(booked_value) else False
+        prior_trailing = position.get("Trailing Stop", np.nan)
+        try:
+            prior_trailing = float(prior_trailing) if pd.notna(prior_trailing) else initial_stop
+        except (TypeError, ValueError):
+            prior_trailing = initial_stop
+        # Saved stop can only stay flat or rise; it is never loosened.
+        active_stop = max(initial_stop, prior_trailing, trail_candidate) if booked else max(initial_stop, prior_trailing)
         ma20 = float(d["close"].astype(float).tail(20).mean())
         ma50 = float(d["close"].astype(float).tail(50).mean()) if len(d) >= 50 else np.nan
         if close <= active_stop:
@@ -435,7 +442,7 @@ def build_position_status(positions, daily_history):
         rows.append({
             "Symbol": symbol, "Close": close, "Qty": quantity,
             "P/L %": (close / entry - 1) * 100, "R Multiple": r_multiple,
-            "50% Booked": booked, "Active Stop": active_stop,
+            "50% Booked": booked, "Trailing Stop": active_stop, "Active Stop": active_stop,
             "10D Low - 0.5 ATR": trail_candidate,
             "20 DMA": ma20, "50 DMA": ma50, "Action": action, "Note": note
         })
@@ -629,14 +636,16 @@ if "momentum_results" in st.session_state:
     st.subheader("Position Tracker — HOLD / BOOK 50% / TRAIL / EXIT")
     st.caption("Add positions manually. The tracker uses completed daily candles only. Initial stop is entered by you; after you mark 50% booked, the trailing stop ratchets upward to the higher of the initial stop and 10-day low minus 0.5 ATR. No orders are placed.")
     if "tracked_positions" not in st.session_state:
-        st.session_state["tracked_positions"] = pd.DataFrame(columns=["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked"])
+        st.session_state["tracked_positions"] = pd.DataFrame(columns=["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked", "Trailing Stop"])
     uploaded_positions = st.file_uploader("Load saved positions CSV", type=["csv"], key="position_csv_upload")
     if uploaded_positions is not None:
         try:
             loaded = pd.read_csv(uploaded_positions)
             required = ["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked"]
             if all(column in loaded.columns for column in required):
-                st.session_state["tracked_positions"] = loaded[required].copy()
+                if "Trailing Stop" not in loaded.columns:
+                    loaded["Trailing Stop"] = loaded["Initial Stop"]
+                st.session_state["tracked_positions"] = loaded[required + ["Trailing Stop"]].copy()
                 st.success("Positions loaded. Review the table and save an updated CSV after changes.")
             else:
                 st.error("CSV needs columns: " + ", ".join(required))
@@ -653,22 +662,30 @@ if "momentum_results" in st.session_state:
             "Entry Price": st.column_config.NumberColumn("Entry Price", min_value=0.0, format="%.2f"),
             "Quantity": st.column_config.NumberColumn("Quantity", min_value=0.0),
             "Initial Stop": st.column_config.NumberColumn("Initial Stop", min_value=0.0, format="%.2f"),
-            "50% Booked": st.column_config.CheckboxColumn("50% Booked")
+            "50% Booked": st.column_config.CheckboxColumn("50% Booked"),
+            "Trailing Stop": st.column_config.NumberColumn("Trailing Stop (saved)", min_value=0.0, format="%.2f")
         }
     )
     st.session_state["tracked_positions"] = edited_positions
-    st.download_button(
-        "Download positions CSV",
-        data=edited_positions.to_csv(index=False).encode("utf-8"),
-        file_name="momentum_positions.csv",
-        mime="text/csv"
-    )
     if st.button("Refresh position actions", use_container_width=True):
         st.session_state["position_refresh"] = datetime.now(IST).isoformat()
     position_status = build_position_status(
         st.session_state["tracked_positions"],
         st.session_state.get("momentum_daily_history", {})
     )
+    if not position_status.empty and "Trailing Stop" in position_status.columns:
+        stop_map = position_status.dropna(subset=["Trailing Stop"]).set_index("Symbol")["Trailing Stop"].to_dict()
+        if "Trailing Stop" not in st.session_state["tracked_positions"].columns:
+            st.session_state["tracked_positions"]["Trailing Stop"] = np.nan
+        for row_index, row in st.session_state["tracked_positions"].iterrows():
+            symbol_key = str(row.get("Symbol", "")).strip().upper()
+            if symbol_key in stop_map:
+                old_stop = row.get("Trailing Stop", np.nan)
+                try:
+                    old_stop = float(old_stop) if pd.notna(old_stop) else 0.0
+                except (TypeError, ValueError):
+                    old_stop = 0.0
+                st.session_state["tracked_positions"].at[row_index, "Trailing Stop"] = max(old_stop, float(stop_map[symbol_key]))
     if position_status.empty:
         st.info("Add a position above. After a scan, the tracker will calculate its current action and stop.")
     else:
@@ -680,6 +697,12 @@ if "momentum_results" in st.session_state:
                 st.error("EXIT alert: " + ", ".join(exits))
             if bookings:
                 st.warning("BOOK 50% alert: " + ", ".join(bookings))
+    st.download_button(
+        "Download positions CSV (includes saved trailing stops)",
+        data=st.session_state["tracked_positions"].to_csv(index=False).encode("utf-8"),
+        file_name="momentum_positions.csv",
+        mime="text/csv"
+    )
 
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
