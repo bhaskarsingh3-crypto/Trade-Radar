@@ -67,6 +67,9 @@ def completed_daily_data(candles):
 
     df = df.dropna(subset=["close"])
     df = df[df["close"] > 0]
+    # Keep one completed candle per session so moving averages, breakout
+    # baselines and month-end calculations all use the same ordered series.
+    df = df.drop_duplicates("date", keep="last").sort_values("date")
     return df.reset_index(drop=True)
 
 
@@ -347,7 +350,7 @@ if scan_clicked:
             st.info(f"Applying NSE-style eligibility: {len(eligible_symbols)} current Nifty 200 F&O underlyings. Each stock must also have at least one year of history at the momentum cut-off.")
 
         for i, symbol in enumerate(eligible_symbols, start=1):
-            status.write(f"Scanning {symbol} ({i}/{len(symbols)})...")
+            status.write(f"Scanning {symbol} ({i}/{len(eligible_symbols)})...")
             try:
                 token = get_instrument_token(kite, symbol)
                 if token is None:
