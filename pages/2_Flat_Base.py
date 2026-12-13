@@ -34,17 +34,11 @@ st.set_page_config(
 
 apply_dashboard_theme()
 
-st.title("📊 Flat Base Scanner")
-st.caption(
-    "Independent Swing & Positional research scanner | "
-    "Flat Base quality + breakout confirmation"
-)
+st.title("📊 Flat Base")
+st.caption("Swing & Positional · Long-base consolidation and breakout research")
 
-st.info(
-    "Research scanner only. No automatic order placement. "
-    "BUY and STRONG WATCH are rule-based classifications, "
-    "not guaranteed probabilities of profit."
-)
+with st.expander("About this scanner", expanded=False):
+    st.write("Research scanner only. No automatic order placement. BUY and STRONG WATCH are rule-based classifications, not guaranteed probabilities of profit.")
 
 
 # ==========================================
