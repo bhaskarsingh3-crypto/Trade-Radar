@@ -266,7 +266,8 @@ def main():
                                     "Signal Date": d.iloc[i].date, "Horizon": label,
                                     "Return %": (float(d.iloc[h_end].close)/entry_px-1)*100,
                                     "Max Upside %": (float(future.high.max())/entry_px-1)*100,
-                                    "Max Drawdown %": (float(future.low.min())/entry_px-1)*100
+                                    "Max Drawdown %": (float(future.low.min())/entry_px-1)*100,
+                                    "Market Breadth %": round(float(breadth_value), 2) if np.isfinite(breadth_value) else np.nan
                                 })
                 for breadth_filter in breadth_filters:
                     if breadth_filter is not None and (not np.isfinite(breadth_value) or breadth_value < breadth_filter): continue
@@ -283,7 +284,20 @@ def main():
     sm=summary(td,["Method","Breadth Filter %","Exit Model"])
     hd=pd.DataFrame(horizon_rows)
     if not hd.empty:
-        hs=hd.groupby(["Method","Horizon"]).agg(
+        # Expand the same forward outcomes across the four breadth policies so we can measure
+        # not only trade expectancy but also how many future leaders each filter excludes.
+        horizon_variants = []
+        for breadth_filter in breadth_filters:
+            if breadth_filter is None:
+                part = hd.copy()
+                part["Breadth Filter %"] = "NONE"
+            else:
+                part = hd[hd["Market Breadth %"] >= breadth_filter].copy()
+                part["Breadth Filter %"] = breadth_filter
+            if not part.empty:
+                horizon_variants.append(part)
+        hdf = pd.concat(horizon_variants, ignore_index=True) if horizon_variants else pd.DataFrame()
+        hs = hdf.groupby(["Method","Breadth Filter %","Horizon"]).agg(
             Signals=("Return %","size"),
             Avg_Return_Pct=("Return %","mean"),
             Median_Return_Pct=("Return %","median"),
@@ -296,6 +310,7 @@ def main():
             Avg_Max_Drawdown_Pct=("Max Drawdown %","mean")
         ).round(2).reset_index()
         hd.to_csv(OUT/"signal_horizon_returns.csv",index=False)
+        hdf.to_csv(OUT/"breadth_horizon_signals.csv",index=False)
         hs.to_csv(OUT/"horizon_summary.csv",index=False)
     if not td.empty:
         td["Signal Year"] = pd.to_datetime(td["Signal Date"]).dt.year
