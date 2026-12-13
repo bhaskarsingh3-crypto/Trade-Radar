@@ -251,8 +251,16 @@ def build_momentum_ranking(rows):
     strongest_idx = remaining.head(3).index
     df.loc[strongest_idx, "Status"] = "STRONGEST MOMENTUM"
 
+    # Weakening is reserved for structurally deteriorating names, not every
+    # stock that happens to sit below a moving average. Keep this list within
+    # the top-50 momentum cohort so it flags former leaders losing trend.
     weakening = df[
-        (df["Trend Status"] != "HEALTHY") | df["Two Closes Below 50 DMA"]
+        (df["Rank"] <= 50)
+        & (
+            df["Two Closes Below 50 DMA"]
+            | (df["50 DMA"] < df["200 DMA"])
+            | (~df["Rising 50 DMA"])
+        )
     ].sort_values(["Rank", "Momentum Score"], ascending=[True, False]).head(3).index
     df.loc[weakening, "Status"] = "TREND WEAKENING"
     return df
