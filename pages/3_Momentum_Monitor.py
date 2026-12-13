@@ -37,8 +37,9 @@ st.caption(
 
 st.info(
     "Monitoring only — no automatic orders and no guaranteed BUY signals. "
-    "This is a transparent research approximation inspired by published "
-    "momentum-index methods, not an exact replication of the Nifty 200 Momentum 30 index."
+    "This follows the published NSE Nifty200 Momentum 30 momentum-score calculation "
+    "for ranking, but is a monitoring tool rather than an official index replication. "
+    "It does not calculate index portfolio weights or apply all index eligibility and buffer rules."
 )
 
 
@@ -82,21 +83,17 @@ def calculate_stock_metrics(symbol, daily):
 
     # NSE Nifty200 Momentum 30 uses month-end prices:
     # P(M-1)/P(M-7)-1 and P(M-1)/P(M-13)-1.
-    monthly_close = (
-        data.set_index("date")["close"]
-        .astype(float)
-        .resample("ME")
+    monthly_periods = (
+        data.groupby(data["date"].dt.to_period("M"))["close"]
         .last()
         .dropna()
     )
-    if len(monthly_close) < LOOKBACK_12M_MONTHS + 1:
+    if len(monthly_periods) < LOOKBACK_12M_MONTHS + 1:
         return None, "Insufficient month-end history for 12-month momentum"
 
     # Use the last fully completed calendar month, never the partial current month.
     latest_daily_date = pd.Timestamp(data["date"].iloc[-1])
     anchor_period = latest_daily_date.to_period("M") - 1
-    monthly_periods = monthly_close.copy()
-    monthly_periods.index = monthly_periods.index.to_period("M")
 
     required_periods = [
         anchor_period,
@@ -118,12 +115,10 @@ def calculate_stock_metrics(symbol, daily):
 
     # NSE methodology: annualised standard deviation of log daily returns
     # over one year, ending at the M-1 month-end observation.
-    anchor_date = monthly_close.index[
-        monthly_close.index.to_period("M") == anchor_period
-    ]
-    if len(anchor_date) != 1:
+    anchor_rows = data.loc[data["date"].dt.to_period("M") == anchor_period, "date"]
+    if anchor_rows.empty:
         return None, "Month-end volatility anchor unavailable"
-    anchor_date = anchor_date[0]
+    anchor_date = anchor_rows.max()
     close_to_anchor = data.loc[data["date"] <= anchor_date, "close"].astype(float)
     log_returns = np.log(close_to_anchor / close_to_anchor.shift(1)).dropna().tail(VOLATILITY_DAYS)
     if len(log_returns) < VOLATILITY_DAYS:
@@ -140,10 +135,11 @@ def calculate_stock_metrics(symbol, daily):
     ma200 = float(close.tail(200).mean())
     latest = float(close.iloc[-1])
 
+    previous_50_dma = float(close.iloc[-51:-1].mean()) if len(close) >= 51 else np.nan
     below_50_two_closes = bool(
-        len(close) >= 52
+        len(close) >= 51
         and close.iloc[-1] < ma50
-        and close.iloc[-2] < float(close.iloc[-52:-2].tail(50).mean())
+        and close.iloc[-2] < previous_50_dma
     )
 
     trend_ok = latest > ma50 > ma200
