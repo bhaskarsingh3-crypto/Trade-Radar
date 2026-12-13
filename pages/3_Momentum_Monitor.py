@@ -31,18 +31,11 @@ st.set_page_config(
 
 apply_dashboard_theme()
 
-st.title("🚀 Nifty 200 Momentum Monitor")
-st.caption(
-    "Research monitoring page based on established relative + absolute "
-    "strength momentum principles. Separate from Flat Base and Trade Radar."
-)
+st.title("🚀 Momentum Monitor")
+st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
 
-st.info(
-    "Monitoring only — no automatic orders and no guaranteed BUY signals. "
-    "This follows the published NSE Nifty200 Momentum 30 momentum-score calculation "
-    "for ranking, but is a monitoring tool rather than an official index replication. "
-    "It does not calculate index portfolio weights or apply all index eligibility and buffer rules. Only the top 3 per action category are displayed; there is no separate watchlist."
-)
+with st.expander("About this scanner and its limitations", expanded=False):
+    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. The momentum score follows the published NSE Nifty200 Momentum 30 ranking calculation, but this is not an official index replication: it does not calculate index portfolio weights or apply every eligibility and buffer rule. Only the top 3 per action category are displayed.")
 
 
 def completed_daily_data(candles):
