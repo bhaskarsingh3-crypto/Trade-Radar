@@ -1,4 +1,4 @@
-name: Flat Base V22 Runner Stop Policy Audit
+name: Flat Base V22 Swing and Positional Horizon Diagnostic
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
       - name: Checkout isolated V22 research branch
         uses: actions/checkout@v4
         with:
-          ref: research/flat-base-v22-runner-stop-audit
+          ref: research/flat-base-v22-horizon-diagnostic
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -27,17 +27,17 @@ jobs:
             flat_base_quality_engine.py \
             flat_base_ranking.py \
             flat_base_backtest_v2.py \
-            flat_base_v22_runner_stop_audit_research.py \
+            flat_base_v22_horizon_diagnostic_research.py \
             zerodha_data.py instruments.py universe.py
-      - name: Run V22 runner stop policy audit
+      - name: Run V22 swing and positional horizon diagnostic
         env:
           ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
           ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
-        run: python flat_base_v22_runner_stop_audit_research.py
+        run: python flat_base_v22_horizon_diagnostic_research.py
       - name: Upload V22 runner stop audit results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flat-base-v22-runner-stop-audit-results
+          name: flat-base-v22-horizon-diagnostic-results
           path: flat_base_v22_results/
           if-no-files-found: warn
