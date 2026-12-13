@@ -286,6 +286,189 @@ def build_momentum_ranking(rows):
     return df
 
 
+def build_emerging_leaders(daily_history, current_ranked):
+    """Rank improving stocks outside the established top-30 cohort.
+
+    Uses completed month-end cross-sectional ranks; no look-ahead data.
+    This is a watchlist only, never a BUY signal.
+    """
+    if current_ranked.empty or not daily_history:
+        return pd.DataFrame()
+
+    monthly_rows = []
+    monthly_by_symbol = {}
+    for symbol, daily in daily_history.items():
+        data = daily[["date", "close"]].copy()
+        data["date"] = pd.to_datetime(data["date"])
+        data = data.sort_values("date").drop_duplicates("date", keep="last")
+        monthly = data.groupby(data["date"].dt.to_period("M"))["close"].last().dropna()
+        monthly_by_symbol[symbol] = (data, monthly)
+
+    all_periods = sorted(set(p for _, monthly in monthly_by_symbol.values() for p in monthly.index))
+    for period in all_periods:
+        for symbol, (data, monthly) in monthly_by_symbol.items():
+            if period not in monthly.index or period - 6 not in monthly.index or period - 12 not in monthly.index:
+                continue
+            anchor_rows = data.loc[data["date"].dt.to_period("M") == period, "date"]
+            if anchor_rows.empty:
+                continue
+            anchor_date = anchor_rows.max()
+            closes = data.loc[data["date"] <= anchor_date, "close"].astype(float)
+            log_returns = np.log(closes / closes.shift(1)).dropna().tail(VOLATILITY_DAYS)
+            if len(log_returns) < VOLATILITY_DAYS:
+                continue
+            volatility = float(log_returns.std(ddof=1) * np.sqrt(252))
+            if not np.isfinite(volatility) or volatility <= 0:
+                continue
+            p0, p6, p12 = float(monthly[period]), float(monthly[period-6]), float(monthly[period-12])
+            if min(p0, p6, p12) <= 0:
+                continue
+            r6, r12 = p0 / p6 - 1, p0 / p12 - 1
+            monthly_rows.append({
+                "Symbol": symbol, "Period": period,
+                "A6": r6 / volatility, "A12": r12 / volatility
+            })
+
+    raw = pd.DataFrame(monthly_rows)
+    if raw.empty:
+        return pd.DataFrame()
+
+    ranked_periods = {}
+    for period, group in raw.groupby("Period"):
+        g = group.copy()
+        for source, target in [("A6", "Z6"), ("A12", "Z12")]:
+            sd = g[source].std(ddof=0)
+            g[target] = 0.0 if not np.isfinite(sd) or sd == 0 else (g[source] - g[source].mean()) / sd
+        z = 0.5 * g["Z6"] + 0.5 * g["Z12"]
+        g["Score"] = np.where(z >= 0, 1 + z, 1 / (1 - z))
+        g = g.sort_values(["Score", "A12"], ascending=False).reset_index(drop=True)
+        g["Historical Rank"] = np.arange(1, len(g) + 1)
+        ranked_periods[period] = g.set_index("Symbol")[["Historical Rank", "A6"]]
+
+    latest_date = max(pd.Timestamp(d["date"].iloc[-1]) for d in daily_history.values() if not d.empty)
+    anchor = latest_date.to_period("M") - 1
+    current = ranked_periods.get(anchor)
+    one_month = ranked_periods.get(anchor - 1)
+    three_month = ranked_periods.get(anchor - 3)
+    if current is None or one_month is None or three_month is None:
+        return pd.DataFrame()
+
+    rows = []
+    live = current_ranked.set_index("Symbol")
+    for symbol in current.index:
+        if symbol not in live.index or symbol not in one_month.index or symbol not in three_month.index:
+            continue
+        stock = live.loc[symbol]
+        rank_now = int(current.loc[symbol, "Historical Rank"])
+        rank_1m = int(one_month.loc[symbol, "Historical Rank"])
+        rank_3m = int(three_month.loc[symbol, "Historical Rank"])
+        change_1m = rank_1m - rank_now
+        change_3m = rank_3m - rank_now
+        acceleration_6m = float(current.loc[symbol, "A6"] - one_month.loc[symbol, "A6"])
+        close = float(stock["Close"])
+        above_50 = close > float(stock["50 DMA"])
+        rising_50 = bool(stock["Rising 50 DMA"])
+        positive_6m = float(stock["6M Return %"]) > 0
+        if rank_now <= TOP_LEADERS or not positive_6m or not above_50 or not rising_50:
+            continue
+        if change_1m <= 0 and change_3m <= 0 and acceleration_6m <= 0:
+            continue
+        rows.append({
+            "Symbol": symbol, "Current Rank": rank_now,
+            "Rank 1M Ago": rank_1m, "Rank 3M Ago": rank_3m,
+            "Rank Gain 1M": change_1m, "Rank Gain 3M": change_3m,
+            "6M Momentum Acceleration": acceleration_6m,
+            "6M Return %": float(stock["6M Return %"]),
+            "12M Return %": float(stock["12M Return %"]),
+            "Close": close, "50 DMA": float(stock["50 DMA"]),
+            "Momentum Score": float(stock["Momentum Score"])
+        })
+
+    result = pd.DataFrame(rows)
+    if result.empty:
+        return result
+    # Percentile components are cross-sectional and do not alter the established rank.
+    result["Momentum Percentile"] = result["Momentum Score"].rank(pct=True)
+    result["1M Rank Percentile"] = result["Rank Gain 1M"].rank(pct=True)
+    result["3M Rank Percentile"] = result["Rank Gain 3M"].rank(pct=True)
+    result["Acceleration Percentile"] = result["6M Momentum Acceleration"].rank(pct=True)
+    result["Emerging Score"] = 100 * (
+        0.40 * result["Momentum Percentile"]
+        + 0.25 * result["1M Rank Percentile"]
+        + 0.20 * result["3M Rank Percentile"]
+        + 0.15 * result["Acceleration Percentile"]
+    )
+    return result.sort_values(
+        ["Emerging Score", "Rank Gain 1M", "Rank Gain 3M"],
+        ascending=False
+    ).head(10).reset_index(drop=True)
+
+
+
+def build_position_status(positions, daily_history):
+    rows = []
+    if positions is None or positions.empty:
+        return pd.DataFrame()
+    for _, position in positions.iterrows():
+        symbol = str(position.get("Symbol", "")).strip().upper()
+        try:
+            entry = float(position.get("Entry Price", 0))
+            quantity = float(position.get("Quantity", 0))
+            initial_stop = float(position.get("Initial Stop", 0))
+        except (TypeError, ValueError):
+            continue
+        if not symbol or entry <= 0 or quantity <= 0 or initial_stop <= 0 or initial_stop >= entry:
+            continue
+        daily = daily_history.get(symbol)
+        if daily is None or len(daily) < 20:
+            rows.append({"Symbol": symbol, "Action": "DATA NEEDED", "Note": "Run scan with this symbol included"})
+            continue
+        d = daily.copy().reset_index(drop=True)
+        close = float(d["close"].iloc[-1])
+        high = d["high"].astype(float) if "high" in d.columns else d["close"].astype(float)
+        low = d["low"].astype(float) if "low" in d.columns else d["close"].astype(float)
+        previous_close = d["close"].astype(float).shift(1)
+        true_range = pd.concat([(high-low), (high-previous_close).abs(), (low-previous_close).abs()], axis=1).max(axis=1)
+        atr = float(true_range.tail(14).mean())
+        trail_candidate = float(low.tail(10).min() - 0.5 * atr)
+        risk_per_share = entry - initial_stop
+        r_multiple = (close - entry) / risk_per_share
+        booked_value = position.get("50% Booked", False)
+        booked = bool(booked_value) if pd.notna(booked_value) else False
+        prior_trailing = position.get("Trailing Stop", np.nan)
+        try:
+            prior_trailing = float(prior_trailing) if pd.notna(prior_trailing) else initial_stop
+        except (TypeError, ValueError):
+            prior_trailing = initial_stop
+        # Saved stop can only stay flat or rise; it is never loosened.
+        active_stop = max(initial_stop, prior_trailing, trail_candidate) if booked else max(initial_stop, prior_trailing)
+        ma20 = float(d["close"].astype(float).tail(20).mean())
+        ma50 = float(d["close"].astype(float).tail(50).mean()) if len(d) >= 50 else np.nan
+        if close <= active_stop:
+            action = "EXIT"
+            note = "Completed close at/below active stop"
+        elif not booked and r_multiple >= 2:
+            action = "BOOK 50%"
+            note = "2R reached; book half, then activate trailing stop"
+        elif booked and close < ma20:
+            action = "TRAIL / CAUTION"
+            note = "Below 20 DMA; protect remaining position"
+        elif np.isfinite(ma50) and close < ma50:
+            action = "TRAIL / CAUTION"
+            note = "Below 50 DMA; review trend deterioration"
+        else:
+            action = "HOLD"
+            note = "Trend intact; keep monitoring active stop"
+        rows.append({
+            "Symbol": symbol, "Close": close, "Qty": quantity,
+            "P/L %": (close / entry - 1) * 100, "R Multiple": r_multiple,
+            "50% Booked": booked, "Trailing Stop": active_stop, "Active Stop": active_stop,
+            "10D Low - 0.5 ATR": trail_candidate,
+            "20 DMA": ma20, "50 DMA": ma50, "Action": action, "Note": note
+        })
+    return pd.DataFrame(rows)
+
+
 def fmt_pct(value):
     return f"{value:+.1f}%"
 
@@ -357,6 +540,7 @@ if scan_clicked:
         st.error("Zerodha connection failed. Check API key and access token.")
     else:
         metrics = []
+        daily_history = {}
         errors = []
         progress = st.progress(0)
         status = st.empty()
@@ -372,7 +556,17 @@ if scan_clicked:
                     "name"
                 ].astype(str).str.strip().str.upper()
             )
-            eligible_symbols = [s for s in symbols if s in fno_symbols]
+            ranked_universe_symbols = set(s for s in symbols if s in fno_symbols)
+            eligible_symbols = list(ranked_universe_symbols)
+            held = st.session_state.get("tracked_positions", pd.DataFrame())
+            held_symbols = []
+            if held is not None and not held.empty and "Symbol" in held.columns:
+                held_symbols = [
+                    str(value).strip().upper()
+                    for value in held["Symbol"].dropna().tolist()
+                    if str(value).strip()
+                ]
+            eligible_symbols = list(dict.fromkeys(eligible_symbols + held_symbols))
         except Exception as exc:
             st.error(f"Could not verify NSE F&O eligibility. Scan stopped rather than using an incomplete universe: {exc}")
             eligible_symbols = []
@@ -380,7 +574,7 @@ if scan_clicked:
         if not eligible_symbols:
             st.error("No eligible Nifty 200 F&O underlyings were found. Check Zerodha's NFO instrument master.")
         else:
-            st.info(f"Applying NSE-style eligibility: {len(eligible_symbols)} current Nifty 200 F&O underlyings. Each stock must also have at least one year of history at the momentum cut-off.")
+            st.info(f"Scanning {len(eligible_symbols)} symbols: current Nifty 200 F&O candidates plus manually tracked holdings. Held stocks remain monitored even if they leave the scanner universe.")
 
         for i, symbol in enumerate(eligible_symbols, start=1):
             status.write(f"Scanning {symbol} ({i}/{len(eligible_symbols)})...")
@@ -400,11 +594,13 @@ if scan_clicked:
                     if daily.empty:
                         errors.append({"Symbol": symbol, "Error": "No usable daily history"})
                     else:
-                        result, reason = calculate_stock_metrics(symbol, daily)
-                        if result is not None:
-                            metrics.append(result)
-                        else:
-                            errors.append({"Symbol": symbol, "Error": reason})
+                        daily_history[symbol] = daily.copy()
+                        if symbol in ranked_universe_symbols:
+                            result, reason = calculate_stock_metrics(symbol, daily)
+                            if result is not None:
+                                metrics.append(result)
+                            else:
+                                errors.append({"Symbol": symbol, "Error": reason})
             except Exception as exc:
                 errors.append({"Symbol": symbol, "Error": str(exc)})
 
@@ -413,6 +609,9 @@ if scan_clicked:
                 time.sleep(REQUEST_DELAY_SECONDS)
 
         ranked = build_momentum_ranking(metrics)
+        emerging = build_emerging_leaders(daily_history, ranked)
+        st.session_state["momentum_daily_history"] = daily_history
+        st.session_state["emerging_leaders"] = emerging
         st.session_state["momentum_results"] = ranked
         st.session_state["momentum_errors"] = pd.DataFrame(errors)
         st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
@@ -423,6 +622,7 @@ if scan_clicked:
 if "momentum_results" in st.session_state:
     df = st.session_state["momentum_results"]
     errors = st.session_state.get("momentum_errors", pd.DataFrame())
+    emerging = st.session_state.get("emerging_leaders", pd.DataFrame())
 
     st.divider()
     st.subheader("Latest momentum monitor")
@@ -439,8 +639,8 @@ if "momentum_results" in st.session_state:
     c3.metric("Strong momentum", len(strongest))
     c4.metric("Trend weakening", len(weakening))
 
-    ready_tab, near_tab, strong_tab, weak_tab = st.tabs(
-        ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING"]
+    ready_tab, near_tab, strong_tab, weak_tab, emerging_tab = st.tabs(
+        ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING", "RISING LEADERS"]
     )
     with ready_tab:
         st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average.")
@@ -454,6 +654,92 @@ if "momentum_results" in st.session_state:
     with weak_tab:
         st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
         show_table(weakening)
+
+    with emerging_tab:
+        st.caption("Experimental watchlist: up to 10 stocks outside the top 30 with positive 6M returns, price above a rising 50 DMA, and improving cross-sectional momentum/rank. Not BUY signals; ranking history uses completed month-end data.")
+        if emerging.empty:
+            st.info("No emerging leaders met the current conditions on this scan.")
+        else:
+            view = emerging.copy()
+            for col in ["Close", "50 DMA"]:
+                view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
+            for col in ["6M Return %", "12M Return %"]:
+                view[col] = view[col].map(fmt_pct)
+            view["Emerging Score"] = view["Emerging Score"].map(lambda x: f"{x:.1f}")
+            st.dataframe(view[["Symbol", "Emerging Score", "Current Rank", "Rank 1M Ago", "Rank 3M Ago", "Rank Gain 1M", "Rank Gain 3M", "6M Return %", "12M Return %", "Close", "50 DMA"]], use_container_width=True, hide_index=True)
+
+    st.divider()
+    st.subheader("Position Tracker — HOLD / BOOK 50% / TRAIL / EXIT")
+    st.caption("Add positions manually. The tracker uses completed daily candles only. Initial stop is entered by you; after you mark 50% booked, the trailing stop ratchets upward to the higher of the initial stop and 10-day low minus 0.5 ATR. No orders are placed.")
+    if "tracked_positions" not in st.session_state:
+        st.session_state["tracked_positions"] = pd.DataFrame(columns=["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked", "Trailing Stop"])
+    uploaded_positions = st.file_uploader("Load saved positions CSV", type=["csv"], key="position_csv_upload")
+    if uploaded_positions is not None:
+        try:
+            loaded = pd.read_csv(uploaded_positions)
+            required = ["Symbol", "Entry Price", "Quantity", "Initial Stop", "50% Booked"]
+            if all(column in loaded.columns for column in required):
+                if "Trailing Stop" not in loaded.columns:
+                    loaded["Trailing Stop"] = loaded["Initial Stop"]
+                st.session_state["tracked_positions"] = loaded[required + ["Trailing Stop"]].copy()
+                st.success("Positions loaded. Review the table and save an updated CSV after changes.")
+            else:
+                st.error("CSV needs columns: " + ", ".join(required))
+        except Exception as exc:
+            st.error(f"Could not read positions CSV: {exc}")
+    edited_positions = st.data_editor(
+        st.session_state["tracked_positions"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="position_editor",
+        column_config={
+            "Symbol": st.column_config.TextColumn("Symbol"),
+            "Entry Price": st.column_config.NumberColumn("Entry Price", min_value=0.0, format="%.2f"),
+            "Quantity": st.column_config.NumberColumn("Quantity", min_value=0.0),
+            "Initial Stop": st.column_config.NumberColumn("Initial Stop", min_value=0.0, format="%.2f"),
+            "50% Booked": st.column_config.CheckboxColumn("50% Booked"),
+            "Trailing Stop": st.column_config.NumberColumn("Trailing Stop (saved)", min_value=0.0, format="%.2f")
+        }
+    )
+    st.session_state["tracked_positions"] = edited_positions
+    if st.button("Refresh position actions", use_container_width=True):
+        st.session_state["position_refresh"] = datetime.now(IST).isoformat()
+    position_status = build_position_status(
+        st.session_state["tracked_positions"],
+        st.session_state.get("momentum_daily_history", {})
+    )
+    if not position_status.empty and "Trailing Stop" in position_status.columns:
+        stop_map = position_status.dropna(subset=["Trailing Stop"]).set_index("Symbol")["Trailing Stop"].to_dict()
+        if "Trailing Stop" not in st.session_state["tracked_positions"].columns:
+            st.session_state["tracked_positions"]["Trailing Stop"] = np.nan
+        for row_index, row in st.session_state["tracked_positions"].iterrows():
+            symbol_key = str(row.get("Symbol", "")).strip().upper()
+            if symbol_key in stop_map:
+                old_stop = row.get("Trailing Stop", np.nan)
+                try:
+                    old_stop = float(old_stop) if pd.notna(old_stop) else 0.0
+                except (TypeError, ValueError):
+                    old_stop = 0.0
+                st.session_state["tracked_positions"].at[row_index, "Trailing Stop"] = max(old_stop, float(stop_map[symbol_key]))
+    if position_status.empty:
+        st.info("Add a position above. After a scan, the tracker will calculate its current action and stop.")
+    else:
+        st.dataframe(position_status, use_container_width=True, hide_index=True)
+        if "Action" in position_status.columns:
+            exits = position_status[position_status["Action"] == "EXIT"]["Symbol"].tolist()
+            bookings = position_status[position_status["Action"] == "BOOK 50%"]["Symbol"].tolist()
+            if exits:
+                st.error("EXIT alert: " + ", ".join(exits))
+            if bookings:
+                st.warning("BOOK 50% alert: " + ", ".join(bookings))
+    st.download_button(
+        "Download positions CSV (includes saved trailing stops)",
+        data=st.session_state["tracked_positions"].to_csv(index=False).encode("utf-8"),
+        file_name="momentum_positions.csv",
+        mime="text/csv"
+    )
+
 
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
