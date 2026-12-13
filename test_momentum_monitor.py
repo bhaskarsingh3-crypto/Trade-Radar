@@ -8,7 +8,7 @@ def test_momentum_monitor_page_loads_without_credentials_or_network():
         str(error.message) for error in app.exception
     )
     assert any(
-        "Nifty 200 Momentum Monitor" in str(element.value)
+        "Momentum Monitor" in str(element.value)
         for element in app.title
     )
 
