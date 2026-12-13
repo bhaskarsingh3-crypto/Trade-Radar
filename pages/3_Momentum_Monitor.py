@@ -135,6 +135,13 @@ def calculate_stock_metrics(symbol, daily):
     risk_adj_6m = return_6m / annual_vol
     risk_adj_12m = return_12m / annual_vol
 
+    ema20_series = close.ewm(span=20, adjust=False).mean()
+    ema20 = float(ema20_series.iloc[-1])
+    two_closes_below_ema20 = bool(
+        len(close) >= 2
+        and close.iloc[-1] < ema20_series.iloc[-1]
+        and close.iloc[-2] < ema20_series.iloc[-2]
+    )
     ma20 = float(close.tail(20).mean())
     ma50 = float(close.tail(50).mean())
     ma200 = float(close.tail(200).mean())
@@ -156,6 +163,16 @@ def calculate_stock_metrics(symbol, daily):
     prior_high = float(prior["high"].max()) if len(prior) == 20 and has_ohlcv else np.nan
     prior_avg_volume = float(prior["volume"].mean()) if len(prior) == 20 and has_ohlcv else np.nan
     latest_volume = float(latest_row["volume"]) if has_ohlcv and pd.notna(latest_row["volume"]) else np.nan
+    volume_multiple = (
+        latest_volume / prior_avg_volume
+        if np.isfinite(latest_volume) and np.isfinite(prior_avg_volume) and prior_avg_volume > 0
+        else np.nan
+    )
+    breakout_distance_pct = (
+        (latest / prior_high - 1.0) * 100
+        if np.isfinite(prior_high) and prior_high > 0 else np.nan
+    )
+    distance_20dma_pct = (latest / ma20 - 1.0) * 100 if ma20 > 0 else np.nan
     breakout = bool(
         np.isfinite(prior_high) and np.isfinite(prior_avg_volume)
         and prior_avg_volume > 0 and latest > prior_high
@@ -184,6 +201,11 @@ def calculate_stock_metrics(symbol, daily):
         "Annual Volatility %": annual_vol * 100,
         "Momentum As Of": anchor_period.to_timestamp("M").date(),
         "20 DMA": ma20,
+        "EMA20": ema20,
+        "Distance from 20 DMA %": distance_20dma_pct,
+        "Distance from 20D High %": breakout_distance_pct,
+        "Volume vs 20D Avg": volume_multiple,
+        "Two Closes Below EMA20": two_closes_below_ema20,
         "50 DMA": ma50,
         "200 DMA": ma200,
         "Trend Confirmed": trend_ok,
@@ -276,8 +298,16 @@ def show_table(df):
         return
 
     view = df.copy()
-    for col in ["Close", "20 DMA", "50 DMA", "200 DMA"]:
+    for col in ["Close", "20 DMA", "EMA20", "50 DMA", "200 DMA"]:
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
+    for col in ["Distance from 20 DMA %", "Distance from 20D High %"]:
+        view[col] = view[col].map(lambda x: f"{x:+.1f}%" if pd.notna(x) else "N/A")
+    view["Volume vs 20D Avg"] = view["Volume vs 20D Avg"].map(
+        lambda x: f"{x:.2f}x" if pd.notna(x) else "N/A"
+    )
+    view["Runner Trend"] = np.where(
+        view["Two Closes Below EMA20"], "EMA20 weakening", "Above/holding EMA20"
+    )
     for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
     view["Momentum Score"] = view["Momentum Score"].map(lambda x: f"{x:.2f}")
@@ -285,7 +315,9 @@ def show_table(df):
 
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
-        "12M Return %", "Momentum Score", "20 DMA", "50 DMA", "200 DMA",
+        "12M Return %", "Momentum Score", "20 DMA", "EMA20",
+        "Distance from 20 DMA %", "Distance from 20D High %",
+        "Volume vs 20D Avg", "Runner Trend", "50 DMA", "200 DMA",
         "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
@@ -402,6 +434,16 @@ if "momentum_results" in st.session_state:
     st.divider()
     st.subheader("Latest momentum monitor")
     st.caption(f"Last scan: {st.session_state.get('momentum_scan_time', 'N/A')}")
+    if not df.empty:
+        export_df = df.copy()
+        csv_data = export_df.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            "Download full scan results (CSV)",
+            data=csv_data,
+            file_name=f"momentum_scan_{datetime.now(IST).strftime('%Y%m%d_%H%M')}.csv",
+            mime="text/csv",
+            help="Exports every successfully scanned and ranked stock, not just the top three shown in each category."
+        )
 
     ready = df[df["Status"] == "READY TO BUY"].head(3).copy() if not df.empty else pd.DataFrame()
     near = df[df["Status"] == "NEAR BUY"].head(3).copy() if not df.empty else pd.DataFrame()
@@ -418,17 +460,48 @@ if "momentum_results" in st.session_state:
         ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING"]
     )
     with ready_tab:
-        st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average.")
+        st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average. Distance and volume columns help assess whether the move is already extended.")
         show_table(ready)
     with near_tab:
         st.caption("Top 3 ranked stocks approaching a 20-session breakout level or a bullish candle near the 20 DMA.")
         show_table(near)
     with strong_tab:
-        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend.")
+        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend. Runner Trend is an informational EMA20 check, not an automatic exit signal.")
         show_table(strongest)
     with weak_tab:
         st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
         show_table(weakening)
+
+    st.divider()
+    st.subheader("Inspect any scanned stock")
+    st.caption("Search the full scanned universe, including stocks outside the four top-three display groups. This is a detail view only; it does not change rankings or signals.")
+    stock_options = sorted(df["Symbol"].dropna().astype(str).unique().tolist()) if not df.empty else []
+    if stock_options:
+        selected_symbol = st.selectbox("Find a stock", stock_options, key="momentum_stock_detail")
+        selected = df.loc[df["Symbol"].astype(str) == selected_symbol].iloc[0]
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric("Rank / Momentum score", f"#{int(selected['Rank'])} / {selected['Momentum Score']:.2f}")
+        d2.metric("Latest close", f"₹{selected['Close']:,.2f}")
+        d3.metric("6M / 12M return", f"{selected['6M Return %']:+.1f}% / {selected['12M Return %']:+.1f}%")
+        d4.metric("Trend status", str(selected["Trend Status"]))
+
+        e1, e2, e3, e4 = st.columns(4)
+        e1.metric("EMA20", f"₹{selected['EMA20']:,.2f}")
+        e2.metric("Distance from 20 DMA", f"{selected['Distance from 20 DMA %']:+.1f}%")
+        high_gap = selected["Distance from 20D High %"]
+        e3.metric("Distance from prior 20D high", f"{high_gap:+.1f}%" if pd.notna(high_gap) else "N/A")
+        vol_multiple = selected["Volume vs 20D Avg"]
+        e4.metric("Volume vs 20D average", f"{vol_multiple:.2f}x" if pd.notna(vol_multiple) else "N/A")
+
+        context = {
+            "READY TO BUY": "A 20-session breakout and volume condition are confirmed by this scan. Check the distance from the 20 DMA and prior high before considering an entry; the label is not an instruction to buy.",
+            "NEAR BUY": "The stock is a high-ranked leader near a breakout level or bullish 20-DMA area. Wait for the setup to confirm rather than treating proximity as a buy signal.",
+            "STRONGEST MOMENTUM": "This is an established momentum leader, not necessarily a fresh entry. Use the EMA20 and distance readings to avoid chasing an extended move; reassess while the trend remains healthy.",
+            "TREND WEAKENING": "The stock is showing deterioration in its trend structure. Review existing exposure and price action; this label is an alert, not an automatic sell instruction.",
+        }
+        st.info(f"**{selected['Status']} — {selected_symbol}.** {context.get(str(selected['Status']), 'This stock was scanned but is outside the four displayed action groups. Review its rank and trend readings before acting.')}")
+    else:
+        st.info("No stock metrics are available yet. Run a scan first.")
 
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
