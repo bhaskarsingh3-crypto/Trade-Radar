@@ -20,7 +20,7 @@ LOOKBACK_6M_MONTHS = 6
 LOOKBACK_12M_MONTHS = 12
 VOLATILITY_DAYS = 252
 TOP_LEADERS = 30
-WATCH_RANK_LIMIT = 50
+MAX_CATEGORY_ROWS = 3
 
 
 st.set_page_config(
@@ -39,7 +39,7 @@ st.info(
     "Monitoring only — no automatic orders and no guaranteed BUY signals. "
     "This follows the published NSE Nifty200 Momentum 30 momentum-score calculation "
     "for ranking, but is a monitoring tool rather than an official index replication. "
-    "It does not calculate index portfolio weights or apply all index eligibility and buffer rules."
+    "It does not calculate index portfolio weights or apply all index eligibility and buffer rules. Only the top 3 per action category are displayed; there is no separate watchlist."
 )
 
 
@@ -133,19 +133,43 @@ def calculate_stock_metrics(symbol, daily):
     risk_adj_6m = return_6m / annual_vol
     risk_adj_12m = return_12m / annual_vol
 
+    ma20 = float(close.tail(20).mean())
     ma50 = float(close.tail(50).mean())
     ma200 = float(close.tail(200).mean())
     latest = float(close.iloc[-1])
-
     previous_50_dma = float(close.iloc[-51:-1].mean()) if len(close) >= 51 else np.nan
     below_50_two_closes = bool(
-        len(close) >= 51
-        and close.iloc[-1] < ma50
+        len(close) >= 51 and close.iloc[-1] < ma50
         and close.iloc[-2] < previous_50_dma
     )
-
-    trend_ok = latest > ma50 > ma200
+    rising_50_dma = bool(np.isfinite(previous_50_dma) and ma50 > previous_50_dma)
+    trend_ok = latest > ma50 > ma200 and rising_50_dma
     absolute_strength = return_6m > 0 and return_12m > 0
+
+    # Entry triggers use completed daily candles only. Compare today's close/volume
+    # with the preceding 20 sessions, excluding the current candle from the baseline.
+    has_ohlcv = all(col in daily.columns for col in ["open", "high", "volume"])
+    prior = daily.iloc[:-1].tail(20)
+    latest_row = daily.iloc[-1]
+    prior_high = float(prior["high"].max()) if len(prior) == 20 and has_ohlcv else np.nan
+    prior_avg_volume = float(prior["volume"].mean()) if len(prior) == 20 and has_ohlcv else np.nan
+    latest_volume = float(latest_row["volume"]) if has_ohlcv and pd.notna(latest_row["volume"]) else np.nan
+    breakout = bool(
+        np.isfinite(prior_high) and np.isfinite(prior_avg_volume)
+        and prior_avg_volume > 0 and latest > prior_high
+        and latest_volume >= 1.5 * prior_avg_volume
+    )
+    near_breakout = bool(
+        np.isfinite(prior_high) and prior_high > 0
+        and 0 <= (prior_high - latest) / prior_high <= 0.03
+    )
+    near_20dma = bool(ma20 > 0 and abs(latest / ma20 - 1) <= 0.03)
+    bullish_candle = bool(
+        has_ohlcv and pd.notna(latest_row["open"])
+        and latest_row["close"] > latest_row["open"]
+    )
+    pullback_setup = near_20dma and bullish_candle
+    near_entry = (near_breakout or pullback_setup) and trend_ok and absolute_strength
 
     return {
         "Symbol": symbol,
@@ -157,10 +181,14 @@ def calculate_stock_metrics(symbol, daily):
         "Risk Adj 12M": risk_adj_12m,
         "Annual Volatility %": annual_vol * 100,
         "Momentum As Of": anchor_period.to_timestamp("M").date(),
+        "20 DMA": ma20,
         "50 DMA": ma50,
         "200 DMA": ma200,
         "Trend Confirmed": trend_ok,
         "Absolute Strength": absolute_strength,
+        "Rising 50 DMA": rising_50_dma,
+        "Breakout Confirmed": breakout,
+        "Near Entry Setup": near_entry,
         "Two Closes Below 50 DMA": below_50_two_closes,
     }, None
 
@@ -197,20 +225,34 @@ def build_momentum_ranking(rows):
 
     df["Rank"] = np.arange(1, len(df) + 1)
 
-    def classify(row):
-        if row["Rank"] <= TOP_LEADERS:
-            return "MOMENTUM LEADER"
-        if row["Rank"] <= WATCH_RANK_LIMIT:
-            return "WATCH"
-        return "NOT QUALIFIED"
-
     df["Trend Status"] = np.where(
-        df["Two Closes Below 50 DMA"],
-        "WEAKENING",
+        df["Two Closes Below 50 DMA"], "WEAKENING",
         np.where(df["Trend Confirmed"], "HEALTHY", "BELOW TREND")
     )
+    df["Status"] = "NOT DISPLAYED"
 
-    df["Status"] = df.apply(classify, axis=1)
+    # Mutually exclusive display groups; retain the full ranking internally
+    # so category selection is consistent across the entire eligible universe.
+    eligible = df[
+        (df["Rank"] <= TOP_LEADERS)
+        & df["Absolute Strength"]
+        & df["Trend Confirmed"]
+    ].copy()
+    ready_idx = eligible[eligible["Breakout Confirmed"]].head(3).index
+    df.loc[ready_idx, "Status"] = "READY TO BUY"
+
+    remaining = eligible.drop(index=ready_idx)
+    near_idx = remaining[remaining["Near Entry Setup"]].head(3).index
+    df.loc[near_idx, "Status"] = "NEAR BUY"
+
+    remaining = remaining.drop(index=near_idx)
+    strongest_idx = remaining.head(3).index
+    df.loc[strongest_idx, "Status"] = "STRONGEST MOMENTUM"
+
+    weakening = df[
+        (df["Trend Status"] != "HEALTHY") | df["Two Closes Below 50 DMA"]
+    ].sort_values(["Rank", "Momentum Score"], ascending=[True, False]).head(3).index
+    df.loc[weakening, "Status"] = "TREND WEAKENING"
     return df
 
 
@@ -224,7 +266,7 @@ def show_table(df):
         return
 
     view = df.copy()
-    for col in ["Close", "50 DMA", "200 DMA"]:
+    for col in ["Close", "20 DMA", "50 DMA", "200 DMA"]:
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
     for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
@@ -264,7 +306,7 @@ st.caption(
     "6M and 12M returns divided by one-year annualised daily log-return volatility; "
     "cross-sectional z-scores combined 50/50 and converted to a Normalized Momentum "
     "Score. Current Nifty 200 F&O eligibility and one-year history are checked. "
-    "This is a daily monitoring rank, not an official index reconstitution or weight calculation."
+    "The screen displays only the top 3 in each of four action-oriented groups; it is not an official index reconstitution or weight calculation."
 )
 
 scan_clicked = st.button(
@@ -351,29 +393,32 @@ if "momentum_results" in st.session_state:
     st.subheader("Latest momentum monitor")
     st.caption(f"Last scan: {st.session_state.get('momentum_scan_time', 'N/A')}")
 
-    leaders = df[df["Status"] == "MOMENTUM LEADER"].copy() if not df.empty else pd.DataFrame()
-    watches = df[df["Status"] == "WATCH"].copy() if not df.empty else pd.DataFrame()
-    trend_alerts = df[df["Trend Status"] != "HEALTHY"].copy() if not df.empty else pd.DataFrame()
+    ready = df[df["Status"] == "READY TO BUY"].head(3).copy() if not df.empty else pd.DataFrame()
+    near = df[df["Status"] == "NEAR BUY"].head(3).copy() if not df.empty else pd.DataFrame()
+    strongest = df[df["Status"] == "STRONGEST MOMENTUM"].head(3).copy() if not df.empty else pd.DataFrame()
+    weakening = df[df["Status"] == "TREND WEAKENING"].head(3).copy() if not df.empty else pd.DataFrame()
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Stocks ranked", len(df))
-    c2.metric("Top 30 momentum leaders", len(leaders))
-    c3.metric("Trend alerts", len(trend_alerts))
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Ready to buy", len(ready))
+    c2.metric("Near buy", len(near))
+    c3.metric("Strong momentum", len(strongest))
+    c4.metric("Trend weakening", len(weakening))
 
-    leader_tab, watch_tab, alert_tab, all_tab = st.tabs(
-        ["Momentum Leaders", "Next 20 Watch", "Trend Alerts", "Full Ranking"]
+    ready_tab, near_tab, strong_tab, weak_tab = st.tabs(
+        ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING"]
     )
-    with leader_tab:
-        st.caption("Top 30 by the NSE-style Normalized Momentum Score. Trend health is shown separately.")
-        show_table(leaders)
-    with watch_tab:
-        st.caption("Ranks 31–50 by the same momentum score; a monitoring shortlist, not official index constituents.")
-        show_table(watches)
-    with alert_tab:
-        st.caption("Stocks with two closes below the 50 DMA or not currently above the 50/200 DMA trend structure. Not automatic sell instructions.")
-        show_table(trend_alerts)
-    with all_tab:
-        show_table(df)
+    with ready_tab:
+        st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average.")
+        show_table(ready)
+    with near_tab:
+        st.caption("Top 3 ranked stocks approaching a 20-session breakout level or a bullish candle near the 20 DMA.")
+        show_table(near)
+    with strong_tab:
+        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend.")
+        show_table(strongest)
+    with weak_tab:
+        st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
+        show_table(weakening)
 
     if not errors.empty:
         with st.expander(f"Data issues ({len(errors)})"):
