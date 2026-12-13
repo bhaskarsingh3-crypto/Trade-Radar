@@ -1,0 +1,35 @@
+name: Momentum Entry Route Historical Comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Check syntax
+        run: python -m py_compile momentum_entry_backtest.py zerodha_data.py instruments.py universe.py
+      - name: Run historical comparison
+        env:
+          ZERODHA_API_KEY: \${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: \${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python momentum_entry_backtest.py
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: momentum-entry-route-results
+          path: momentum_entry_results/
+          if-no-files-found: warn
