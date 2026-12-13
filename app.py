@@ -33,9 +33,7 @@ apply_dashboard_theme()
 
 
 st.title("📈 Trade Radar")
-st.subheader("Nifty 200 Swing & Positional Scanner")
-
-st.info("Daily and weekly trend scanner. No automatic order placement.")
+st.caption("Nifty 200 Swing & Positional Scanner · Daily and weekly trend signals · No automatic orders")
 
 with st.expander("Strategy Settings", expanded=False):
     st.write("Weekly EMA20 above EMA50")
