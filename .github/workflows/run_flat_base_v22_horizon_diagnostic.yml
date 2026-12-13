@@ -1,0 +1,43 @@
+name: Flat Base V22 Runner Stop Policy Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated V22 research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/flat-base-v22-runner-stop-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            flat_base_quality_engine.py \
+            flat_base_ranking.py \
+            flat_base_backtest_v2.py \
+            flat_base_v22_runner_stop_audit_research.py \
+            zerodha_data.py instruments.py universe.py
+      - name: Run V22 runner stop policy audit
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python flat_base_v22_runner_stop_audit_research.py
+      - name: Upload V22 runner stop audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-base-v22-runner-stop-audit-results
+          path: flat_base_v22_results/
+          if-no-files-found: warn
