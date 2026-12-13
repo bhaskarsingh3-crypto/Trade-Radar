@@ -855,9 +855,10 @@ if st.session_state.get("trade_radar_results") is not None:
     )
 
 st.divider()
-st.subheader("Combined 200-Stock Scanner")
+st.subheader("Trade Radar — Individual Scan")
+st.caption("For the daily combined run, use Daily Overview → Run Scan All. This button runs Trade Radar only.")
 
-if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
+if st.button("Run Trade Radar Only / Scan Again", key="trade_radar_only"):
 
     if not connected:
         st.error("Please connect Zerodha before running the scanner.")
