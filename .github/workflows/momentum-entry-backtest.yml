@@ -1,4 +1,5 @@
 name: Momentum Entry Route Historical Comparison
+# Research run includes Nifty 200 breadth thresholds (none, 40%, 50%, 60%).
 
 on:
   workflow_dispatch:
