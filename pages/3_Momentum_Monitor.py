@@ -434,6 +434,16 @@ if "momentum_results" in st.session_state:
     st.divider()
     st.subheader("Latest momentum monitor")
     st.caption(f"Last scan: {st.session_state.get('momentum_scan_time', 'N/A')}")
+    if not df.empty:
+        export_df = df.copy()
+        csv_data = export_df.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            "Download full scan results (CSV)",
+            data=csv_data,
+            file_name=f"momentum_scan_{datetime.now(IST).strftime('%Y%m%d_%H%M')}.csv",
+            mime="text/csv",
+            help="Exports every successfully scanned and ranked stock, not just the top three shown in each category."
+        )
 
     ready = df[df["Status"] == "READY TO BUY"].head(3).copy() if not df.empty else pd.DataFrame()
     near = df[df["Status"] == "NEAR BUY"].head(3).copy() if not df.empty else pd.DataFrame()
