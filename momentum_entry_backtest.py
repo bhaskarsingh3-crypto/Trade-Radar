@@ -37,6 +37,11 @@ def prepare(candles):
     d["ema20"] = c.ewm(span=20, adjust=False).mean()
     d["ma20"], d["ma50"], d["ma200"] = c.rolling(20).mean(), c.rolling(50).mean(), c.rolling(200).mean()
     d["atr"] = tr.rolling(14).mean()
+    delta = c.diff()
+    avg_gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    avg_loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    rs = avg_gain / avg_loss.replace(0, np.nan)
+    d["rsi14"] = 100 - (100 / (1 + rs))
     d["vol20"] = d.volume.shift(1).rolling(20).mean()
     d["high20"], d["high10"] = d.high.shift(1).rolling(20).max(), d.high.shift(1).rolling(10).max()
     d["range10"] = d.high.rolling(10).max()/d.low.rolling(10).min()-1
@@ -86,51 +91,98 @@ def trigger(method,r):
     return False
 
 
-def simulate(sym,method,d,i,leader):
-    en=i+1
-    if en>=len(d): return None
-    entry=float(d.iloc[en].open); atr=float(d.iloc[i].atr)
-    if not np.isfinite(atr) or atr<=0 or entry<=0: return None
-    stop=entry-ATR_MULT*atr
-    if stop<=0: return None
-    risk=entry-stop; target=entry+TARGET_R*risk
-    rem,realized,hit=1.,0.,False
-    end=min(en+MAX_HOLD-1,len(d)-1); reason="TIME_EXIT"; exitpx=float(d.iloc[end].close)
-    for j in range(en,end+1):
-        b=d.iloc[j]; op,lo,hi=float(b.open),float(b.low),float(b.high)
-        active=entry if hit else stop
-        if op<=active or lo<=active:
-            exitpx=op if op<=active else active
-            realized+=rem*(exitpx-entry); rem=0.
-            reason=("BREAKEVEN" if hit else "STOP") + ("_GAP" if op<=active else "")
-            end=j; break
-        if not hit and hi>=target:
-            realized+=.5*(target-entry); rem=.5; hit=True
-        if hit and j>=en+2 and (d.iloc[j-2:j].close<d.iloc[j-2:j].ema20).all():
-            end=min(j+1,len(d)-1); exitpx=float(d.iloc[end].open)
-            realized+=rem*(exitpx-entry); rem=0.; reason="TWO_CLOSES_BELOW_EMA20"; break
-    if rem>0: exitpx=float(d.iloc[end].close); realized+=rem*(exitpx-entry)
-    net=realized/entry*100-COST_PCT
-    return {"Symbol":sym,"Method":method,"Signal Date":d.iloc[i].date,"Entry Date":d.iloc[en].date,
-      "Exit Date":d.iloc[end].date,"Entry":entry,"Initial Stop":stop,"T1 2R":target,
-      "Exit Price":exitpx,"Exit Reason":reason,"T1 Hit":hit,"Momentum Rank":leader["rank"],
-      "6M Return at Signal %":leader["r6"]*100,"12M Return at Signal %":leader["r12"]*100,
-      "Net Return %":net,"Net R":(net/100)/(risk/entry),"Holding Days":end-en+1}
+def simulate(sym, method, exit_model, d, i, leader):
+    en = i + 1
+    if en >= len(d):
+        return None
+    entry = float(d.iloc[en].open)
+    atr = float(d.iloc[i].atr)
+    if not np.isfinite(atr) or atr <= 0 or entry <= 0:
+        return None
+    stop = entry - ATR_MULT * atr
+    if stop <= 0:
+        return None
+    risk = entry - stop
+    target = entry + TARGET_R * risk
+    rem, realized, hit = 1.0, 0.0, False
+    end = min(en + MAX_HOLD - 1, len(d) - 1)
+    reason = "TIME_EXIT"
+    exitpx = float(d.iloc[end].close)
+    for j in range(en, end + 1):
+        b = d.iloc[j]
+        op, lo, hi = float(b.open), float(b.low), float(b.high)
+        active = entry if hit else stop
+        if op <= active or lo <= active:
+            exitpx = op if op <= active else active
+            realized += rem * (exitpx - entry)
+            rem = 0.0
+            reason = ("BREAKEVEN" if hit else "STOP") + ("_GAP" if op <= active else "")
+            end = j
+            break
+        if not hit and hi >= target:
+            realized += 0.5 * (target - entry)
+            rem = 0.5
+            hit = True
+        if hit and j >= en + 2:
+            # Keep the original backtest's two-completed-session confirmation.
+            window = d.iloc[j-2:j]
+            below_ema = bool((window.close < window.ema20).all())
+            below_sma50 = bool((window.close < window.ma50).all())
+            below_rsi = bool((window.rsi14 < 50).all())
+            should_exit = {
+                "EMA20_2CLOSE": below_ema,
+                "SMA50_2CLOSE": below_sma50,
+                "RSI14_BELOW_50_2CLOSE": below_rsi,
+                "EMA20_OR_RSI50": below_ema or below_rsi,
+            }[exit_model]
+            if should_exit:
+                end = min(j + 1, len(d) - 1)
+                exitpx = float(d.iloc[end].open)
+                realized += rem * (exitpx - entry)
+                rem = 0.0
+                reason = exit_model
+                break
+    if rem > 0:
+        exitpx = float(d.iloc[end].close)
+        realized += rem * (exitpx - entry)
+    net = realized / entry * 100 - COST_PCT
+    return {
+        "Symbol": sym, "Method": method, "Exit Model": exit_model,
+        "Signal Date": d.iloc[i].date, "Entry Date": d.iloc[en].date,
+        "Exit Date": d.iloc[end].date, "Entry": entry, "Initial Stop": stop,
+        "T1 2R": target, "Exit Price": exitpx, "Exit Reason": reason,
+        "T1 Hit": hit, "Momentum Rank": leader["rank"],
+        "6M Return at Signal %": leader["r6"] * 100,
+        "12M Return at Signal %": leader["r12"] * 100,
+        "Net Return %": net, "Net R": (net / 100) / (risk / entry),
+        "Holding Days": end - en + 1,
+    }
 
-
-def summary(trades):
-    out=[]
-    if trades.empty: return pd.DataFrame()
-    for method,g in trades.groupby("Method"):
-        r=g["Net Return %"]; win=r[r>0]; loss=r[r<0]
-        curve=(1+r/100).cumprod(); dd=(curve/curve.cummax()-1).min()*100
-        out.append({"Method":method,"Trades":len(g),"Win Rate %":round((r>0).mean()*100,2),
-          "Avg Net Return %":round(r.mean(),3),"Median Net Return %":round(r.median(),3),
-          "Profit Factor":round(win.sum()/abs(loss.sum()),3) if len(loss) else float("inf"),
-          "Avg Net R":round(g["Net R"].mean(),3),"T1 Hit Rate %":round(g["T1 Hit"].mean()*100,2),
-          "Avg Holding Days":round(g["Holding Days"].mean(),1),"Sequential Drawdown %":round(dd,2)})
+def summary(trades, group_cols):
+    out = []
+    if trades.empty:
+        return pd.DataFrame()
+    for keys, g in trades.groupby(group_cols):
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        r = g["Net Return %"]
+        win, loss = r[r > 0], r[r < 0]
+        curve = (1 + r / 100).cumprod()
+        dd = (curve / curve.cummax() - 1).min() * 100
+        row = dict(zip(group_cols, keys))
+        row.update({
+            "Trades": len(g),
+            "Win Rate %": round((r > 0).mean() * 100, 2),
+            "Avg Net Return %": round(r.mean(), 3),
+            "Median Net Return %": round(r.median(), 3),
+            "Profit Factor": round(win.sum() / abs(loss.sum()), 3) if len(loss) else float("inf"),
+            "Avg Net R": round(g["Net R"].mean(), 3),
+            "T1 Hit Rate %": round(g["T1 Hit"].mean() * 100, 2),
+            "Avg Holding Days": round(g["Holding Days"].mean(), 1),
+            "Sequential Drawdown %": round(dd, 2),
+        })
+        out.append(row)
     return pd.DataFrame(out)
-
 
 def main():
     OUT.mkdir(exist_ok=True)
@@ -152,18 +204,27 @@ def main():
         print(f"Downloaded {i}/{len(symbols)}: {sym}")
         if i<len(symbols): time.sleep(DELAY)
     snaps=rank_snapshots(data); trades=[]
+    exit_models = ("EMA20_2CLOSE", "SMA50_2CLOSE", "RSI14_BELOW_50_2CLOSE", "EMA20_OR_RSI50")
     for sym,d in data.items():
-        last_exit={m:-1 for m in METHODS}
+        last_exit={(m,e):-1 for m in METHODS for e in exit_models}
         for i in range(250,len(d)-1):
             p=d.iloc[i].date.to_period("M")-1; leader=snaps.get(p,{}).get(sym)
             if not leader or leader["r6"]<=0 or leader["r12"]<=0: continue
             for method in METHODS:
-                if i<=last_exit[method] or not trigger(method,d.iloc[i]): continue
-                t=simulate(sym,method,d,i,leader)
-                if t:
-                    trades.append(t)
-                    last_exit[method]=int(d.index[d.date==t["Exit Date"]][0])
-    td=pd.DataFrame(trades); sm=summary(td)
+                if not trigger(method,d.iloc[i]): continue
+                for exit_model in exit_models:
+                    key=(method,exit_model)
+                    if i<=last_exit[key]: continue
+                    t=simulate(sym,method,exit_model,d,i,leader)
+                    if t:
+                        trades.append(t)
+                        last_exit[key]=int(d.index[d.date==t["Exit Date"]][0])
+    td=pd.DataFrame(trades)
+    sm=summary(td,["Method","Exit Model"])
+    if not td.empty:
+        td["Signal Year"] = pd.to_datetime(td["Signal Date"]).dt.year
+        yearly=summary(td,["Method","Exit Model","Signal Year"])
+        yearly.to_csv(OUT/"yearly_summary.csv",index=False)
     td.to_csv(OUT/"trades.csv",index=False); sm.to_csv(OUT/"summary.csv",index=False)
     pd.DataFrame(errors).to_csv(OUT/"data_errors.csv",index=False)
     (OUT/"methodology.txt").write_text(
@@ -173,7 +234,7 @@ def main():
       "BREAKOUT_20D: prior 20-session high plus 1.5x prior 20-session volume. "
       "PULLBACK_20DMA: bullish close within 3% of 20DMA and above 50DMA. "
       "CONTINUATION_10D: 10-session consolidation range <=12%, close above prior 10-session high, volume >=1.2x prior 20-session average. "
-      "Entry next session open; initial stop 2 ATR(14); sell 50% at +2R; move runner stop to breakeven; runner exits after two closes below EMA20 or 120 sessions. "
+      "Entry next session open; initial stop 2 ATR(14); sell 50% at +2R; move runner stop to breakeven. Compare runner exits: two closes below EMA20, two closes below SMA50, two RSI14 closes below 50, or EMA20/RSI combined. Maximum hold 120 sessions. "
       "Conservative stop-first OHLC handling; estimated round-trip cost 0.25%. Sequential trade drawdown is not portfolio drawdown. "
       "No concurrent portfolio, taxes, market impact, liquidity constraints, or historical constituent reconstruction. Do not treat as proof of future performance.\n",
       encoding="utf-8")
