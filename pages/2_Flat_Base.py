@@ -11,6 +11,7 @@ from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from flat_base_quality_engine import detect_flat_base_quality
 from flat_base_ranking import build_ranked_watchlists
+from ui_theme import apply_dashboard_theme
 
 
 # ==========================================
@@ -31,17 +32,13 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("📊 Flat Base Scanner")
-st.caption(
-    "Independent Swing & Positional research scanner | "
-    "Flat Base quality + breakout confirmation"
-)
+apply_dashboard_theme()
 
-st.info(
-    "Research scanner only. No automatic order placement. "
-    "BUY and STRONG WATCH are rule-based classifications, "
-    "not guaranteed probabilities of profit."
-)
+st.title("📊 Flat Base")
+st.caption("Swing & Positional · Long-base consolidation and breakout research")
+
+with st.expander("About this scanner", expanded=False):
+    st.write("Research scanner only. No automatic order placement. BUY and STRONG WATCH are rule-based classifications, not guaranteed probabilities of profit.")
 
 
 # ==========================================
