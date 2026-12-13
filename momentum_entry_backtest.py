@@ -217,7 +217,9 @@ def main():
     universe=get_nifty200_stocks()
     nfo=pd.DataFrame(kite.instruments("NFO"))
     eligible=set(nfo.loc[nfo.instrument_type.astype(str).str.upper().eq("FUT"),"name"].astype(str).str.upper())
-    symbols=[s for s in universe if s.upper() in eligible]
+    # Download the full Nifty 200 for market breadth; only current F&O-eligible names are traded in the simulated portfolio.
+    symbols=list(universe)
+    trade_symbols={s for s in symbols if s.upper() in eligible}
     data,errors={},[]
     for i,sym in enumerate(symbols,1):
         try:
@@ -231,11 +233,23 @@ def main():
         if i<len(symbols): time.sleep(DELAY)
     snaps=rank_snapshots(data); trades=[]; horizon_rows=[]
     exit_models = ("EMA20_2CLOSE", "SMA50_2CLOSE", "RSI14_BELOW_50_2CLOSE", "EMA20_OR_RSI50", "SUPERTREND_10_2")
+    breadth_filters=(None,40,50,60)
+    # Equal-weight breadth: share of available Nifty 200 stocks above 50DMA with a rising 50DMA.
+    breadth_parts=[]
+    for bsym,bd in data.items():
+        healthy=(bd.close>bd.ma50)&(bd.ma50>bd.ma50.shift(20))
+        breadth_parts.append(pd.Series(healthy.to_numpy(dtype=float),index=pd.to_datetime(bd.date),name=bsym))
+    breadth_frame=pd.concat(breadth_parts,axis=1) if breadth_parts else pd.DataFrame()
+    breadth_count=breadth_frame.notna().sum(axis=1) if not breadth_frame.empty else pd.Series(dtype=float)
+    breadth_pct=(breadth_frame.sum(axis=1,min_count=1)/breadth_count.replace(0,np.nan)*100) if not breadth_frame.empty else pd.Series(dtype=float)
+    breadth_pct=breadth_pct[breadth_count>=100]
     for sym,d in data.items():
-        last_exit={(m,e):-1 for m in METHODS for e in exit_models}
+        if sym not in trade_symbols: continue
+        last_exit={(m,e,bf):-1 for m in METHODS for e in exit_models for bf in breadth_filters}
         for i in range(250,len(d)-1):
             p=d.iloc[i].date.to_period("M")-1; leader=snaps.get(p,{}).get(sym)
             if not leader or leader["r6"]<=0 or leader["r12"]<=0: continue
+            breadth_value=breadth_pct.get(pd.Timestamp(d.iloc[i].date),np.nan)
             for method in METHODS:
                 if not trigger(method,d.iloc[i],d.iloc[i-1].rsi14): continue
                 # Fixed forward horizons measure whether selected leaders sustain momentum. Signals are overlapping observations, not independent portfolio trades.
@@ -254,15 +268,19 @@ def main():
                                     "Max Upside %": (float(future.high.max())/entry_px-1)*100,
                                     "Max Drawdown %": (float(future.low.min())/entry_px-1)*100
                                 })
-                for exit_model in exit_models:
-                    key=(method,exit_model)
-                    if i<=last_exit[key]: continue
-                    t=simulate(sym,method,exit_model,d,i,leader)
-                    if t:
-                        trades.append(t)
-                        last_exit[key]=int(d.index[d.date==t["Exit Date"]][0])
+                for breadth_filter in breadth_filters:
+                    if breadth_filter is not None and (not np.isfinite(breadth_value) or breadth_value < breadth_filter): continue
+                    for exit_model in exit_models:
+                        key=(method,exit_model,breadth_filter)
+                        if i<=last_exit[key]: continue
+                        t=simulate(sym,method,exit_model,d,i,leader)
+                        if t:
+                            t["Breadth Filter %"]="NONE" if breadth_filter is None else breadth_filter
+                            t["Market Breadth %"]=round(float(breadth_value),2) if np.isfinite(breadth_value) else np.nan
+                            trades.append(t)
+                            last_exit[key]=int(d.index[d.date==t["Exit Date"]][0])
     td=pd.DataFrame(trades)
-    sm=summary(td,["Method","Exit Model"])
+    sm=summary(td,["Method","Breadth Filter %","Exit Model"])
     hd=pd.DataFrame(horizon_rows)
     if not hd.empty:
         hs=hd.groupby(["Method","Horizon"]).agg(
@@ -281,12 +299,13 @@ def main():
         hs.to_csv(OUT/"horizon_summary.csv",index=False)
     if not td.empty:
         td["Signal Year"] = pd.to_datetime(td["Signal Date"]).dt.year
-        yearly=summary(td,["Method","Exit Model","Signal Year"])
+        yearly=summary(td,["Method","Breadth Filter %","Exit Model","Signal Year"])
         yearly.to_csv(OUT/"yearly_summary.csv",index=False)
     td.to_csv(OUT/"trades.csv",index=False); sm.to_csv(OUT/"summary.csv",index=False)
     pd.DataFrame(errors).to_csv(OUT/"data_errors.csv",index=False)
     (OUT/"methodology.txt").write_text(
-      "Research only. Current Nifty 200 constituents and current F&O eligibility are applied to all historical dates (survivorship/constituent bias). "
+      "Research only. Current Nifty 200 constituents and current F&O eligibility are applied to all historical dates (survivorship/constituent bias). Full current Nifty 200 history estimates breadth; simulated entries are restricted to current F&O-eligible names. "
+      "Breadth variants: no filter, or require at least 40%, 50%, or 60% of available Nifty 200 names to close above 50DMA while 50DMA is above its value 20 sessions earlier. Breadth is measured after the signal-day close; entry remains next-session open. At least 100 stocks must have valid breadth data. "
       "Monthly top-30 cohort uses month-end 6M/12M returns divided by one-year annualised daily log-return volatility, then cross-sectional z-scores. "
       "Daily signals require positive 6M/12M returns and close>20DMA>50DMA>200DMA with rising 50DMA. "
       "BREAKOUT_20D: prior 20-session high plus 1.5x prior 20-session volume. "
