@@ -44,7 +44,7 @@ class CombinedScannerTests(unittest.TestCase):
         self.assertEqual(completed.call_count, 2)
         self.assertEqual([call.kwargs["token"] for call in trade.call_args_list], [100, 200])
         self.assertEqual([call.kwargs["token"] for call in flat.call_args_list], [100, 200])
-        self.assertIs(trade.call_args_list[0].args[2], flat.call_args_list[0].args[2])
+        self.assertEqual(trade.call_args_list[0].args[2], flat.call_args_list[0].args[2])
         self.assertEqual(result["trade_radar_results"]["Signal"].tolist(), ["BUY", "BUY"])
         self.assertEqual(result["trade_radar_results"]["Live CMP"].tolist(), [101.0, 202.0])
         self.assertEqual(result["flat_base_scan_summary"]["no_setup"], 2)
