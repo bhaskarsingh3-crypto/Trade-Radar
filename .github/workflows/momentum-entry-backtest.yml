@@ -2,6 +2,12 @@ name: Momentum Entry Route Historical Comparison
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - research/momentum-entry-backtest
+    paths:
+      - momentum_entry_backtest.py
+      - .github/workflows/momentum-entry-backtest.yml
 
 permissions:
   contents: read
