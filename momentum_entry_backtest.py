@@ -238,7 +238,7 @@ def main():
             if not leader or leader["r6"]<=0 or leader["r12"]<=0: continue
             for method in METHODS:
                 if not trigger(method,d.iloc[i],d.iloc[i-1].rsi14): continue
-                # Fixed forward horizons measure whether selected leaders sustain momentum.
+                # Fixed forward horizons measure whether selected leaders sustain momentum. Signals are overlapping observations, not independent portfolio trades.
                 horizon_entry = i + 1
                 if horizon_entry < len(d):
                     entry_px = float(d.iloc[horizon_entry].open)
