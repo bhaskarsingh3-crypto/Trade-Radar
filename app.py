@@ -1,153 +1,34 @@
 import streamlit as st
-import pandas as pd
 
-from zerodha_data import connect_zerodha
-from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
 
-st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Trading Dashboard", page_icon="📊", layout="wide")
 apply_dashboard_theme()
 
-st.title("📊 Daily Overview")
-st.caption("Your daily market dashboard · Trade Radar · Flat Base · Momentum Monitor")
+st.title("📊 Trading Dashboard")
+st.caption("Choose a scanner and run it independently.")
 
-with st.container(border=True):
-    st.subheader("One scan. Three independent strategies.")
-    st.write(
-        "Run the combined scan to refresh all three research engines using shared "
-        "historical data. Each scanner keeps its own existing calculations and rules."
-    )
-    left, right = st.columns([2, 1])
-    with left:
-        st.caption("Nifty 200 coverage · Current F&O universe for Momentum · Completed candles")
-    with right:
-        st.caption("Research only · No automatic orders")
-    if st.button("🚀  Run Scan All", type="primary", use_container_width=True):
-        kite, profile = connect_zerodha()
-        if kite is None:
-            st.error(
-                "Zerodha is not connected or the access token has expired. "
-                "Open Trade Radar, complete the Zerodha login/token update, then return here."
-            )
-        else:
-            progress = st.progress(0)
-            status = st.empty()
-            try:
-                results = run_all_scanners(
-                    kite,
-                    progress_callback=progress.progress,
-                    status_callback=status.write
-                )
-                # Publish the completed snapshot only after all three engines finish.
-                for key, value in results.items():
-                    st.session_state[key] = value
-                st.session_state["combined_scan_complete"] = True
-                status.success(
-                    f"All scanners completed for {results['stocks_count']} Nifty 200 stocks."
-                )
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Combined scan stopped: {exc}")
-                st.warning(
-                    "The previous completed results, if any, have been retained. "
-                    "Check Zerodha connectivity and try again."
-                )
+st.info(
+    "Each scanner runs separately and displays its own latest results. "
+    "No combined scan is run from this page. No automatic orders are placed."
+)
 
-trade_df = st.session_state.get("trade_radar_results")
-trade_time = st.session_state.get("trade_radar_scan_time")
-trade_count = st.session_state.get("trade_radar_stocks_count")
-flat_summary = st.session_state.get("flat_base_scan_summary", {})
-flat_time = flat_summary.get("scan_time") if isinstance(flat_summary, dict) else None
-flat_count = flat_summary.get("scanned") if isinstance(flat_summary, dict) else None
-flat_swing = st.session_state.get("flat_base_swing", pd.DataFrame())
-flat_positional = st.session_state.get("flat_base_positional", pd.DataFrame())
-momentum_df = st.session_state.get("momentum_results")
-momentum_time = st.session_state.get("momentum_scan_time")
+left, middle, right = st.columns(3)
 
-def safe_len(value):
-    return len(value) if isinstance(value, (pd.DataFrame, list, tuple)) else 0
-
-trade_buy = int((trade_df.get("Signal", pd.Series(dtype=str)) == "BUY").sum()) if isinstance(trade_df, pd.DataFrame) else 0
-trade_watch = int((trade_df.get("Signal", pd.Series(dtype=str)) == "STRONG WATCH").sum()) if isinstance(trade_df, pd.DataFrame) else 0
-trade_errors = int((trade_df.get("Signal", pd.Series(dtype=str)) == "ERROR").sum()) if isinstance(trade_df, pd.DataFrame) else 0
-flat_total = safe_len(flat_swing) + safe_len(flat_positional)
-flat_errors = flat_summary.get("errors", 0) if isinstance(flat_summary, dict) else 0
-momentum_counts = momentum_df.get("Status", pd.Series(dtype=str)).value_counts() if isinstance(momentum_df, pd.DataFrame) else pd.Series(dtype=int)
-momentum_ready = int(momentum_counts.get("READY TO BUY", 0))
-momentum_near = int(momentum_counts.get("NEAR BUY", 0))
-momentum_leaders = int(momentum_counts.get("STRONGEST MOMENTUM", 0))
-momentum_weak = int(momentum_counts.get("TREND WEAKENING", 0))
-
-st.divider()
-st.subheader("Latest scan snapshot")
-st.caption("A quick view of the most recent results available in this Streamlit session.")
-
-c1, c2, c3, c4 = st.columns(4)
-with c1:
-    st.metric("Trade Radar BUY", trade_buy if isinstance(trade_df, pd.DataFrame) else "—")
-with c2:
-    st.metric("Trade Radar Strong Watch", trade_watch if isinstance(trade_df, pd.DataFrame) else "—")
-with c3:
-    st.metric("Flat Base opportunities", flat_total if isinstance(flat_summary, dict) and flat_summary else "—")
-with c4:
-    st.metric("Momentum leaders", momentum_leaders if isinstance(momentum_df, pd.DataFrame) else "—")
-
-st.subheader("Your scanners")
-a, b, c = st.columns(3)
-
-with a:
+with left:
     with st.container(border=True):
         st.markdown("### 📈 Trade Radar")
-        st.caption("Swing & positional trend setups")
-        if isinstance(trade_df, pd.DataFrame) and trade_time:
-            st.metric("Stocks scanned", trade_count if trade_count is not None else "—")
-            x, y = st.columns(2)
-            x.metric("BUY", trade_buy)
-            y.metric("STRONG WATCH", trade_watch)
-            st.caption(f"{trade_errors} data errors · Last scan: {trade_time}")
-        else:
-            st.info("No Trade Radar results in this session yet.")
-        st.page_link("pages/1_Trade_Radar.py", label="Open Trade Radar", icon="↗")
+        st.write("Swing and positional setups based on trend, EMA20 and price action.")
+        st.page_link("pages/1_Trade_Radar.py", label="Open Trade Radar", icon="↗", use_container_width=True)
 
-with b:
+with middle:
     with st.container(border=True):
         st.markdown("### 🧱 Flat Base")
-        st.caption("Long-base consolidation and breakout setups")
-        if isinstance(flat_summary, dict) and flat_summary:
-            st.metric("Stocks scanned", flat_count if flat_count is not None else "—")
-            x, y = st.columns(2)
-            x.metric("Swing", safe_len(flat_swing))
-            y.metric("Positional", safe_len(flat_positional))
-            st.caption(f"{flat_errors} data errors · Last scan: {flat_time or 'Not available'}")
-        else:
-            st.info("No Flat Base results in this session yet.")
-        st.page_link("pages/2_Flat_Base.py", label="Open Flat Base", icon="↗")
+        st.write("Swing and positional flat-base consolidation and breakout setups.")
+        st.page_link("pages/2_Flat_Base.py", label="Open Flat Base", icon="↗", use_container_width=True)
 
-with c:
+with right:
     with st.container(border=True):
         st.markdown("### 🚀 Momentum Monitor")
-        st.caption("Relative strength and sustained market leaders")
-        if isinstance(momentum_df, pd.DataFrame) and momentum_time:
-            st.metric("Stocks in monitor", len(momentum_df))
-            x, y = st.columns(2)
-            x.metric("Ready / Near", momentum_ready + momentum_near)
-            y.metric("Trend weakening", momentum_weak)
-            st.caption(f"{momentum_leaders} strongest leaders · Last scan: {momentum_time}")
-        else:
-            st.info("No Momentum results in this session yet.")
-        st.page_link("pages/3_Momentum_Monitor.py", label="Open Momentum Monitor", icon="↗")
-
-if st.session_state.get("combined_scan_complete"):
-    st.success("Latest combined scan completed. Each strategy's own rules and category logic remain separate.")
-
-with st.expander("How the combined scan works"):
-    st.write(
-        "The combined scan reuses one 1900-calendar-day download per Nifty 200 stock. "
-        "Trade Radar receives only its original 400-calendar-day window; Flat Base and "
-        "Momentum receive their original 1900-day window. Current F&O eligibility is "
-        "checked from Zerodha's NFO instrument master."
-    )
-    st.caption(
-        "Results are held in this Streamlit session. A server restart or new session can clear them. "
-        "No orders are placed automatically."
-    )
+        st.write("Relative strength, momentum leaders and weakening trends.")
+        st.page_link("pages/3_Momentum_Monitor.py", label="Open Momentum Monitor", icon="↗", use_container_width=True)
