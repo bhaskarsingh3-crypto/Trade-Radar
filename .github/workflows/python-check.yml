@@ -23,7 +23,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install pandas numpy
+        run: pip install -r requirements.txt
 
       - name: Check Python syntax
         run: |
@@ -53,3 +53,6 @@ jobs:
 
       - name: Test Flat Base backtest module
         run: python test_flat_base_backtest.py
+
+      - name: Test Momentum Monitor page load
+        run: python test_momentum_monitor.py
