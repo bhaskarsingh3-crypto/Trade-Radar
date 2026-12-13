@@ -119,6 +119,8 @@ def calculate_stock_metrics(symbol, daily):
     if anchor_rows.empty:
         return None, "Month-end volatility anchor unavailable"
     anchor_date = anchor_rows.max()
+    if data["date"].min() > anchor_date - pd.DateOffset(years=1):
+        return None, "Less than one year of listing/history at momentum cut-off"
     close_to_anchor = data.loc[data["date"] <= anchor_date, "close"].astype(float)
     log_returns = np.log(close_to_anchor / close_to_anchor.shift(1)).dropna().tail(VOLATILITY_DAYS)
     if len(log_returns) < VOLATILITY_DAYS:
@@ -179,7 +181,7 @@ def build_momentum_ranking(rows):
         std = df[source].std(ddof=0)
         df[target] = 0.0 if not np.isfinite(std) or std == 0 else (
             (df[source] - mean) / std
-        ).clip(-3, 3)
+        )
 
     combined_z = 0.5 * df["Z 6M"] + 0.5 * df["Z 12M"]
     df["Weighted Average Z"] = combined_z
@@ -253,7 +255,7 @@ if st.button("Load Nifty 200 universe"):
 
 symbols = st.session_state.get("momentum_universe", [])
 if symbols:
-    st.caption(f"{len(symbols)} symbols ready for scanning.")
+    st.caption(f"{len(symbols)} Nifty 200 symbols loaded. F&O eligibility is checked from Zerodha's current NFO instrument master when the scan starts.")
 else:
     st.caption("Load the Nifty 200 universe to begin.")
 
@@ -261,8 +263,8 @@ st.caption(
     "Scoring follows the published NSE Nifty200 Momentum 30 formula: month-end "
     "6M and 12M returns divided by one-year annualised daily log-return volatility; "
     "cross-sectional z-scores combined 50/50 and converted to a Normalized Momentum "
-    "Score. This page ranks the top 30 but does not replicate official weights, "
-    "eligibility checks or semi-annual buffer/reconstitution."
+    "Score. Current Nifty 200 F&O eligibility and one-year history are checked. "
+    "This is a daily monitoring rank, not an official index reconstitution or weight calculation."
 )
 
 scan_clicked = st.button(
@@ -282,7 +284,28 @@ if scan_clicked:
         progress = st.progress(0)
         status = st.empty()
 
-        for i, symbol in enumerate(symbols, start=1):
+        try:
+            nfo_master = pd.DataFrame(kite.instruments("NFO"))
+            required_nfo = {"name", "instrument_type"}
+            if not required_nfo.issubset(nfo_master.columns):
+                raise ValueError("NFO instrument master is missing underlying or instrument type fields")
+            fno_symbols = set(
+                nfo_master.loc[
+                    nfo_master["instrument_type"].astype(str).str.upper().eq("FUT"),
+                    "name"
+                ].astype(str).str.strip().str.upper()
+            )
+            eligible_symbols = [s for s in symbols if s in fno_symbols]
+        except Exception as exc:
+            st.error(f"Could not verify NSE F&O eligibility. Scan stopped rather than using an incomplete universe: {exc}")
+            eligible_symbols = []
+
+        if not eligible_symbols:
+            st.error("No eligible Nifty 200 F&O underlyings were found. Check Zerodha's NFO instrument master.")
+        else:
+            st.info(f"Applying NSE-style eligibility: {len(eligible_symbols)} current Nifty 200 F&O underlyings. Each stock must also have at least one year of history at the momentum cut-off.")
+
+        for i, symbol in enumerate(eligible_symbols, start=1):
             status.write(f"Scanning {symbol} ({i}/{len(symbols)})...")
             try:
                 token = get_instrument_token(kite, symbol)
@@ -308,8 +331,8 @@ if scan_clicked:
             except Exception as exc:
                 errors.append({"Symbol": symbol, "Error": str(exc)})
 
-            progress.progress(i / len(symbols))
-            if i < len(symbols):
+            progress.progress(i / len(eligible_symbols))
+            if i < len(eligible_symbols):
                 time.sleep(REQUEST_DELAY_SECONDS)
 
         ranked = build_momentum_ranking(metrics)
@@ -360,8 +383,9 @@ st.divider()
 st.caption(
     "Method reference: NSE Indices, Methodology Document for Equity Indices "
     "(March 2026), Nifty200 Momentum 30. Scores use month-end observations and "
-    "the published 1-year daily-volatility formula. This is a monitoring approximation: "
-    "it does not yet apply all NSE eligibility filters, free-float market-cap weights, "
-    "stock caps, corporate-action adjustments or June/December rank-buffer rules. "
-    "Historical results do not guarantee future returns."
+    "the published 1-year daily-volatility formula. The monitor applies current F&O "
+    "underlying eligibility and a one-year history check, but does not calculate official "
+    "free-float weights, stock caps, corporate-action adjustments, or June/December "
+    "rank-buffer reconstitution. Zerodha historical closes may not match NSE's official "
+    "corporate-action-adjusted index data exactly. Historical results do not guarantee future returns."
 )
