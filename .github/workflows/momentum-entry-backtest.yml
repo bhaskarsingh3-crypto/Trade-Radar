@@ -23,8 +23,8 @@ jobs:
         run: python -m py_compile momentum_entry_backtest.py zerodha_data.py instruments.py universe.py
       - name: Run historical comparison
         env:
-          ZERODHA_API_KEY: \${{ secrets.ZERODHA_API_KEY }}
-          ZERODHA_ACCESS_TOKEN: \${{ secrets.ZERODHA_ACCESS_TOKEN }}
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
         run: python momentum_entry_backtest.py
       - name: Upload results
         if: always()
