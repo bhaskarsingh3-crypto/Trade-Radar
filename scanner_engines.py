@@ -149,8 +149,9 @@ def keep_completed_daily_candles(daily):
     return daily
 
 
-def scan_trade_radar_stock(kite, symbol, candles=None):
-    token = get_instrument_token(kite, symbol)
+def scan_trade_radar_stock(kite, symbol, candles=None, token=None):
+    if token is None:
+        token = get_instrument_token(kite, symbol)
 
     if not token:
         raise ValueError("Instrument token not found")
@@ -709,9 +710,10 @@ def remove_incomplete_today_candle(candles):
     )
 
 
-def scan_flat_base_stock(kite, symbol, candles=None):
+def scan_flat_base_stock(kite, symbol, candles=None, token=None):
 
-    token = get_instrument_token(kite, symbol)
+    if token is None:
+        token = get_instrument_token(kite, symbol)
 
     if token is None:
         raise ValueError("NSE instrument token not found")
