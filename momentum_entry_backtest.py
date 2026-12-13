@@ -1,6 +1,8 @@
 """Research-only comparison of momentum entry methods."""
 import time
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 from zerodha_data import connect_zerodha, get_historical_data
@@ -21,6 +23,9 @@ def prepare(candles):
     if d["date"].dt.tz is not None:
         d["date"] = d["date"].dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
     d = d.dropna(subset=["date"]).sort_values("date").drop_duplicates("date").reset_index(drop=True)
+    now = datetime.now(ZoneInfo("Asia/Kolkata"))
+    if now.strftime("%H:%M") < "15:45":
+        d = d[d["date"].dt.normalize() < pd.Timestamp(now.date())].reset_index(drop=True)
     for c in ("open", "high", "low", "close", "volume"):
         d[c] = pd.to_numeric(d[c], errors="coerce")
     d = d.dropna(subset=["open", "high", "low", "close", "volume"])
