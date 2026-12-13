@@ -20,7 +20,6 @@ LOOKBACK_6M_MONTHS = 6
 LOOKBACK_12M_MONTHS = 12
 VOLATILITY_DAYS = 252
 TOP_LEADERS = 30
-MAX_CATEGORY_ROWS = 3
 
 
 st.set_page_config(
@@ -275,7 +274,7 @@ def show_table(df):
 
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
-        "12M Return %", "Momentum Score", "50 DMA", "200 DMA",
+        "12M Return %", "Momentum Score", "20 DMA", "50 DMA", "200 DMA",
         "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
