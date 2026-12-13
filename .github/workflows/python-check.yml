@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - "ui/**"
   pull_request:
     branches:
       - main
@@ -27,6 +28,7 @@ jobs:
 
       - name: Check Python syntax
         run: |
+          python -m compileall -q pages scanner_engines.py combined_scanner.py
           python -m py_compile \
             swing_backtest.py \
             test_swing_backtest.py \
