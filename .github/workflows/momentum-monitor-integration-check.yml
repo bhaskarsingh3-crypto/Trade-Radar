@@ -1,0 +1,25 @@
+name: Momentum Monitor Integration Check
+on:
+  push:
+    branches:
+      - integration/momentum-monitor-position-tracker
+    paths:
+      - "pages/3_Momentum_Monitor.py"
+      - "momentum_entry_backtest.py"
+      - "nifty200_rejection_audit.py"
+      - ".github/workflows/momentum-monitor-integration-check.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install app dependencies
+        run: pip install numpy pandas streamlit kiteconnect requests
+      - name: Compile changed Python modules
+        run: python -m py_compile pages/3_Momentum_Monitor.py momentum_entry_backtest.py nifty200_rejection_audit.py zerodha_data.py instruments.py universe.py supertrend.py ui_theme.py
