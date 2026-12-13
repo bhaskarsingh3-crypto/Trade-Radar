@@ -29,21 +29,29 @@ REQUEST_DELAY_SECONDS = 0.40
 def run_all_scanners(kite, progress_callback=None, status_callback=None):
     """Run Trade Radar, Flat Base and Momentum using one 1900-day fetch per Nifty 200 stock."""
     symbols = get_nifty200_stocks()
-    nfo = pd.DataFrame(kite.instruments("NFO"))
-    required = {"name", "instrument_type"}
-    if not required.issubset(nfo.columns):
-        raise ValueError("Zerodha NFO instrument master is missing required fields")
-
-    fno_symbols = set(
-        nfo.loc[
-            nfo["instrument_type"].astype(str).str.upper().eq("FUT"),
-            "name"
-        ].astype(str).str.strip().str.upper()
-    )
+    fno_symbols = set()
+    fno_error = None
+    try:
+        nfo = pd.DataFrame(kite.instruments("NFO"))
+        required = {"name", "instrument_type"}
+        if not required.issubset(nfo.columns):
+            raise ValueError("Zerodha NFO instrument master is missing required fields")
+        fno_symbols = set(
+            nfo.loc[
+                nfo["instrument_type"].astype(str).str.upper().eq("FUT"),
+                "name"
+            ].astype(str).str.strip().str.upper()
+        )
+    except Exception as exc:
+        # Trade Radar and Flat Base can still complete; Momentum must not
+        # silently substitute an incomplete F&O universe.
+        fno_error = str(exc)
 
     trade_rows, trade_errors = [], []
     flat_frames, flat_errors = [], []
     momentum_rows, momentum_errors = [], []
+    if fno_error:
+        momentum_errors.append({"Symbol": "UNIVERSE", "Error": f"F&O eligibility unavailable: {fno_error}"})
     total = len(symbols)
 
     trade_start = date.today() - timedelta(days=400)
@@ -81,7 +89,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             except Exception as exc:
                 flat_errors.append({"Symbol": symbol, "Error": str(exc)})
 
-            if symbol in fno_symbols:
+            if symbol in fno_symbols and not fno_error:
                 try:
                     momentum_daily = completed_daily_data(candles)
                     if momentum_daily.empty:
@@ -99,7 +107,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             message = str(exc)
             trade_errors.append({"Symbol": symbol, "Error": message})
             flat_errors.append({"Symbol": symbol, "Error": message})
-            if symbol in fno_symbols:
+            if symbol in fno_symbols and not fno_error:
                 momentum_errors.append({"Symbol": symbol, "Error": message})
 
         if progress_callback:
