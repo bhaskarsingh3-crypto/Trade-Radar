@@ -1,0 +1,38 @@
+name: Nifty 200 Leader Rejection Audit
+on:
+  push:
+    branches:
+      - research/momentum-entry-backtest
+    paths:
+      - nifty200_rejection_audit.py
+      - .github/workflows/nifty200-rejection-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/momentum-entry-backtest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Syntax check
+        run: python -m py_compile nifty200_rejection_audit.py zerodha_data.py instruments.py universe.py
+      - name: Reconstruct Nifty 200 rejection history
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python nifty200_rejection_audit.py
+      - name: Upload audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nifty200-leader-rejection-audit
+          path: nifty200_rejection_audit/
+          if-no-files-found: warn
