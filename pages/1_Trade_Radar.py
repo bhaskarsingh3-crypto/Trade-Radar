@@ -836,6 +836,24 @@ def get_scan_store():
 
 scan_store = get_scan_store()
 
+# Hydrate the legacy Trade Radar dashboard from the unified Scan All snapshot.
+# This keeps the detailed page useful after running Scan All on the home page.
+if st.session_state.get("trade_radar_results") is not None:
+    scan_store["results"] = st.session_state["trade_radar_results"]
+    scan_store["stocks_count"] = st.session_state.get("trade_radar_stocks_count", 0)
+    scan_store["scan_time"] = st.session_state.get("trade_radar_scan_time")
+    if "Data Date" in scan_store["results"].columns:
+        _valid_dates = pd.to_datetime(
+            scan_store["results"]["Data Date"], errors="coerce"
+        ).dropna()
+        scan_store["data_date"] = (
+            _valid_dates.max().strftime("%d-%m-%Y")
+            if not _valid_dates.empty else "Unavailable"
+        )
+    scan_store["error_count"] = int(
+        (scan_store["results"].get("Signal", pd.Series(dtype=str)) == "ERROR").sum()
+    )
+
 st.divider()
 st.subheader("Combined 200-Stock Scanner")
 
@@ -889,13 +907,13 @@ if st.button("Run Combined Scanner / Scan Again", key="combined_scanner"):
             ).reset_index(drop=True)
 
             scan_store["results"] = results_df
-            st.session_state["trade_radar_results"] = results_df
-            st.session_state["trade_radar_scan_time"] = scan_store["scan_time"]
-            st.session_state["trade_radar_stocks_count"] = scan_store["stocks_count"]
             scan_store["stocks_count"] = len(stocks)
             scan_store["scan_time"] = pd.Timestamp.now(
                 tz="Asia/Kolkata"
             ).strftime("%d-%m-%Y %I:%M:%S %p")
+            st.session_state["trade_radar_results"] = results_df
+            st.session_state["trade_radar_scan_time"] = scan_store["scan_time"]
+            st.session_state["trade_radar_stocks_count"] = scan_store["stocks_count"]
 
             if "Data Date" in results_df.columns:
                 valid_dates = pd.to_datetime(
