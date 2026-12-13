@@ -532,6 +532,17 @@ if scan_clicked:
                 ].astype(str).str.strip().str.upper()
             )
             eligible_symbols = [s for s in symbols if s in fno_symbols]
+            # Continue tracking held positions even after a stock leaves the current
+            # F&O/Nifty 200 scan universe; holdings are never dropped from monitoring.
+            held = st.session_state.get("tracked_positions", pd.DataFrame())
+            held_symbols = []
+            if held is not None and not held.empty and "Symbol" in held.columns:
+                held_symbols = [
+                    str(value).strip().upper()
+                    for value in held["Symbol"].dropna().tolist()
+                    if str(value).strip()
+                ]
+            eligible_symbols = list(dict.fromkeys(eligible_symbols + held_symbols))
         except Exception as exc:
             st.error(f"Could not verify NSE F&O eligibility. Scan stopped rather than using an incomplete universe: {exc}")
             eligible_symbols = []
@@ -539,7 +550,7 @@ if scan_clicked:
         if not eligible_symbols:
             st.error("No eligible Nifty 200 F&O underlyings were found. Check Zerodha's NFO instrument master.")
         else:
-            st.info(f"Applying NSE-style eligibility: {len(eligible_symbols)} current Nifty 200 F&O underlyings. Each stock must also have at least one year of history at the momentum cut-off.")
+            st.info(f"Scanning {len(eligible_symbols)} symbols: current Nifty 200 F&O candidates plus any manually tracked holdings (which remain monitored even if they leave the scanner universe).")
 
         for i, symbol in enumerate(eligible_symbols, start=1):
             status.write(f"Scanning {symbol} ({i}/{len(eligible_symbols)})...")
