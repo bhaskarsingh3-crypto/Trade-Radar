@@ -6,6 +6,14 @@ from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
 
 st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
+
+# Zerodha redirects to the app root. Route its callback to Trade Radar
+# and preserve the request token so the Trade Radar page can exchange it.
+if st.query_params.get("request_token"):
+    st.switch_page(
+        "pages/1_Trade_Radar.py",
+        query_params=st.query_params.to_dict()
+    )
 apply_dashboard_theme()
 
 st.title("📊 Daily Overview")
