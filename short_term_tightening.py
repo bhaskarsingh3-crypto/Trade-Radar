@@ -80,7 +80,7 @@ def detect_short_term_tightening(daily_df):
     distance_to_pivot_pct = (pivot - close) / pivot * 100
     near_pivot = 0.0 <= distance_to_pivot_pct <= 3.0
 
-    prior_volume = float(df["Volume"].iloc[-15:-5].mean())
+    prior_volume = float(prior["Volume"].mean())
     recent_volume = float(recent["Volume"].mean())
     volume_contraction_pct = (
         (1 - recent_volume / prior_volume) * 100 if prior_volume > 0 else np.nan
