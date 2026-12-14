@@ -33,7 +33,7 @@ class TestShortTermTightening(unittest.TestCase):
         base = float(df["Close"].iloc[-16])
         for i in range(len(df) - 15, len(df)):
             offset = i - (len(df) - 15)
-            c = base + 1.0 + 0.05 * offset
+            c = base + 7.5 + 0.05 * offset
             df.loc[i, ["Open", "High", "Low", "Close"]] = [
                 c - 0.05, c + 0.15, c - 0.15, c
             ]
