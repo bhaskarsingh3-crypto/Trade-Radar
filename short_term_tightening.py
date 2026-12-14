@@ -92,7 +92,7 @@ def detect_short_term_tightening(daily_df):
         and width_contraction_pct >= 20
         and range_contraction_pct >= 15
         and volume_contraction_pct >= 5
-        and near_pivot
+        and (near_pivot or breakout_confirmed)
     ):
         return None
 
