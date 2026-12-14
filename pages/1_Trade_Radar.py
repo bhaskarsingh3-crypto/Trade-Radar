@@ -80,7 +80,11 @@ def process_login():
 
 connected = False
 
-if access_token:
+# Always exchange a fresh Zerodha callback token first, even if an older
+# access token happens to remain valid in Streamlit Secrets.
+if request_token:
+    process_login()
+elif access_token:
     try:
         kite.set_access_token(access_token)
         kite.profile()
@@ -88,15 +92,9 @@ if access_token:
         st.success("Zerodha Connected!")
     except Exception:
         st.warning("Your saved access token is invalid or expired.")
-        if request_token:
-            process_login()
-        else:
-            show_login_button()
-else:
-    if request_token:
-        process_login()
-    else:
         show_login_button()
+else:
+    show_login_button()
 
 
 def get_resistance(daily_df, weekly_df, entry_trigger):
