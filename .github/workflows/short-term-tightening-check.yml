@@ -7,6 +7,7 @@ on:
     paths:
       - "short_term_tightening.py"
       - "test_short_term_tightening.py"
+      - "short_term_tightening_backtest.py"
       - ".github/workflows/short-term-tightening-check.yml"
   workflow_dispatch:
 
@@ -26,4 +27,6 @@ jobs:
       - name: Install dependencies
         run: pip install pandas numpy
       - name: Run focused tests
-        run: python -m unittest -v test_short_term_tightening.py
+        run: |
+          python -m unittest -v test_short_term_tightening.py
+          python -m py_compile short_term_tightening_backtest.py
