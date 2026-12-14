@@ -223,8 +223,11 @@ def simulate_managed(df, trade, mode):
     else:
         gross_return = (remaining_exit/entry-1)*100
     net_return = gross_return - ROUND_TRIP_COST_PCT
-    max_high = float(used["high"].max())
-    max_low = float(used["low"].min())
+    # Measure excursions only until the actual exit, not the full 40-session
+    # maximum holding window.
+    held = df.iloc[entry_idx:idx+1]
+    max_high = float(held["high"].max())
+    max_low = float(held["low"].min())
     return {
         **{k:v for k,v in trade.items() if k != "entry_idx"},
         "Variant": mode, "Target +2R": round(target, 2), "Partial Booked": half_done,
