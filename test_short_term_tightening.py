@@ -29,11 +29,12 @@ class TestShortTermTightening(unittest.TestCase):
 
     def test_candidate_has_expected_fields(self):
         df = self.sample()
-        # Create a strong rising trend followed by a tight 15-session shelf.
-        base = float(df["Close"].iloc[-16])
-        for i in range(len(df) - 15, len(df)):
-            offset = i - (len(df) - 15)
-            c = base + 7.5 + 0.05 * offset
+        # Keep the prior 10 sessions volatile/uptrending, then create a
+        # tight five-session shelf near the preceding 15-session pivot.
+        base = float(df["Close"].iloc[-6])
+        for i in range(len(df) - 5, len(df)):
+            offset = i - (len(df) - 5)
+            c = base + 0.10 + 0.02 * offset
             df.loc[i, ["Open", "High", "Low", "Close"]] = [
                 c - 0.05, c + 0.15, c - 0.15, c
             ]
