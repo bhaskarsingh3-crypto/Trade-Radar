@@ -42,7 +42,8 @@ def detect_short_term_tightening(daily_df):
         return None
 
     latest = df.iloc[-1]
-    # Exclude a confirmed breakout day from contraction statistics.
+    # A confirmed breakout day can distort contraction statistics. Measure
+    # the five-session shelf immediately before it; otherwise include today.
     pivot = float(df["High"].iloc[-16:-1].max())
     close = float(latest["Close"])
     average_volume_20 = float(df["Volume"].iloc[-21:-1].mean())
@@ -63,31 +64,43 @@ def detect_short_term_tightening(daily_df):
     prior_width = (prior["High"].max() - prior["Low"].min()) / latest["Close"] * 100
     recent_daily_range = recent["Daily Range %"].mean()
     prior_daily_range = prior["Daily Range %"].mean()
+
     if prior_width <= 0 or prior_daily_range <= 0:
         return None
 
     width_contraction_pct = (1 - recent_width / prior_width) * 100
     range_contraction_pct = (1 - recent_daily_range / prior_daily_range) * 100
-    trend_ok = latest["Close"] > latest["EMA20"] and latest["EMA20"] > latest["EMA50"]
+
+    trend_ok = (
+        latest["Close"] > latest["EMA20"]
+        and latest["EMA20"] > latest["EMA50"]
+    )
+    # Watch candidates must be close to the pivot. A genuine volume-backed
+    # breakout is allowed above it and is classified separately.
     distance_to_pivot_pct = (pivot - close) / pivot * 100
     near_pivot = 0.0 <= distance_to_pivot_pct <= 3.0
+
     prior_volume = float(prior["Volume"].mean())
     recent_volume = float(recent["Volume"].mean())
     volume_contraction_pct = (
         (1 - recent_volume / prior_volume) * 100 if prior_volume > 0 else np.nan
     )
 
+    # A candidate needs both price-range contraction and quieter volume.
     if not (
-        trend_ok and width_contraction_pct >= 20
-        and range_contraction_pct >= 15 and volume_contraction_pct >= 5
+        trend_ok
+        and width_contraction_pct >= 20
+        and range_contraction_pct >= 15
+        and volume_contraction_pct >= 5
         and (near_pivot or breakout_confirmed)
     ):
         return None
 
-    status = (
-        "BUY CANDIDATE - BREAKOUT CONFIRMED"
-        if breakout_confirmed else "STRONG WATCH - TIGHTENING"
-    )
+    if breakout_confirmed:
+        status = "BUY CANDIDATE - BREAKOUT CONFIRMED"
+    else:
+        status = "STRONG WATCH - TIGHTENING"
+
     return {
         "Pattern": "SHORT-TERM TIGHTENING",
         "Status": status,
