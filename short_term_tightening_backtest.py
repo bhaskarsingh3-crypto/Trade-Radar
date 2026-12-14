@@ -7,6 +7,7 @@ session open. No production scanner imports or order placement.
 """
 import time
 from pathlib import Path
+from io import StringIO
 
 import numpy as np
 import pandas as pd
@@ -32,7 +33,7 @@ def load_universe():
     }
     response = requests.get(NIFTY500_URL, headers=headers, timeout=30)
     response.raise_for_status()
-    constituents = pd.read_csv(pd.io.common.StringIO(response.text))
+    constituents = pd.read_csv(StringIO(response.text))
     col = next((c for c in constituents.columns if str(c).strip().lower() == "symbol"), None)
     if col is None:
         raise ValueError("Nifty 500 CSV has no Symbol column")
@@ -120,7 +121,7 @@ def backtest_symbol(symbol, candles):
     for idx in range(69, len(df) - max(HORIZONS) - 1):
         if idx - last_entry_signal < 5:
             continue
-        signal = detect_short_term_tightening(df.iloc[:idx + 1])
+        signal = detect_short_term_tightening(df.iloc[max(0, idx - 119):idx + 1])
         if not signal:
             continue
         if signal["Status"] == "STRONG WATCH - TIGHTENING":
@@ -130,7 +131,7 @@ def backtest_symbol(symbol, candles):
             breakout_idx = None
             breakout_signal = None
             for future_idx in range(idx + 1, min(idx + 6, len(df) - max(HORIZONS) - 1)):
-                future_signal = detect_short_term_tightening(df.iloc[:future_idx + 1])
+                future_signal = detect_short_term_tightening(df.iloc[max(0, future_idx - 119):future_idx + 1])
                 if future_signal and future_signal["Status"] == "BUY CANDIDATE - BREAKOUT CONFIRMED":
                     breakout_idx, breakout_signal = future_idx, future_signal
                     break
