@@ -42,10 +42,22 @@ def detect_short_term_tightening(daily_df):
         return None
 
     latest = df.iloc[-1]
-    # Compare the most recent 5-session range with the preceding 10 sessions.
-    recent = df.iloc[-5:]
-    prior = df.iloc[-15:-5]
-    if len(prior) != 10:
+    # A confirmed breakout day can distort contraction statistics. Measure
+    # the five-session shelf immediately before it; otherwise include today.
+    pivot = float(df["High"].iloc[-16:-1].max())
+    close = float(latest["Close"])
+    average_volume_20 = float(df["Volume"].iloc[-21:-1].mean())
+    breakout_volume_ratio = (
+        float(latest["Volume"]) / average_volume_20
+        if average_volume_20 > 0 else None
+    )
+    breakout_confirmed = (
+        close > pivot and breakout_volume_ratio is not None
+        and breakout_volume_ratio >= BREAKOUT_VOLUME_MULTIPLIER
+    )
+    recent = df.iloc[-6:-1] if breakout_confirmed else df.iloc[-5:]
+    prior = df.iloc[-16:-6] if breakout_confirmed else df.iloc[-15:-5]
+    if len(prior) != 10 or len(recent) != 5:
         return None
 
     recent_width = (recent["High"].max() - recent["Low"].min()) / latest["Close"] * 100
@@ -63,10 +75,10 @@ def detect_short_term_tightening(daily_df):
         latest["Close"] > latest["EMA20"]
         and latest["EMA20"] > latest["EMA50"]
     )
-    # Pivot is the prior 15-session high, excluding the latest candle.
-    pivot = float(df["High"].iloc[-16:-1].max())
-    distance_to_pivot_pct = (pivot - float(latest["Close"])) / pivot * 100
-    near_pivot = -0.5 <= distance_to_pivot_pct <= 3.0
+    # Watch candidates must be close to the pivot. A genuine volume-backed
+    # breakout is allowed above it and is classified separately.
+    distance_to_pivot_pct = (pivot - close) / pivot * 100
+    near_pivot = 0.0 <= distance_to_pivot_pct <= 3.0
 
     prior_volume = float(df["Volume"].iloc[-15:-5].mean())
     recent_volume = float(recent["Volume"].mean())
@@ -84,13 +96,7 @@ def detect_short_term_tightening(daily_df):
     ):
         return None
 
-    average_volume_20 = float(df["Volume"].iloc[-21:-1].mean())
-    breakout_volume_ratio = (
-        float(latest["Volume"]) / average_volume_20
-        if average_volume_20 > 0 else None
-    )
-    close = float(latest["Close"])
-    if close > pivot and breakout_volume_ratio is not None and breakout_volume_ratio >= BREAKOUT_VOLUME_MULTIPLIER:
+    if breakout_confirmed:
         status = "BUY CANDIDATE - BREAKOUT CONFIRMED"
     else:
         status = "STRONG WATCH - TIGHTENING"
