@@ -98,8 +98,8 @@ def load_universe():
         errors.append(f"Fallback Nifty 500 API: {exc}")
 
     raise RuntimeError(
-        "Unable to load a validated Nifty 500 universe from either source:\\n"
-        + "\\n".join(errors)
+        "Unable to load a validated Nifty 500 universe from either source:\n"
+        + "\n".join(errors)
     )
 
 def indicators(df):
