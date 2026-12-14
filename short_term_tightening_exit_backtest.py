@@ -268,15 +268,22 @@ def summarize(results):
         r = group["Net Return %"].astype(float)
         wins, losses = r[r > 0], r[r < 0]
         pf = wins.sum()/abs(losses.sum()) if len(losses) and losses.sum() else np.nan
-        equity = (1+r.sort_values().reset_index(drop=True)/100).cumprod()
-        dd = (equity/equity.cummax()-1).min()*100 if len(equity) else 0
+        # Chronological equal-notional trade-return drawdown only.
+        # This is NOT portfolio drawdown: positions overlap and concurrency/
+        # capital allocation are not simulated in this research runner.
+        ordered = group.assign(
+            _entry_date=pd.to_datetime(group["Entry Date"], errors="coerce")
+        ).sort_values(["_entry_date", "Signal Date", "Symbol"], kind="stable")
+        cumulative = ordered["Net Return %"].astype(float).cumsum()
+        drawdown = cumulative - cumulative.cummax()
+        dd = float(drawdown.min()) if len(drawdown) else 0.0
         rows.append({
             "Variant": variant, "Trades": len(group),
             "Win Rate %": round((r > 0).mean()*100, 2),
             "Average Net Return %": round(r.mean(), 2),
             "Median Net Return %": round(r.median(), 2),
             "Profit Factor": round(pf, 2) if np.isfinite(pf) else None,
-            "Max Drawdown % (trade sequence)": round(dd, 2),
+            "Max Drawdown (cumulative equal-notional trade returns, percentage points)": round(dd, 2),
             "Average Holding Sessions": round(group["Holding Sessions"].mean(), 2),
             "Average MFE %": round(group["MFE %"].mean(), 2),
             "Average MAE %": round(group["MAE %"].mean(), 2),
