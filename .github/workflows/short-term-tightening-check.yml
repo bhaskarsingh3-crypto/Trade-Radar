@@ -1,0 +1,32 @@
+name: Short-Term Tightening Research Checks
+
+on:
+  push:
+    branches:
+      - research/short-term-tightening-v1
+    paths:
+      - "short_term_tightening.py"
+      - "test_short_term_tightening.py"
+      - "short_term_tightening_backtest.py"
+      - ".github/workflows/short-term-tightening-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy
+      - name: Run focused tests
+        run: |
+          python -m unittest -v test_short_term_tightening.py
+          python -m py_compile short_term_tightening_backtest.py
