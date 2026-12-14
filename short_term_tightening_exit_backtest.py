@@ -25,20 +25,82 @@ OUTPUT = Path("exit_management_results")
 NIFTY500_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"
 
 
-def load_universe():
-    headers = {"User-Agent": "Mozilla/5.0", "Accept": "text/csv,text/plain,*/*",
-               "Referer": "https://www.niftyindices.com/"}
-    response = requests.get(NIFTY500_URL, headers=headers, timeout=30)
-    response.raise_for_status()
-    data = pd.read_csv(StringIO(response.text))
-    col = next((c for c in data.columns if str(c).strip().lower() == "symbol"), None)
-    if col is None:
-        raise ValueError("Nifty 500 CSV has no Symbol column")
-    symbols = sorted(set(data[col].dropna().astype(str).str.strip().str.upper()))
+def _validate_symbols(raw_symbols, source):
+    symbols = sorted({
+        str(symbol).strip().upper()
+        for symbol in raw_symbols
+        if symbol and str(symbol).strip()
+    })
+    # Fail closed: do not silently backtest a partial or wrong index.
+    if not 450 <= len(symbols) <= 550:
+        raise ValueError(
+            f"{source} returned {len(symbols)} symbols; expected a Nifty 500-sized universe"
+        )
     if "GREAVESCOT" not in symbols:
         symbols.append("GREAVESCOT")
     return symbols
 
+
+def load_universe():
+    errors = []
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/csv,text/plain,*/*",
+        "Referer": "https://www.niftyindices.com/",
+    }
+
+    # Primary source: official Nifty Indices constituents CSV.
+    try:
+        response = requests.get(NIFTY500_URL, headers=headers, timeout=30)
+        response.raise_for_status()
+        data = pd.read_csv(StringIO(response.text))
+        col = next(
+            (c for c in data.columns if str(c).strip().lower() == "symbol"),
+            None,
+        )
+        if col is None:
+            raise ValueError("Official Nifty 500 CSV has no Symbol column")
+        symbols = _validate_symbols(data[col].dropna(), "Official Nifty 500 CSV")
+        print(f"Nifty 500 loaded from official Nifty Indices CSV: {len(symbols)} including GREAVESCOT")
+        return symbols
+    except Exception as exc:
+        errors.append(f"Official Nifty Indices CSV: {exc}")
+        print(f"Official Nifty 500 source unavailable; trying fallback. {exc}", flush=True)
+
+    # Fallback API republishes NSE index constituents and documents Nifty 500 support.
+    try:
+        response = requests.get(
+            "https://api.dharun.dev/v1/indices/nifty-500",
+            headers={"User-Agent": "TradeRadar-Research/1.0", "Accept": "application/json"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        body = response.json()
+        data = body.get("data", {})
+        if data.get("id") != "nifty-500":
+            raise ValueError(f"Unexpected index id: {data.get('id')!r}")
+        members = data.get("members", [])
+        symbols = _validate_symbols(
+            [member.get("symbol") for member in members],
+            "Fallback Nifty 500 API",
+        )
+        print(
+            f"Nifty 500 loaded from fallback API: {len(symbols)} including GREAVESCOT; "
+            f"source version={body.get('meta', {}).get('source', {}).get('version', 'unknown')}",
+            flush=True,
+        )
+        return symbols
+    except Exception as exc:
+        errors.append(f"Fallback Nifty 500 API: {exc}")
+
+    raise RuntimeError(
+        "Unable to load a validated Nifty 500 universe from either source:\\n"
+        + "\\n".join(errors)
+    )
 
 def indicators(df):
     high, low, close = df["high"], df["low"], df["close"]
