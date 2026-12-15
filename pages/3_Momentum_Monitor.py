@@ -139,18 +139,19 @@ def calculate_stock_metrics(symbol, daily):
     ma200 = float(close.tail(200).mean())
     latest = float(close.iloc[-1])
     previous_50_dma = float(close.iloc[-51:-1].mean()) if len(close) >= 51 else np.nan
+    ma50_20_sessions_ago = float(close.iloc[-70:-20].mean()) if len(close) >= 70 else np.nan
     ma200_20_sessions_ago = float(close.iloc[-220:-20].mean()) if len(close) >= 220 else np.nan
     below_50_two_closes = bool(
         len(close) >= 51 and close.iloc[-1] < ma50
         and close.iloc[-2] < previous_50_dma
     )
-    rising_50_dma = bool(np.isfinite(previous_50_dma) and ma50 > previous_50_dma)
+    rising_50_dma = bool(np.isfinite(ma50_20_sessions_ago) and ma50 > ma50_20_sessions_ago)
     rising_200_dma = bool(
         np.isfinite(ma200_20_sessions_ago) and ma200 > ma200_20_sessions_ago
     )
     # Established trend template: price > 50 DMA > 150 DMA > 200 DMA,
     # with the 200 DMA rising over approximately one trading month.
-    trend_ok = latest > ma50 > ma150 > ma200 and rising_200_dma
+    trend_ok = latest > ma50 > ma150 > ma200 and rising_50_dma and rising_200_dma
     absolute_strength = return_6m > 0 and return_12m > 0
 
     # Descriptive long-term leader / runner context. RSI is displayed, never
