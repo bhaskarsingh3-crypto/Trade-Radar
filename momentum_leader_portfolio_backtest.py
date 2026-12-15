@@ -24,6 +24,7 @@ IST = ZoneInfo("Asia/Kolkata")
 VOLUME_FILTERS = {"NO_VOLUME_FILTER": 0.0, "ACCUMULATION_1_2X": 1.2, "ACCUMULATION_1_5X": 1.5}
 EXIT_MODELS = ("CURRENT_RULE", "TWO_WEEKLY_CLOSES_BELOW_50DMA", "CLOSE_BELOW_200DMA", "SUPERTREND_10_2", "RANK_OUTSIDE_TOP30_2_WEEKS")
 ENTRY_VARIANTS = {"TOP30_10PCT": (30, 0.10), "TOP15_10PCT": (15, 0.10), "TOP30_15PCT": (30, 0.15), "TOP30_NO_EXTENSION_CAP": (30, None)}
+ENTRY_TRIGGER_VARIANTS = ("NO_EXTRA_TRIGGER", "EMA20_BULLISH_PULLBACK", "20D_BREAKOUT_VOLUME")
 COST_FACTOR = ROUND_TRIP_COST_PCT / 200.0
 
 
@@ -44,6 +45,8 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     c, prev = d.close, d.close.shift(1)
     tr = pd.concat([d.high-d.low, (d.high-prev).abs(), (d.low-prev).abs()], axis=1).max(axis=1)
     d["ma20"] = c.rolling(20).mean()
+    d["prior_high20"] = d.high.shift(1).rolling(20).max()
+    d["avg_volume20"] = d.volume.rolling(20).mean()
     d["ma50"] = c.rolling(50).mean()
     d["ma150"] = c.rolling(150).mean()
     d["ma200"] = c.rolling(200).mean()
@@ -141,13 +144,16 @@ def make_weekly_rows(data: dict[str,pd.DataFrame], snapshots: dict) -> tuple[lis
                 "ma200_20ago":float(r.ma200_20ago),"trend_ok":bool(r.trend_ok),
                 "st":float(r.supertrend) if pd.notna(r.supertrend) else np.nan,
                 "vol_ratio":float(r.up_down_volume_ratio) if pd.notna(r.up_down_volume_ratio) else np.nan,
+                "open":float(r.open), "low":float(r.low), "volume":float(r.volume),
+                "prior_high20":float(r.prior_high20) if pd.notna(r.prior_high20) else np.nan,
+                "avg_volume20":float(r.avg_volume20) if pd.notna(r.avg_volume20) else np.nan,
                 "current_sell":bool(r.current_sell),"rank":leader["rank"] if leader else 9999,
                 "r6":leader["r6"] if leader else np.nan,"r12":leader["r12"] if leader else np.nan}
         rows_by_date[pd.Timestamp(review)] = current
     return reviews, rows_by_date
 
 
-def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_rank_limit=TOP_LEADERS, max_entry_extension_pct=0.10):
+def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_rank_limit=TOP_LEADERS, max_entry_extension_pct=0.10, entry_trigger="NO_EXTRA_TRIGGER"):
     """Unlimited concurrent positions; up to two new qualifying names each weekly review."""
     positions, completed, review_below50, review_outside = {}, [], {}, {}
     all_dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
@@ -189,7 +195,8 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_r
                     "Entry Price":pos["entry"],"Exit Price":exit_px,"Gross Return %":gross,
                     "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":session_index[sym][pd.Timestamp(execution_date)]-session_index[sym][pos["entry_date"]]+1,
                     "Exit Reason":reason,"Volume Filter":volume_filter,"Exit Model":exit_model,
-                    "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"]})
+                    "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"],
+                    "Entry Trigger":entry_trigger})
         for sym in positions:
             positions[sym]["sessions"] += 5
         candidates = []
@@ -200,6 +207,20 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_r
                             (x["ma20"] > 0 and x["close"] <= (1.0 + max_entry_extension_pct) * x["ma20"]))
             if not (x["r6"] > 0 and x["r12"] > 0 and extension_ok):
                 continue
+            if entry_trigger == "EMA20_BULLISH_PULLBACK":
+                trigger_ok = (x["ma20"] > 0 and x["low"] <= x["ma20"] * 1.01
+                              and x["close"] >= x["ma20"] and x["close"] > x["open"]
+                              and x["close"] <= x["ma20"] * 1.03)
+                if not trigger_ok:
+                    continue
+            elif entry_trigger == "20D_BREAKOUT_VOLUME":
+                trigger_ok = (np.isfinite(x["prior_high20"]) and x["close"] > x["prior_high20"]
+                              and np.isfinite(x["avg_volume20"]) and x["avg_volume20"] > 0
+                              and x["volume"] >= 1.5 * x["avg_volume20"])
+                if not trigger_ok:
+                    continue
+            elif entry_trigger != "NO_EXTRA_TRIGGER":
+                raise ValueError(f"Unknown entry trigger: {entry_trigger}")
             if volume_filter > 0 and (not np.isfinite(x["vol_ratio"]) or x["vol_ratio"] < volume_filter):
                 continue
             candidates.append((x["rank"],sym,x))
@@ -218,7 +239,8 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_r
             "Entry Price":pos["entry"],"Exit Price":exit_px,"Gross Return %":gross,
             "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":pos["sessions"],
             "Exit Reason":"END_OF_TEST_OPEN","Volume Filter":volume_filter,"Exit Model":exit_model,
-            "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"]})
+            "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"],
+            "Entry Trigger":entry_trigger})
     return pd.DataFrame(completed)
 
 
@@ -427,24 +449,26 @@ def main():
                 if not curve.empty:
                     curve.insert(0,"Exit Model",em); curve.insert(0,"Volume Filter",vf); curves.append(curve)
             print(f"Simulated {vf} / {em}: {len(t)} trades")
-    # Compare entry variants with the preferred 200-DMA exit held constant.
-    for vf in ("NO_VOLUME_FILTER", "ACCUMULATION_1_2X"):
-        for variant, (rank_limit, extension) in ENTRY_VARIANTS.items():
-            if variant == "TOP30_10PCT":
-                continue
-            t = simulate_portfolio(data, reviews, weekly, VOLUME_FILTERS[vf], "CLOSE_BELOW_200DMA",
-                                   entry_rank_limit=rank_limit, max_entry_extension_pct=extension)
-            if t.empty:
-                print(f"Entry comparison {vf} / {variant}: 0 trades")
-                continue
-            t["Volume Filter"] = vf
-            t["Entry Variant"] = variant
-            all_trades.append(t)
-            metrics, curve = portfolio_performance(data, t, benchmark if not benchmark.empty else None)
-            portfolio_rows.append({"Volume Filter":vf,"Exit Model":"CLOSE_BELOW_200DMA","Entry Variant":variant,**metrics})
-            if not curve.empty:
-                curve.insert(0,"Entry Variant",variant); curve.insert(0,"Exit Model","CLOSE_BELOW_200DMA"); curve.insert(0,"Volume Filter",vf); curves.append(curve)
-            print(f"Entry comparison {vf} / {variant}: {len(t)} trades")
+    # Compare daily entry triggers on the leading Top-15/10% setup.
+    # Hold the volume proxy (1.2x) and 200-DMA exit constant to isolate trigger impact.
+    for trigger in ENTRY_TRIGGER_VARIANTS:
+        t = simulate_portfolio(data, reviews, weekly, VOLUME_FILTERS["ACCUMULATION_1_2X"],
+                               "CLOSE_BELOW_200DMA", entry_rank_limit=15,
+                               max_entry_extension_pct=0.10, entry_trigger=trigger)
+        if t.empty:
+            print(f"Entry trigger comparison {trigger}: 0 trades")
+            continue
+        t["Volume Filter"] = "ACCUMULATION_1_2X"
+        t["Entry Variant"] = "TOP15_10PCT"
+        all_trades.append(t)
+        metrics, curve = portfolio_performance(data, t, benchmark if not benchmark.empty else None)
+        portfolio_rows.append({"Volume Filter":"ACCUMULATION_1_2X","Exit Model":"CLOSE_BELOW_200DMA",
+                               "Entry Variant":"TOP15_10PCT","Entry Trigger":trigger,**metrics})
+        if not curve.empty:
+            curve.insert(0,"Entry Trigger",trigger); curve.insert(0,"Entry Variant","TOP15_10PCT")
+            curve.insert(0,"Exit Model","CLOSE_BELOW_200DMA"); curve.insert(0,"Volume Filter","ACCUMULATION_1_2X")
+            curves.append(curve)
+        print(f"Entry trigger comparison {trigger}: {len(t)} trades")
     trades=pd.concat(all_trades,ignore_index=True) if all_trades else pd.DataFrame()
     summary=summarize(trades) if not trades.empty else pd.DataFrame()
     if not trades.empty:
