@@ -1,3 +1,4 @@
+import io
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -498,6 +499,21 @@ def show_table(df):
     )
 
 
+def make_momentum_excel_export(buy, near, leaders, scan_time):
+    """Create a multi-sheet Excel workbook from the latest raw scan tables."""
+    output = io.BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        pd.DataFrame({"Last Scan": [scan_time]}).to_excel(
+            writer, sheet_name="Scan Info", index=False
+        )
+        for sheet_name, frame in [
+            ("BUY", buy), ("NEAR BUY", near), ("RISING LEADER", leaders)
+        ]:
+            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+    output.seek(0)
+    return output.getvalue()
+
+
 st.subheader("Scan universe")
 if st.button("Load Nifty 200 universe"):
     try:
@@ -642,6 +658,17 @@ if "momentum_results" in st.session_state:
     with leaders_tab:
         st.caption("Remaining qualified top-30 momentum stocks with positive 6M/12M returns and an established rising trend. Monitoring category, not an immediate entry signal.")
         show_table(leaders)
+
+    excel_data = make_momentum_excel_export(
+        buy, near, leaders, st.session_state.get("momentum_scan_time", "N/A")
+    )
+    st.download_button(
+        "Download Momentum Scan Excel",
+        data=excel_data,
+        file_name="momentum_monitor.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True
+    )
 
     st.divider()
     st.subheader("Position Tracker — HOLD / BOOK 50% / TRAIL / EXIT")
