@@ -1,0 +1,286 @@
+"""Research-only weekly portfolio backtest for the live Momentum Monitor rules.
+
+Uses current Nifty 200 constituents/current F&O eligibility for historical dates;
+this introduces survivorship and constituent bias. No live scanner code is changed.
+"""
+from __future__ import annotations
+import time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+import numpy as np
+import pandas as pd
+from zerodha_data import connect_zerodha, get_historical_data
+from instruments import get_instrument_token
+from universe import get_nifty200_stocks
+
+OUT = Path("momentum_leader_results")
+HISTORY_DAYS = 1900
+REQUEST_DELAY_SECONDS = 0.40
+TOP_LEADERS = 30
+MAX_NEW_BUYS_WEEKLY = 2
+ROUND_TRIP_COST_PCT = 0.25
+IST = ZoneInfo("Asia/Kolkata")
+VOLUME_FILTERS = {"NO_VOLUME_FILTER": 0.0, "ACCUMULATION_1_2X": 1.2, "ACCUMULATION_1_5X": 1.5}
+EXIT_MODELS = ("CURRENT_RULE", "TWO_WEEKLY_CLOSES_BELOW_50DMA", "CLOSE_BELOW_200DMA", "SUPERTREND_10_2", "RANK_OUTSIDE_TOP30_2_WEEKS")
+
+
+def prepare(candles: list[dict]) -> pd.DataFrame:
+    d = pd.DataFrame(candles)
+    if d.empty or "date" not in d:
+        return pd.DataFrame()
+    d["date"] = pd.to_datetime(d["date"], errors="coerce")
+    if d["date"].dt.tz is not None:
+        d["date"] = d["date"].dt.tz_convert(IST).dt.tz_localize(None)
+    for c in ("open", "high", "low", "close", "volume"):
+        d[c] = pd.to_numeric(d[c], errors="coerce")
+    d = d.dropna(subset=["date", "open", "high", "low", "close", "volume"])
+    d = d[(d[["open", "high", "low", "close"]] > 0).all(axis=1)]
+    d = d.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
+    if len(d) < 260:
+        return pd.DataFrame()
+    c, prev = d.close, d.close.shift(1)
+    tr = pd.concat([d.high-d.low, (d.high-prev).abs(), (d.low-prev).abs()], axis=1).max(axis=1)
+    d["ma20"] = c.rolling(20).mean()
+    d["ma50"] = c.rolling(50).mean()
+    d["ma200"] = c.rolling(200).mean()
+    d["ma50_20ago"] = d.ma50.shift(20)
+    d["atr10"] = tr.ewm(alpha=1/10, adjust=False, min_periods=10).mean()
+    mid = (d.high + d.low) / 2
+    upper, lower = mid + 2*d.atr10, mid - 2*d.atr10
+    fu, fl = upper.to_numpy(float).copy(), lower.to_numpy(float).copy()
+    st = np.full(len(d), np.nan)
+    start = int(d.atr10.first_valid_index()) if d.atr10.notna().any() else len(d)
+    for i in range(start, len(d)):
+        if i == start:
+            st[i] = fl[i]
+            continue
+        fu[i] = upper.iloc[i] if upper.iloc[i] < fu[i-1] or c.iloc[i-1] > fu[i-1] else fu[i-1]
+        fl[i] = lower.iloc[i] if lower.iloc[i] > fl[i-1] or c.iloc[i-1] < fl[i-1] else fl[i-1]
+        if st[i-1] == fu[i-1]:
+            st[i] = fu[i] if c.iloc[i] <= fu[i] else fl[i]
+        else:
+            st[i] = fl[i] if c.iloc[i] >= fl[i] else fu[i]
+    d["supertrend"] = st
+    up = (c > prev).astype(float) * d.volume
+    down = (c < prev).astype(float) * d.volume
+    up20, down20 = up.rolling(20).sum(), down.rolling(20).sum()
+    d["up_down_volume_ratio"] = np.where(down20 > 0, up20/down20, np.where(up20 > 0, np.inf, np.nan))
+    d["trend_ok"] = (c > d.ma50) & (d.ma50 > d.ma200) & (d.ma50 > d.ma50_20ago)
+    d["current_sell"] = (c < d.ma200) | ((c < d.ma50) & (prev < d.ma50.shift(1)) & (d.ma50 <= d.ma50_20ago))
+    return d
+
+
+def monthly_rankings(data: dict[str, pd.DataFrame]) -> dict[pd.Period, dict[str, dict]]:
+    rows = []
+    for symbol, d in data.items():
+        x = d[["date", "close"]].copy()
+        x["period"] = x.date.dt.to_period("M")
+        month = x.groupby("period").close.last()
+        for period in month.index:
+            if period-6 not in month.index or period-12 not in month.index:
+                continue
+            month_rows = x[x.period == period]
+            anchor_date = month_rows.date.iloc[-1]
+            hist = x[x.date <= anchor_date].close.astype(float)
+            logret = np.log(hist/hist.shift(1)).dropna().tail(252)
+            if len(logret) < 252:
+                continue
+            px, p6, p12 = float(month.loc[period]), float(month.loc[period-6]), float(month.loc[period-12])
+            vol = float(logret.std(ddof=1)*np.sqrt(252))
+            if min(px,p6,p12) <= 0 or not np.isfinite(vol) or vol <= 0:
+                continue
+            r6, r12 = px/p6-1, px/p12-1
+            rows.append({"symbol":symbol,"period":period,"r6":r6,"r12":r12,"ra6":r6/vol,"ra12":r12/vol})
+    frame = pd.DataFrame(rows)
+    snapshots = {}
+    if frame.empty:
+        return snapshots
+    for period, g in frame.groupby("period"):
+        g = g.copy()
+        for col in ("ra6", "ra12"):
+            sd = g[col].std(ddof=0)
+            g["z_"+col] = 0.0 if not np.isfinite(sd) or sd == 0 else (g[col]-g[col].mean())/sd
+        z = .5*g.z_ra6 + .5*g.z_ra12
+        g["score"] = np.where(z >= 0, 1+z, 1/(1-z))
+        g = g.sort_values(["score","r12"], ascending=False)
+        snapshots[period] = {r.symbol:{"rank":i+1,"r6":float(r.r6),"r12":float(r.r12)} for i,r in enumerate(g.itertuples())}
+    return snapshots
+
+
+def review_dates(all_dates: pd.DatetimeIndex) -> list[pd.Timestamp]:
+    frame = pd.DataFrame({"date": all_dates})
+    frame["week"] = frame.date.dt.to_period("W-FRI")
+    return frame.groupby("week").date.max().tolist()
+
+
+def make_weekly_rows(data: dict[str,pd.DataFrame], snapshots: dict) -> tuple[list, dict]:
+    date_set = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
+    dates = pd.DatetimeIndex(date_set)
+    reviews = review_dates(dates)
+    lookup = {s:{pd.Timestamp(r.date):i for i,r in d.iterrows()} for s,d in data.items()}
+    rows_by_date = {}
+    for review in reviews:
+        anchor = pd.Timestamp(review).to_period("M") - 1
+        rank_map = snapshots.get(anchor, {})
+        current = {}
+        for sym, d in data.items():
+            i = lookup[sym].get(pd.Timestamp(review))
+            if i is None or i < 220:
+                continue
+            r = d.iloc[i]
+            leader = rank_map.get(sym)
+            current[sym] = {"i":i,"close":float(r.close),"ma20":float(r.ma20),"ma50":float(r.ma50),
+                "ma200":float(r.ma200),"ma50_20ago":float(r.ma50_20ago),"trend_ok":bool(r.trend_ok),
+                "st":float(r.supertrend) if pd.notna(r.supertrend) else np.nan,
+                "vol_ratio":float(r.up_down_volume_ratio) if pd.notna(r.up_down_volume_ratio) else np.nan,
+                "current_sell":bool(r.current_sell),"rank":leader["rank"] if leader else 9999,
+                "r6":leader["r6"] if leader else np.nan,"r12":leader["r12"] if leader else np.nan}
+        rows_by_date[pd.Timestamp(review)] = current
+    return reviews, rows_by_date
+
+
+def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
+    """Unlimited concurrent positions; up to two new qualifying names each weekly review."""
+    positions, completed, review_below50, review_outside = {}, [], {}, {}
+    all_dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
+    next_date = {pd.Timestamp(all_dates[i]):pd.Timestamp(all_dates[i+1]) for i in range(len(all_dates)-1)}
+    row_lookup = {s:{pd.Timestamp(r.date):r for r in d.itertuples(index=False)} for s,d in data.items()}
+    for review in reviews:
+        current = weekly.get(pd.Timestamp(review), {})
+        execution_date = next_date.get(pd.Timestamp(review))
+        if execution_date is None:
+            continue
+        for sym in list(positions):
+            x = current.get(sym)
+            if x is None:
+                continue
+            below50 = x["close"] < x["ma50"]
+            review_below50[sym] = review_below50.get(sym,0)+1 if below50 else 0
+            outside = x["rank"] > TOP_LEADERS
+            review_outside[sym] = review_outside.get(sym,0)+1 if outside else 0
+            exit_now, reason = False, ""
+            if exit_model == "CURRENT_RULE":
+                exit_now, reason = x["current_sell"], "CURRENT_RULE"
+            elif exit_model == "TWO_WEEKLY_CLOSES_BELOW_50DMA":
+                exit_now, reason = review_below50[sym] >= 2, "TWO_WEEKLY_CLOSES_BELOW_50DMA"
+            elif exit_model == "CLOSE_BELOW_200DMA":
+                exit_now, reason = x["close"] < x["ma200"], "CLOSE_BELOW_200DMA"
+            elif exit_model == "SUPERTREND_10_2":
+                exit_now, reason = np.isfinite(x["st"]) and x["close"] < x["st"], "SUPERTREND_10_2"
+            elif exit_model == "RANK_OUTSIDE_TOP30_2_WEEKS":
+                exit_now, reason = review_outside[sym] >= 2, "RANK_OUTSIDE_TOP30_2_WEEKS"
+            if exit_now:
+                bar = row_lookup[sym].get(execution_date)
+                if bar is None:
+                    continue
+                exit_px = float(bar.open)
+                pos = positions.pop(sym)
+                gross = (exit_px/pos["entry"]-1)*100
+                completed.append({"Symbol":sym,"Entry Date":pos["entry_date"],"Exit Date":execution_date,
+                    "Entry Price":pos["entry"],"Exit Price":exit_px,"Gross Return %":gross,
+                    "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":pos["sessions"],
+                    "Exit Reason":reason,"Volume Filter":volume_filter,"Exit Model":exit_model,
+                    "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"]})
+        for sym in positions:
+            positions[sym]["sessions"] += 5
+        candidates = []
+        for sym,x in current.items():
+            if sym in positions or x["rank"] > TOP_LEADERS or not x["trend_ok"]:
+                continue
+            if not (x["r6"] > 0 and x["r12"] > 0 and x["ma20"] > 0 and x["close"] <= 1.10*x["ma20"]):
+                continue
+            if volume_filter > 0 and (not np.isfinite(x["vol_ratio"]) or x["vol_ratio"] < volume_filter):
+                continue
+            candidates.append((x["rank"],sym,x))
+        candidates.sort(key=lambda z:z[0])
+        for rank,sym,x in candidates[:MAX_NEW_BUYS_WEEKLY]:
+            bar = row_lookup[sym].get(execution_date)
+            if bar is None or not np.isfinite(float(bar.open)) or float(bar.open) <= 0:
+                continue
+            positions[sym] = {"entry_date":execution_date,"entry":float(bar.open),"rank":rank,
+                "vol_ratio":x["vol_ratio"],"sessions":1}
+    for sym,pos in positions.items():
+        last = data[sym].iloc[-1]
+        exit_px = float(last.close)
+        gross = (exit_px/pos["entry"]-1)*100
+        completed.append({"Symbol":sym,"Entry Date":pos["entry_date"],"Exit Date":pd.Timestamp(last.date),
+            "Entry Price":pos["entry"],"Exit Price":exit_px,"Gross Return %":gross,
+            "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":pos["sessions"],
+            "Exit Reason":"END_OF_TEST_OPEN","Volume Filter":volume_filter,"Exit Model":exit_model,
+            "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"]})
+    return pd.DataFrame(completed)
+
+
+def summarize(trades: pd.DataFrame) -> pd.DataFrame:
+    if trades.empty:
+        return pd.DataFrame()
+    rows=[]
+    for (vf,em),g in trades.groupby(["Volume Filter","Exit Model"]):
+        r=g["Net Return %"].astype(float); wins=r[r>0]; losses=r[r<0]
+        eq=(1+r/100).cumprod(); dd=(eq/eq.cummax()-1)*100
+        rows.append({"Volume Filter":vf,"Exit Model":em,"Closed + Open Trades":len(g),
+            "Win Rate %":(r>0).mean()*100,"Average Net Return %":r.mean(),"Median Net Return %":r.median(),
+            "Profit Factor":wins.sum()/abs(losses.sum()) if len(losses) else np.inf,
+            "Average Holding Sessions":g["Holding Sessions"].mean(),
+            "Trade-sequence Max Drawdown %":dd.min(),"Average Rank at Entry":g["Rank at Entry"].mean(),
+            "Open at Test End":int((g["Exit Reason"]=="END_OF_TEST_OPEN").sum())})
+    return pd.DataFrame(rows).sort_values(["Volume Filter","Exit Model"])
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    kite,_=connect_zerodha()
+    if kite is None:
+        raise RuntimeError("Zerodha connection failed. Check ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN Actions secrets.")
+    symbols=get_nifty200_stocks()
+    nfo=pd.DataFrame(kite.instruments("NFO"))
+    if not {"instrument_type","name"}.issubset(nfo.columns):
+        raise RuntimeError("Zerodha NFO instrument master missing required fields")
+    eligible=set(nfo.loc[nfo.instrument_type.astype(str).str.upper().eq("FUT"),"name"].astype(str).str.upper())
+    symbols=[s for s in symbols if s.upper() in eligible]
+    data,errors={},[]
+    for i,sym in enumerate(symbols,1):
+        try:
+            token=get_instrument_token(kite,sym)
+            raw=get_historical_data(kite,token,interval="day",days=HISTORY_DAYS,symbol=sym) if token else []
+            d=prepare(raw)
+            if d.empty: errors.append({"Symbol":sym,"Error":"Missing token or fewer than 260 valid daily candles"})
+            else: data[sym]=d
+        except Exception as exc:
+            errors.append({"Symbol":sym,"Error":str(exc)})
+        print(f"Downloaded {i}/{len(symbols)}: {sym}; usable={len(data)}; errors={len(errors)}")
+        if i<len(symbols): time.sleep(REQUEST_DELAY_SECONDS)
+    if len(data)<100:
+        raise RuntimeError(f"Only {len(data)} symbols have usable data; refusing an unreliable cross-sectional test")
+    snapshots=monthly_rankings(data)
+    reviews,weekly=make_weekly_rows(data,snapshots)
+    all_trades=[]
+    for vf,threshold in VOLUME_FILTERS.items():
+        for em in EXIT_MODELS:
+            t=simulate_portfolio(data,reviews,weekly,threshold,em)
+            if not t.empty:
+                t["Volume Filter"] = vf
+                all_trades.append(t)
+            print(f"Simulated {vf} / {em}: {len(t)} trades")
+    trades=pd.concat(all_trades,ignore_index=True) if all_trades else pd.DataFrame()
+    summary=summarize(trades) if not trades.empty else pd.DataFrame()
+    if not trades.empty:
+        trades.to_csv(OUT/"trades.csv",index=False)
+    summary.to_csv(OUT/"summary.csv",index=False)
+    pd.DataFrame(errors).to_csv(OUT/"data_errors.csv",index=False)
+    (OUT/"methodology.txt").write_text(
+        "WEEKLY MOMENTUM LEADER PORTFOLIO TEST — RESEARCH ONLY\n"
+        "Universe: today's Nifty 200 constituents intersected with today's Zerodha NFO futures underlyings, applied to all historical dates. This creates survivorship and constituent bias and is not point-in-time membership.\n"
+        "History: up to 1900 calendar days of Zerodha daily OHLCV. Cross-sectional monthly ranking uses month-end 6M and 12M returns divided by annualised 252-session log-return volatility; 50/50 z-score combination, as in live Momentum Monitor. On each weekly Friday/last-session review, ranking is the most recently completed calendar month; trend and entry checks use that review's completed daily candle.\n"
+        "Entry: up to two highest-ranked eligible stocks each week, rank <=30, positive 6M/12M momentum, close > 50DMA > 200DMA, rising 50DMA, and close no more than 10% above 20DMA. RSI and breakout are not compulsory. Entry is next available session open. Unlimited concurrent holdings; existing holdings remain until their selected weekly exit rule.\n"
+        "Volume test: NO_VOLUME_FILTER, or 20-session up-day volume divided by down-day volume >=1.2 or >=1.5. This is a test variable, not a live rule.\n"
+        "Exits, evaluated at weekly review and executed next session open: CURRENT_RULE (close below 200DMA OR two consecutive daily closes below 50DMA while 50DMA is not rising); TWO_WEEKLY_CLOSES_BELOW_50DMA; CLOSE_BELOW_200DMA; close below Supertrend(10,2); or rank outside top 30 for two consecutive weekly reviews.\n"
+        f"Costs: estimated 0.25 percentage points round-trip per trade. No slippage, taxes, liquidity or position sizing. Up to two new positions each week means concurrent exposure can grow without a capital cap. Summary drawdown is explicitly trade-sequence drawdown, NOT portfolio equity drawdown. Results include open positions marked to last close.\n"
+        "Limitations: no point-in-time historical index constituents or F&O eligibility; current membership is backfilled. Corporate actions and Zerodha history may differ from official adjusted data. Weekly decisions are simulated on historical daily bars. Results are hypothesis-generating, not proof of future returns.\n",
+        encoding="utf-8")
+    print("\nSUMMARY\n",summary.to_string(index=False) if not summary.empty else "No trades generated")
+    print("Data errors:",len(errors),"of",len(symbols),"symbols")
+    print("Results directory:",OUT.resolve())
+
+if __name__=="__main__":
+    main()
