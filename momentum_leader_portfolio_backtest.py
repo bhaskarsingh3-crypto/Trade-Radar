@@ -251,15 +251,18 @@ def summarize(trades: pd.DataFrame) -> pd.DataFrame:
     group_cols = ["Volume Filter", "Exit Model"]
     if "Entry Variant" in trades.columns:
         group_cols.append("Entry Variant")
+    if "Entry Trigger" in trades.columns:
+        group_cols.append("Entry Trigger")
     for keys,g in trades.groupby(group_cols, dropna=False):
-        if len(group_cols) == 3:
-            vf, em, entry_variant = keys
-        else:
-            vf, em = keys
-            entry_variant = "TOP30_10PCT"
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        key_map = dict(zip(group_cols, keys))
+        vf, em = key_map["Volume Filter"], key_map["Exit Model"]
+        entry_variant = key_map.get("Entry Variant", "TOP30_10PCT")
+        entry_trigger = key_map.get("Entry Trigger", "NO_EXTRA_TRIGGER")
         r=g["Net Return %"].astype(float); wins=r[r>0]; losses=r[r<0]
         eq=(1+r/100).cumprod(); dd=(eq/eq.cummax()-1)*100
-        rows.append({"Volume Filter":vf,"Exit Model":em,"Entry Variant":entry_variant,"Closed + Open Trades":len(g),
+        rows.append({"Volume Filter":vf,"Exit Model":em,"Entry Variant":entry_variant,"Entry Trigger":entry_trigger,"Closed + Open Trades":len(g),
             "Win Rate %":(r>0).mean()*100,"Average Net Return %":r.mean(),"Median Net Return %":r.median(),
             "Profit Factor":wins.sum()/abs(losses.sum()) if len(losses) else np.inf,
             "Average Holding Sessions":g["Holding Sessions"].mean(),
