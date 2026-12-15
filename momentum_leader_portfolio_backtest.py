@@ -23,6 +23,8 @@ ROUND_TRIP_COST_PCT = 0.25
 IST = ZoneInfo("Asia/Kolkata")
 VOLUME_FILTERS = {"NO_VOLUME_FILTER": 0.0, "ACCUMULATION_1_2X": 1.2, "ACCUMULATION_1_5X": 1.5}
 EXIT_MODELS = ("CURRENT_RULE", "TWO_WEEKLY_CLOSES_BELOW_50DMA", "CLOSE_BELOW_200DMA", "SUPERTREND_10_2", "RANK_OUTSIDE_TOP30_2_WEEKS")
+ENTRY_VARIANTS = {"TOP30_10PCT": (30, 0.10), "TOP15_10PCT": (15, 0.10), "TOP30_15PCT": (30, 0.15), "TOP30_NO_EXTENSION_CAP": (30, None)}
+COST_FACTOR = ROUND_TRIP_COST_PCT / 200.0
 
 
 def prepare(candles: list[dict]) -> pd.DataFrame:
@@ -145,7 +147,7 @@ def make_weekly_rows(data: dict[str,pd.DataFrame], snapshots: dict) -> tuple[lis
     return reviews, rows_by_date
 
 
-def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
+def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_rank_limit=TOP_LEADERS, max_entry_extension_pct=0.10):
     """Unlimited concurrent positions; up to two new qualifying names each weekly review."""
     positions, completed, review_below50, review_outside = {}, [], {}, {}
     all_dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
@@ -192,9 +194,11 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
             positions[sym]["sessions"] += 5
         candidates = []
         for sym,x in current.items():
-            if sym in positions or x["rank"] > TOP_LEADERS or not x["trend_ok"]:
+            if sym in positions or x["rank"] > entry_rank_limit or not x["trend_ok"]:
                 continue
-            if not (x["r6"] > 0 and x["r12"] > 0 and x["ma20"] > 0 and x["close"] <= 1.10*x["ma20"]):
+            extension_ok = (max_entry_extension_pct is None or
+                            (x["ma20"] > 0 and x["close"] <= (1.0 + max_entry_extension_pct) * x["ma20"]))
+            if not (x["r6"] > 0 and x["r12"] > 0 and extension_ok):
                 continue
             if volume_filter > 0 and (not np.isfinite(x["vol_ratio"]) or x["vol_ratio"] < volume_filter):
                 continue
@@ -262,16 +266,16 @@ def portfolio_performance(data: dict[str, pd.DataFrame], trades: pd.DataFrame,
         for row in exits.get(date, []):
             sym = row["Symbol"]
             shares = holdings.pop(sym, 0.0)
-            cash += shares * float(row["Exit Price"])
+            cash += shares * float(row["Exit Price"]) * (1.0 - COST_FACTOR)
         for row in entries.get(date, []):
             sym = row["Symbol"]
             entry_px = float(row["Entry Price"])
             if entry_px > 0:
                 contribution += 1.0
                 cash += 1.0
-                holdings[sym] = holdings.get(sym, 0.0) + (1.0 / entry_px)
+                holdings[sym] = holdings.get(sym, 0.0) + ((1.0 - COST_FACTOR) / entry_px)
                 cash -= 1.0
-        market_value = sum(shares * close_lookup[sym][date]
+        market_value = sum(shares * close_lookup[sym][date] * (1.0 - COST_FACTOR)
                            for sym, shares in holdings.items()
                            if sym in close_lookup and np.isfinite(close_lookup[sym][date]))
         equity = cash + market_value
@@ -414,6 +418,24 @@ def main():
                 if not curve.empty:
                     curve.insert(0,"Exit Model",em); curve.insert(0,"Volume Filter",vf); curves.append(curve)
             print(f"Simulated {vf} / {em}: {len(t)} trades")
+    # Compare entry variants with the preferred 200-DMA exit held constant.
+    for vf in ("NO_VOLUME_FILTER", "ACCUMULATION_1_2X"):
+        for variant, (rank_limit, extension) in ENTRY_VARIANTS.items():
+            if variant == "TOP30_10PCT":
+                continue
+            t = simulate_portfolio(data, reviews, weekly, VOLUME_FILTERS[vf], "CLOSE_BELOW_200DMA",
+                                   entry_rank_limit=rank_limit, max_entry_extension_pct=extension)
+            if t.empty:
+                print(f"Entry comparison {vf} / {variant}: 0 trades")
+                continue
+            t["Volume Filter"] = vf
+            t["Entry Variant"] = variant
+            all_trades.append(t)
+            metrics, curve = portfolio_performance(data, t, benchmark if not benchmark.empty else None)
+            portfolio_rows.append({"Volume Filter":vf,"Exit Model":"CLOSE_BELOW_200DMA","Entry Variant":variant,**metrics})
+            if not curve.empty:
+                curve.insert(0,"Entry Variant",variant); curve.insert(0,"Exit Model","CLOSE_BELOW_200DMA"); curve.insert(0,"Volume Filter",vf); curves.append(curve)
+            print(f"Entry comparison {vf} / {variant}: {len(t)} trades")
     trades=pd.concat(all_trades,ignore_index=True) if all_trades else pd.DataFrame()
     summary=summarize(trades) if not trades.empty else pd.DataFrame()
     if not trades.empty:
@@ -427,10 +449,10 @@ def main():
         "WEEKLY MOMENTUM LEADER PORTFOLIO TEST — RESEARCH ONLY\n"
         "Universe: today's Nifty 200 constituents, applied to all historical dates. This creates survivorship and constituent bias and is not point-in-time membership.\n"
         "History: Yahoo Finance daily OHLCV with auto-adjusted prices; up to 1900 calendar days plus indicator warm-up. Cross-sectional monthly ranking uses month-end 6M and 12M returns divided by annualised 252-session log-return volatility; 50/50 z-score combination, as in live Momentum Monitor. On each weekly Friday/last-session review, ranking is the most recently completed calendar month; trend and entry checks use that review's completed daily candle.\n"
-        "Entry: up to two highest-ranked eligible stocks each week, rank <=30, positive 6M/12M momentum, close > 50DMA > 200DMA, with both 50DMA and 200DMA rising versus 20 sessions earlier (matching live scanner; no 150DMA condition), and close no more than 10% above 20DMA. RSI and breakout are not compulsory. Entry is next available session open. Unlimited concurrent holdings; existing holdings remain until their selected weekly exit rule.\n"
+        "Trend filter matches live scanner: close > 50DMA > 150DMA > 200DMA, with 50DMA and 200DMA rising versus 20 sessions earlier. Baseline entry: up to two highest-ranked eligible stocks each week, rank <=30, positive 6M/12M momentum, and close no more than 10% above 20DMA. Entry variants compare Top 15/10%, Top 30/15%, and Top 30/no extension cap. RSI and breakout are not compulsory. Entry is next available session open. Unlimited concurrent holdings; existing holdings remain until their selected weekly exit rule.\n"
         "Volume test: NO_VOLUME_FILTER, or 20-session up-day volume divided by down-day volume >=1.2 or >=1.5. This is a test variable, not a live rule.\n"
         "Exits, evaluated at weekly review and executed next session open: CURRENT_RULE (close below 200DMA OR two consecutive daily closes below 50DMA while 50DMA is not rising); TWO_WEEKLY_CLOSES_BELOW_50DMA; CLOSE_BELOW_200DMA; close below Supertrend(10,2); or rank outside top 30 for two consecutive weekly reviews.\n"
-        f"Costs: estimated 0.25 percentage points round-trip per trade. No slippage, taxes, liquidity or position sizing. Up to two new positions each week means concurrent exposure can grow without a capital cap. Portfolio metrics use one equal cash contribution per entry, retain exit proceeds as zero-interest cash, mark open holdings daily to close, and calculate daily time-weighted returns after external contributions. The Nifty 200 benchmark receives the same contribution amounts on the same dates and buys at the next-session open. Portfolio drawdown is calculated from the TWR growth curve; summary drawdown remains a separate trade-sequence statistic. Results include open positions marked to last close.\n"
+        f"Costs: estimated 0.25 percentage points round-trip per trade, applied half on entry and half on exit; open positions are marked net of estimated exit-side cost. No slippage, taxes, liquidity or position sizing. Up to two new positions each week means concurrent exposure can grow without a capital cap. Portfolio metrics use one equal cash contribution per entry, retain exit proceeds as zero-interest cash, mark open holdings daily to close, and calculate daily time-weighted returns after external contributions. The Nifty 200 benchmark receives the same contribution amounts on the same dates and buys at the next-session open. Portfolio drawdown is calculated from the TWR growth curve; summary drawdown remains a separate trade-sequence statistic. Results include open positions marked to last close.\n"
         "Limitations: no point-in-time historical index constituents; current Nifty 200 membership is backfilled. Yahoo adjusted prices/volume may differ from official NSE or broker data, and downloads may contain missing symbols. Weekly decisions are simulated on historical daily bars. Results are hypothesis-generating, not proof of future returns.\n",
         encoding="utf-8")
     print("\nSUMMARY\n",summary.to_string(index=False) if not summary.empty else "No trades generated")
