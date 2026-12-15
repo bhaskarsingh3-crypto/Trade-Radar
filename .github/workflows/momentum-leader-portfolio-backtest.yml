@@ -61,7 +61,19 @@ jobs:
                   assert isinstance(trades, pd.DataFrame)
                   if not trades.empty:
                       assert np.allclose(trades["Net Return %"], trades["Gross Return %"] - bt.ROUND_TRIP_COST_PCT)
-          print("PASS: indicator preparation, month-end rankings, weekly reviews, and all 15 volume/exit variants.")
+          # Entry variants must be reported separately, never blended into the baseline.
+          entry_frames = []
+          for name, (rank_limit, extension) in bt.ENTRY_VARIANTS.items():
+              t = bt.simulate_portfolio(data, reviews, weekly, 0.0, "CLOSE_BELOW_200DMA",
+                                        entry_rank_limit=rank_limit, max_entry_extension_pct=extension)
+              if not t.empty:
+                  t["Entry Variant"] = name
+                  entry_frames.append(t)
+          if entry_frames:
+              entry_summary = bt.summarize(pd.concat(entry_frames, ignore_index=True))
+              assert set(entry_summary["Entry Variant"]) == set(bt.ENTRY_VARIANTS)
+              assert len(entry_summary) == len(bt.ENTRY_VARIANTS)
+          print("PASS: indicators, rankings, weekly reviews, all volume/exit variants, and separate entry-variant reporting.")
           PY
       - name: Run historical Yahoo Finance backtest
         run: python momentum_leader_portfolio_backtest.py
