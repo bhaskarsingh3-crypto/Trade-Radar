@@ -169,12 +169,20 @@ def calculate_stock_metrics(symbol, daily):
     rs = avg_gain / avg_loss.replace(0, np.nan)
     rsi14 = float((100 - 100 / (1 + rs)).iloc[-1])
     st_data = calculate_supertrend(daily, period=10, multiplier=2)
-    supertrend_value = float(st_data["Supertrend"].iloc[-1])
-    supertrend_bullish = bool(st_data["ST_Bullish"].iloc[-1])
-    runner_trend = (
-        "ABOVE SUPERTREND" if supertrend_bullish and latest >= supertrend_value
-        else "BELOW SUPERTREND"
+    raw_supertrend = st_data["Supertrend"].iloc[-1]
+    raw_st_bullish = st_data["ST_Bullish"].iloc[-1]
+    supertrend_value = (
+        float(raw_supertrend) if pd.notna(raw_supertrend) else np.nan
     )
+    if pd.notna(raw_supertrend) and pd.notna(raw_st_bullish):
+        supertrend_bullish = bool(raw_st_bullish)
+        runner_trend = (
+            "ABOVE SUPERTREND"
+            if supertrend_bullish and latest >= supertrend_value
+            else "BELOW SUPERTREND"
+        )
+    else:
+        runner_trend = "SUPERTREND UNAVAILABLE"
 
     # Entry triggers use completed daily candles only. Compare today's close/volume
     # with the preceding 20 sessions, excluding the current candle from the baseline.
