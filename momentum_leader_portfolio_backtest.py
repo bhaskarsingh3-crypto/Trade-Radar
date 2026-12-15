@@ -68,8 +68,8 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     up20, down20 = up.rolling(20).sum(), down.rolling(20).sum()
     d["up_down_volume_ratio"] = np.where(down20 > 0, up20/down20, np.where(up20 > 0, np.inf, np.nan))
     # Match the live Momentum Monitor exactly: Close > 50DMA > 200DMA,
-    # with rising 50DMA versus 20 sessions earlier. No 150DMA filter.
-    d["trend_ok"] = (c > d.ma50) & (d.ma50 > d.ma200) & (d.ma50 > d.ma50_20ago)
+    # with both 50DMA and 200DMA rising versus 20 sessions earlier.
+    d["trend_ok"] = (c > d.ma50) & (d.ma50 > d.ma200) & (d.ma50 > d.ma50_20ago) & (d.ma200 > d.ma200_20ago)
     d["current_sell"] = (c < d.ma200) | ((c < d.ma50) & (prev < d.ma50.shift(1)) & (d.ma50 <= d.ma50_20ago))
     return d
 
@@ -232,6 +232,111 @@ def summarize(trades: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["Volume Filter","Exit Model"])
 
 
+
+def portfolio_performance(data: dict[str, pd.DataFrame], trades: pd.DataFrame,
+                          benchmark: pd.DataFrame | None = None) -> tuple[dict, pd.DataFrame]:
+    """Equal-cash-contribution portfolio; proceeds remain as zero-interest cash.
+
+    Each entry receives one unit of capital. New contributions are treated as
+    external flows when calculating daily time-weighted returns. Open positions
+    are marked to daily close; exits occur at the recorded next-session open.
+    """
+    if trades.empty:
+        return {}, pd.DataFrame()
+    dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
+    dates = pd.DatetimeIndex(dates)
+    close_lookup = {sym: dict(zip(pd.to_datetime(d.date), d.close.astype(float))) for sym,d in data.items()}
+    entries, exits = {}, {}
+    for row in trades.itertuples(index=False):
+        entries.setdefault(pd.Timestamp(getattr(row, "_1")), []).append(row)
+    # Use named columns to avoid pandas' underscore-renaming in itertuples.
+    for _, row in trades.iterrows():
+        entries.setdefault(pd.Timestamp(row["Entry Date"]), [])
+        if row not in []:  # no-op; entries are rebuilt below for stable column names
+            pass
+    entries = {}
+    exits = {}
+    for _, row in trades.iterrows():
+        entries.setdefault(pd.Timestamp(row["Entry Date"]), []).append(row)
+        if row["Exit Reason"] != "END_OF_TEST_OPEN":
+            exits.setdefault(pd.Timestamp(row["Exit Date"]), []).append(row)
+    cash, holdings = 0.0, {}
+    previous_equity = 0.0
+    twr_index = 1.0
+    curve = []
+    for date in dates:
+        contribution = 0.0
+        for row in exits.get(date, []):
+            sym = row["Symbol"]
+            shares = holdings.pop(sym, 0.0)
+            cash += shares * float(row["Exit Price"])
+        for row in entries.get(date, []):
+            sym = row["Symbol"]
+            entry_px = float(row["Entry Price"])
+            if entry_px > 0:
+                contribution += 1.0
+                cash += 1.0
+                holdings[sym] = holdings.get(sym, 0.0) + (1.0 / entry_px)
+                cash -= 1.0
+        market_value = sum(shares * close_lookup.get(sym, {}).get(date, np.nan)
+                           for sym, shares in holdings.items()
+                           if np.isfinite(close_lookup.get(sym, {}).get(date, np.nan)))
+        equity = cash + market_value
+        if previous_equity > 0:
+            daily_return = equity / (previous_equity + contribution) - 1.0
+            twr_index *= (1.0 + daily_return)
+        else:
+            daily_return = 0.0
+        curve.append({"Date": date, "Portfolio Equity per 1-unit Entry": equity,
+                      "New Contributions": contribution, "Daily TWR %": daily_return*100,
+                      "TWR Growth Index": twr_index})
+        previous_equity = equity
+    curve_df = pd.DataFrame(curve)
+    if curve_df.empty:
+        return {}, curve_df
+    peak = curve_df["TWR Growth Index"].cummax()
+    dd = (curve_df["TWR Growth Index"] / peak - 1.0) * 100
+    years = max((curve_df["Date"].iloc[-1] - curve_df["Date"].iloc[0]).days / 365.25, 1/365.25)
+    growth = float(curve_df["TWR Growth Index"].iloc[-1])
+    metrics = {
+        "Portfolio TWR Return %": (growth-1)*100,
+        "Portfolio CAGR %": (growth**(1/years)-1)*100 if growth > 0 else np.nan,
+        "Portfolio Max Drawdown %": float(dd.min()),
+        "Total Capital Contributions": float(curve_df["New Contributions"].sum()),
+        "Ending Portfolio Equity": float(curve_df["Portfolio Equity per 1-unit Entry"].iloc[-1]),
+        "Backtest Years": years,
+    }
+    if benchmark is not None and not benchmark.empty:
+        b = benchmark.dropna(subset=["open","close"]).copy().sort_values("date")
+        b["date"] = pd.to_datetime(b["date"])
+        b_open = dict(zip(b.date, b.open.astype(float)))
+        b_close = dict(zip(b.date, b.close.astype(float)))
+        units, b_equity, b_prev, b_twr = 0.0, 0.0, 0.0, 1.0
+        bcurve=[]
+        for date in dates:
+            add = 0.0
+            if date in entries and date in b_open and b_open[date] > 0:
+                add = float(len(entries[date]))
+                units += add / b_open[date]
+            if date in b_close:
+                b_equity = units * b_close[date]
+            if b_prev > 0:
+                br = b_equity / (b_prev + add) - 1.0
+                b_twr *= 1+br
+            else:
+                br = 0.0
+            bcurve.append({"Date":date,"Benchmark TWR Growth Index":b_twr})
+            b_prev=b_equity
+        if bcurve:
+            bi = pd.DataFrame(bcurve)["Benchmark TWR Growth Index"]
+            bdd = (bi/bi.cummax()-1)*100
+            metrics["Benchmark TWR Return %"] = (float(bi.iloc[-1])-1)*100
+            metrics["Benchmark Max Drawdown %"] = float(bdd.min())
+            metrics["Benchmark"] = "Yahoo Finance ^CNX200 (if available)"
+            curve_df["Benchmark TWR Growth Index"] = bi.to_numpy()
+    return metrics, curve_df
+
+
 def download_yahoo_history(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], list[dict]]:
     """Download split/dividend-adjusted daily OHLCV from Yahoo Finance in small batches."""
     data, errors = {}, []
@@ -289,19 +394,41 @@ def main():
         raise RuntimeError(f"Only {len(data)} symbols have usable Yahoo data; refusing an unreliable cross-sectional test")
     snapshots=monthly_rankings(data)
     reviews,weekly=make_weekly_rows(data,snapshots)
+    benchmark = pd.DataFrame()
+    try:
+        raw_bm = yf.download("^CNX200", period=YAHOO_PERIOD, interval="1d", auto_adjust=True, progress=False, threads=False, timeout=45)
+        if not raw_bm.empty:
+            if isinstance(raw_bm.columns, pd.MultiIndex):
+                raw_bm.columns = raw_bm.columns.get_level_values(0)
+            benchmark = raw_bm.rename(columns={"Open":"open","Close":"close"}).reset_index()
+            date_col = "Date" if "Date" in benchmark.columns else "Datetime"
+            benchmark = benchmark.rename(columns={date_col:"date"})[["date","open","close"]].dropna()
+            benchmark["date"] = pd.to_datetime(benchmark["date"]).dt.tz_localize(None) if getattr(benchmark["date"].dt, "tz", None) is not None else pd.to_datetime(benchmark["date"])
+        print(f"Nifty 200 benchmark rows: {len(benchmark)}")
+    except Exception as exc:
+        print(f"WARNING: Nifty 200 benchmark download unavailable: {exc}")
     all_trades=[]
+    portfolio_rows=[]
+    curves=[]
     for vf,threshold in VOLUME_FILTERS.items():
         for em in EXIT_MODELS:
             t=simulate_portfolio(data,reviews,weekly,threshold,em)
             if not t.empty:
                 t["Volume Filter"] = vf
                 all_trades.append(t)
+                metrics, curve = portfolio_performance(data, t, benchmark if not benchmark.empty else None)
+                portfolio_rows.append({"Volume Filter":vf,"Exit Model":em,**metrics})
+                if not curve.empty:
+                    curve.insert(0,"Exit Model",em); curve.insert(0,"Volume Filter",vf); curves.append(curve)
             print(f"Simulated {vf} / {em}: {len(t)} trades")
     trades=pd.concat(all_trades,ignore_index=True) if all_trades else pd.DataFrame()
     summary=summarize(trades) if not trades.empty else pd.DataFrame()
     if not trades.empty:
         trades.to_csv(OUT/"trades.csv",index=False)
     summary.to_csv(OUT/"summary.csv",index=False)
+    pd.DataFrame(portfolio_rows).to_csv(OUT/"portfolio_metrics.csv",index=False)
+    if curves:
+        pd.concat(curves,ignore_index=True).to_csv(OUT/"portfolio_equity_curves.csv",index=False)
     pd.DataFrame(errors).to_csv(OUT/"data_errors.csv",index=False)
     (OUT/"methodology.txt").write_text(
         "WEEKLY MOMENTUM LEADER PORTFOLIO TEST — RESEARCH ONLY\n"
