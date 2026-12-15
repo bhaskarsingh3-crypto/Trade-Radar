@@ -201,7 +201,7 @@ def calculate_stock_metrics(symbol, daily):
         np.isfinite(prior_high) and prior_high > 0
         and 0 <= (prior_high - latest) / prior_high <= 0.03
     )
-    near_20dma = bool(ma20 > 0 and abs(latest / ma20 - 1) <= 0.03)
+    near_20dma = bool(ema20 > 0 and abs(latest / ema20 - 1) <= 0.03)
     bullish_candle = bool(
         has_ohlcv and pd.notna(latest_row["open"])
         and latest_row["close"] > latest_row["open"]
