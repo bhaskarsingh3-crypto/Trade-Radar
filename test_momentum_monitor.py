@@ -12,7 +12,8 @@ def test_momentum_monitor_page_loads_without_credentials_or_network():
         for element in app.title
     )
 
-def test_momentum_groups_are_capped_and_mutually_exclusive():
+
+def _load_ranking_function():
     import ast
     import numpy as np
     import pandas as pd
@@ -26,12 +27,20 @@ def test_momentum_groups_are_capped_and_mutually_exclusive():
         and node.name == "build_momentum_ranking"
     )
     module = ast.Module(body=[function], type_ignores=[])
-    namespace = {"pd": pd, "np": np, "TOP_LEADERS": 30}
+    namespace = {
+        "pd": pd,
+        "np": np,
+        "TOP_LEADERS": 30,
+        "MAX_ENTRY_EXTENSION_PCT": 10.0,
+    }
     exec(compile(module, "momentum_monitor", "exec"), namespace)
-    build = namespace["build_momentum_ranking"]
+    return namespace["build_momentum_ranking"]
+
+
+def test_momentum_buy_limit_and_ema20_entry_guard():
+    build = _load_ranking_function()
 
     rows = []
-    # 3 ready, 3 near, 3 strongest, then 3 weakening.
     for i in range(12):
         healthy = i < 9
         rows.append({
@@ -41,24 +50,22 @@ def test_momentum_groups_are_capped_and_mutually_exclusive():
             "12M Return %": 20 - i,
             "Absolute Strength": True,
             "Trend Confirmed": healthy,
-            "Breakout Confirmed": i < 3,
-            "Near Entry Setup": 3 <= i < 6,
-            "Two Closes Below 50 DMA": not healthy,
-            "50 DMA": 100 if healthy else 90,
-            "200 DMA": 95,
-            "Rising 50 DMA": healthy,
+            "20 EMA Distance %": 10.0 if i == 0 else (10.01 if i == 1 else 5.0),
         })
 
     result = build(rows)
     counts = result["Status"].value_counts().to_dict()
-    assert counts.get("READY TO BUY", 0) == 3
-    assert counts.get("NEAR BUY", 0) == 3
-    assert counts.get("STRONGEST MOMENTUM", 0) == 3
-    assert counts.get("TREND WEAKENING", 0) == 3
-    displayed = result[result["Status"] != "NOT DISPLAYED"]
-    assert displayed["Symbol"].is_unique
-    assert displayed.groupby("Status").size().max() <= 3
+
+    # Only the two highest-ranked qualified stocks can be BUY candidates,
+    # and a close more than 10% above EMA20 must be held back.
+    assert counts.get("BUY", 0) == 1
+    assert counts.get("RISING LEADER", 0) == 8
+    assert counts.get("NOT DISPLAYED", 0) == 3
+    assert result.loc[result["Symbol"] == "S00", "Status"].iloc[0] == "BUY"
+    assert result.loc[result["Symbol"] == "S01", "Status"].iloc[0] == "RISING LEADER"
+    assert result["Symbol"].is_unique
+
 
 if __name__ == "__main__":
     test_momentum_monitor_page_loads_without_credentials_or_network()
-    test_momentum_groups_are_capped_and_mutually_exclusive()
+    test_momentum_buy_limit_and_ema20_entry_guard()
