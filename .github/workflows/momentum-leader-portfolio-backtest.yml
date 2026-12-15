@@ -49,7 +49,8 @@ jobs:
               candles = [dict(date=dt, open=o, high=h, low=l, close=c, volume=v)
                          for dt,o,h,l,c,v in zip(dates,op,high,low,close,volume)]
               data[f"S{j}"] = bt.prepare(candles)
-          assert all(d.ma200.notna().sum() > 500 and d.supertrend.notna().sum() > 500 for d in data.values())
+          assert all(d.ma150.notna().sum() > 500 and d.ma200.notna().sum() > 500 and d.supertrend.notna().sum() > 500 for d in data.values())
+          assert all((d.trend_ok == ((d.close > d.ma50) & (d.ma50 > d.ma150) & (d.ma150 > d.ma200) & (d.ma50 > d.ma50_20ago) & (d.ma200 > d.ma200_20ago))).all() for d in data.values())
           snapshots = bt.monthly_rankings(data)
           assert len(snapshots) > 10
           reviews, weekly = bt.make_weekly_rows(data, snapshots)
