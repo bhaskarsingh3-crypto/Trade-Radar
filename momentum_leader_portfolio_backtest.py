@@ -184,7 +184,7 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
                 gross = (exit_px/pos["entry"]-1)*100
                 completed.append({"Symbol":sym,"Entry Date":pos["entry_date"],"Exit Date":execution_date,
                     "Entry Price":pos["entry"],"Exit Price":exit_px,"Gross Return %":gross,
-                    "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":session_index[sym][pd.Timestamp(last.date)]-session_index[sym][pos["entry_date"]]+1,
+                    "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":session_index[sym][pd.Timestamp(execution_date)]-session_index[sym][pos["entry_date"]]+1,
                     "Exit Reason":reason,"Volume Filter":volume_filter,"Exit Model":exit_model,
                     "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"]})
         for sym in positions:
