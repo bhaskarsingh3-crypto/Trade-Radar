@@ -149,7 +149,7 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
     positions, completed, review_below50, review_outside = {}, [], {}, {}
     all_dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
     next_date = {pd.Timestamp(all_dates[i]):pd.Timestamp(all_dates[i+1]) for i in range(len(all_dates)-1)}
-    row_lookup = {s:{pd.Timestamp(r.date):r for r in d.itertuples(index=False)} for s,d in data.items()}
+    row_lookup = {s:{pd.Timestamp(r.date):r for r in d.itertuples(index=False)} for s,d in data.items()}\n    session_index = {s:{pd.Timestamp(dt):i for i,dt in enumerate(pd.to_datetime(d.date))} for s,d in data.items()}
     for review in reviews:
         current = weekly.get(pd.Timestamp(review), {})
         execution_date = next_date.get(pd.Timestamp(review))
@@ -183,7 +183,7 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
                 gross = (exit_px/pos["entry"]-1)*100
                 completed.append({"Symbol":sym,"Entry Date":pos["entry_date"],"Exit Date":execution_date,
                     "Entry Price":pos["entry"],"Exit Price":exit_px,"Gross Return %":gross,
-                    "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":pos["sessions"],
+                    "Net Return %":gross-ROUND_TRIP_COST_PCT,"Holding Sessions":session_index[sym][pd.Timestamp(last.date)]-session_index[sym][pos["entry_date"]]+1,
                     "Exit Reason":reason,"Volume Filter":volume_filter,"Exit Model":exit_model,
                     "Rank at Entry":pos["rank"],"Accumulation Ratio at Entry":pos["vol_ratio"]})
         for sym in positions:
