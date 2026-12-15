@@ -1,0 +1,76 @@
+name: Weekly Momentum Leader Portfolio Backtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/momentum-leader-portfolio-backtest
+    paths:
+      - momentum_leader_portfolio_backtest.py
+      - .github/workflows/momentum-leader-portfolio-backtest.yml
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/momentum-leader-portfolio-backtest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install numpy pandas streamlit kiteconnect requests
+      - name: Compile backtest and dependencies
+        run: python -m py_compile momentum_leader_portfolio_backtest.py zerodha_data.py instruments.py universe.py
+      - name: Run deterministic unit tests
+        run: |
+          python - <<'PY'
+          import sys, types, unittest
+          st = types.ModuleType("streamlit")
+          st.secrets = {}
+          st.cache_data = lambda **kw: (lambda f: f)
+          sys.modules["streamlit"] = st
+          import momentum_leader_portfolio_backtest as bt
+          import numpy as np, pandas as pd
+          rng = np.random.default_rng(7)
+          dates = pd.bdate_range("2022-01-03", periods=900)
+          data = {}
+          for j in range(8):
+              ret = 0.0008 + j * 0.00008 + rng.normal(0, 0.008, len(dates))
+              close = 100 * np.exp(np.cumsum(ret))
+              op = close * (1 + rng.normal(0, 0.002, len(dates)))
+              high, low = np.maximum(op, close) * 1.01, np.minimum(op, close) * 0.99
+              volume = rng.integers(100000, 300000, len(dates))
+              candles = [dict(date=dt, open=o, high=h, low=l, close=c, volume=v)
+                         for dt,o,h,l,c,v in zip(dates,op,high,low,close,volume)]
+              data[f"S{j}"] = bt.prepare(candles)
+          assert all(d.ma200.notna().sum() > 500 and d.supertrend.notna().sum() > 500 for d in data.values())
+          snapshots = bt.monthly_rankings(data)
+          assert len(snapshots) > 10
+          reviews, weekly = bt.make_weekly_rows(data, snapshots)
+          assert len(reviews) > 100 and weekly
+          for threshold in bt.VOLUME_FILTERS.values():
+              for exit_model in bt.EXIT_MODELS:
+                  trades = bt.simulate_portfolio(data, reviews, weekly, threshold, exit_model)
+                  assert isinstance(trades, pd.DataFrame)
+                  if not trades.empty:
+                      assert np.allclose(trades["Net Return %"], trades["Gross Return %"] - bt.ROUND_TRIP_COST_PCT)
+          print("PASS: indicator preparation, month-end rankings, weekly reviews, and all 15 volume/exit variants.")
+          PY
+      - name: Run historical Zerodha backtest
+        env:
+          ZERODHA_API_KEY: \${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: \${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python momentum_leader_portfolio_backtest.py
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-momentum-leader-results
+          path: momentum_leader_results/
+          if-no-files-found: warn
