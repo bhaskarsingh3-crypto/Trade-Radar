@@ -43,6 +43,7 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     tr = pd.concat([d.high-d.low, (d.high-prev).abs(), (d.low-prev).abs()], axis=1).max(axis=1)
     d["ma20"] = c.rolling(20).mean()
     d["ma50"] = c.rolling(50).mean()
+    d["ma150"] = c.rolling(150).mean()
     d["ma200"] = c.rolling(200).mean()
     d["ma50_20ago"] = d.ma50.shift(20)
     d["ma200_20ago"] = d.ma200.shift(20)
@@ -67,9 +68,9 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     down = (c < prev).astype(float) * d.volume
     up20, down20 = up.rolling(20).sum(), down.rolling(20).sum()
     d["up_down_volume_ratio"] = np.where(down20 > 0, up20/down20, np.where(up20 > 0, np.inf, np.nan))
-    # Match the live Momentum Monitor exactly: Close > 50DMA > 200DMA,
+    # Match the live Momentum Monitor exactly: Close > 50DMA > 150DMA > 200DMA,
     # with both 50DMA and 200DMA rising versus 20 sessions earlier.
-    d["trend_ok"] = (c > d.ma50) & (d.ma50 > d.ma200) & (d.ma50 > d.ma50_20ago) & (d.ma200 > d.ma200_20ago)
+    d["trend_ok"] = (c > d.ma50) & (d.ma50 > d.ma150) & (d.ma150 > d.ma200) & (d.ma50 > d.ma50_20ago) & (d.ma200 > d.ma200_20ago)
     d["current_sell"] = (c < d.ma200) | ((c < d.ma50) & (prev < d.ma50.shift(1)) & (d.ma50 <= d.ma50_20ago))
     return d
 
