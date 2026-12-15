@@ -24,7 +24,7 @@ IST = ZoneInfo("Asia/Kolkata")
 VOLUME_FILTERS = {"NO_VOLUME_FILTER": 0.0, "ACCUMULATION_1_2X": 1.2, "ACCUMULATION_1_5X": 1.5}
 EXIT_MODELS = ("CURRENT_RULE", "TWO_WEEKLY_CLOSES_BELOW_50DMA", "CLOSE_BELOW_200DMA", "SUPERTREND_10_2", "RANK_OUTSIDE_TOP30_2_WEEKS")
 ENTRY_VARIANTS = {"TOP30_10PCT": (30, 0.10), "TOP15_10PCT": (15, 0.10), "TOP30_15PCT": (30, 0.15), "TOP30_NO_EXTENSION_CAP": (30, None)}
-ENTRY_TRIGGER_VARIANTS = ("NO_EXTRA_TRIGGER", "EMA20_BULLISH_PULLBACK", "20D_BREAKOUT_VOLUME")
+ENTRY_TRIGGER_VARIANTS = ("NO_EXTRA_TRIGGER", "EMA20_BULLISH_PULLBACK", "BREAKOUT_10D_VOL1.5", "BREAKOUT_20D_VOL1.2", "BREAKOUT_20D_VOL1.5", "BREAKOUT_20D_VOL2.0", "BREAKOUT_40D_VOL1.5")
 COST_FACTOR = ROUND_TRIP_COST_PCT / 200.0
 
 
@@ -45,7 +45,9 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     c, prev = d.close, d.close.shift(1)
     tr = pd.concat([d.high-d.low, (d.high-prev).abs(), (d.low-prev).abs()], axis=1).max(axis=1)
     d["ma20"] = c.rolling(20).mean()
+    d["prior_high10"] = d.high.shift(1).rolling(10).max()
     d["prior_high20"] = d.high.shift(1).rolling(20).max()
+    d["prior_high40"] = d.high.shift(1).rolling(40).max()
     d["avg_volume20"] = d.volume.rolling(20).mean()
     d["ma50"] = c.rolling(50).mean()
     d["ma150"] = c.rolling(150).mean()
@@ -145,7 +147,9 @@ def make_weekly_rows(data: dict[str,pd.DataFrame], snapshots: dict) -> tuple[lis
                 "st":float(r.supertrend) if pd.notna(r.supertrend) else np.nan,
                 "vol_ratio":float(r.up_down_volume_ratio) if pd.notna(r.up_down_volume_ratio) else np.nan,
                 "open":float(r.open), "low":float(r.low), "volume":float(r.volume),
+                "prior_high10":float(r.prior_high10) if pd.notna(r.prior_high10) else np.nan,
                 "prior_high20":float(r.prior_high20) if pd.notna(r.prior_high20) else np.nan,
+                "prior_high40":float(r.prior_high40) if pd.notna(r.prior_high40) else np.nan,
                 "avg_volume20":float(r.avg_volume20) if pd.notna(r.avg_volume20) else np.nan,
                 "current_sell":bool(r.current_sell),"rank":leader["rank"] if leader else 9999,
                 "r6":leader["r6"] if leader else np.nan,"r12":leader["r12"] if leader else np.nan}
@@ -213,10 +217,14 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model, entry_r
                               and x["close"] <= x["ma20"] * 1.03)
                 if not trigger_ok:
                     continue
-            elif entry_trigger == "20D_BREAKOUT_VOLUME":
-                trigger_ok = (np.isfinite(x["prior_high20"]) and x["close"] > x["prior_high20"]
+            elif entry_trigger.startswith("BREAKOUT_"):
+                parts = entry_trigger.split("_")
+                lookback = int(parts[1][:-1])
+                volume_multiple = float(parts[2].replace("VOL", ""))
+                prior_high = x[f"prior_high{lookback}"]
+                trigger_ok = (np.isfinite(prior_high) and x["close"] > prior_high
                               and np.isfinite(x["avg_volume20"]) and x["avg_volume20"] > 0
-                              and x["volume"] >= 1.5 * x["avg_volume20"])
+                              and x["volume"] >= volume_multiple * x["avg_volume20"])
                 if not trigger_ok:
                     continue
             elif entry_trigger != "NO_EXTRA_TRIGGER":
