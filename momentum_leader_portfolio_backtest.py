@@ -9,13 +9,14 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
-from zerodha_data import connect_zerodha, get_historical_data
-from instruments import get_instrument_token
+import yfinance as yf
 from universe import get_nifty200_stocks
 
 OUT = Path("momentum_leader_results")
 HISTORY_DAYS = 1900
-REQUEST_DELAY_SECONDS = 0.40
+REQUEST_DELAY_SECONDS = 1.0
+YAHOO_PERIOD = "8y"
+YAHOO_BATCH_SIZE = 20
 TOP_LEADERS = 30
 MAX_NEW_BUYS_WEEKLY = 2
 ROUND_TRIP_COST_PCT = 0.25
@@ -44,6 +45,7 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     d["ma50"] = c.rolling(50).mean()
     d["ma200"] = c.rolling(200).mean()
     d["ma50_20ago"] = d.ma50.shift(20)
+    d["ma200_20ago"] = d.ma200.shift(20)
     d["atr10"] = tr.ewm(alpha=1/10, adjust=False, min_periods=10).mean()
     mid = (d.high + d.low) / 2
     upper, lower = mid + 2*d.atr10, mid - 2*d.atr10
@@ -65,6 +67,8 @@ def prepare(candles: list[dict]) -> pd.DataFrame:
     down = (c < prev).astype(float) * d.volume
     up20, down20 = up.rolling(20).sum(), down.rolling(20).sum()
     d["up_down_volume_ratio"] = np.where(down20 > 0, up20/down20, np.where(up20 > 0, np.inf, np.nan))
+    # Match the live Momentum Monitor exactly: Close > 50DMA > 200DMA,
+    # with rising 50DMA versus 20 sessions earlier. No 150DMA filter.
     d["trend_ok"] = (c > d.ma50) & (d.ma50 > d.ma200) & (d.ma50 > d.ma50_20ago)
     d["current_sell"] = (c < d.ma200) | ((c < d.ma50) & (prev < d.ma50.shift(1)) & (d.ma50 <= d.ma50_20ago))
     return d
@@ -130,7 +134,8 @@ def make_weekly_rows(data: dict[str,pd.DataFrame], snapshots: dict) -> tuple[lis
             r = d.iloc[i]
             leader = rank_map.get(sym)
             current[sym] = {"i":i,"close":float(r.close),"ma20":float(r.ma20),"ma50":float(r.ma50),
-                "ma200":float(r.ma200),"ma50_20ago":float(r.ma50_20ago),"trend_ok":bool(r.trend_ok),
+                "ma200":float(r.ma200),"ma50_20ago":float(r.ma50_20ago),
+                "ma200_20ago":float(r.ma200_20ago),"trend_ok":bool(r.trend_ok),
                 "st":float(r.supertrend) if pd.notna(r.supertrend) else np.nan,
                 "vol_ratio":float(r.up_down_volume_ratio) if pd.notna(r.up_down_volume_ratio) else np.nan,
                 "current_sell":bool(r.current_sell),"rank":leader["rank"] if leader else 9999,
@@ -227,31 +232,61 @@ def summarize(trades: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["Volume Filter","Exit Model"])
 
 
+def download_yahoo_history(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], list[dict]]:
+    """Download split/dividend-adjusted daily OHLCV from Yahoo Finance in small batches."""
+    data, errors = {}, []
+    tickers = [f"{s}.NS" for s in symbols]
+    for start in range(0, len(tickers), YAHOO_BATCH_SIZE):
+        batch = tickers[start:start + YAHOO_BATCH_SIZE]
+        try:
+            raw = yf.download(
+                tickers=batch, period=YAHOO_PERIOD, interval="1d",
+                auto_adjust=True, group_by="ticker", threads=False,
+                progress=False, timeout=45
+            )
+            for ticker in batch:
+                symbol = ticker[:-3]
+                try:
+                    if isinstance(raw.columns, pd.MultiIndex):
+                        if ticker not in raw.columns.get_level_values(0):
+                            raise ValueError("Ticker missing from Yahoo batch response")
+                        frame = raw[ticker].copy()
+                    else:
+                        if len(batch) != 1:
+                            raise ValueError("Unexpected single-level Yahoo response")
+                        frame = raw.copy()
+                    frame = frame.rename(columns={
+                        "Open":"open", "High":"high", "Low":"low",
+                        "Close":"close", "Volume":"volume"
+                    }).reset_index()
+                    date_col = "Date" if "Date" in frame.columns else "Datetime"
+                    frame = frame.rename(columns={date_col:"date"})
+                    frame = frame[["date","open","high","low","close","volume"]]
+                    frame = frame.dropna(subset=["date","open","high","low","close"])
+                    d = prepare(frame.to_dict("records"))
+                    if d.empty:
+                        errors.append({"Symbol":symbol,"Error":"Yahoo returned insufficient valid daily history"})
+                    else:
+                        cutoff = pd.Timestamp.today().normalize() - pd.Timedelta(days=HISTORY_DAYS + 300)
+                        d = d[d.date >= cutoff].reset_index(drop=True)
+                        data[symbol] = d
+                except Exception as exc:
+                    errors.append({"Symbol":symbol,"Error":str(exc)})
+            print(f"Yahoo batch {start + 1}-{min(start + len(batch), len(tickers))}/{len(tickers)}; usable={len(data)}; errors={len(errors)}")
+        except Exception as exc:
+            for ticker in batch:
+                errors.append({"Symbol":ticker[:-3],"Error":f"Yahoo batch download failed: {exc}"})
+        if start + YAHOO_BATCH_SIZE < len(tickers):
+            time.sleep(REQUEST_DELAY_SECONDS)
+    return data, errors
+
+
 def main():
     OUT.mkdir(exist_ok=True)
-    kite,_=connect_zerodha()
-    if kite is None:
-        raise RuntimeError("Zerodha connection failed. Check ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN Actions secrets.")
-    symbols=get_nifty200_stocks()
-    nfo=pd.DataFrame(kite.instruments("NFO"))
-    if not {"instrument_type","name"}.issubset(nfo.columns):
-        raise RuntimeError("Zerodha NFO instrument master missing required fields")
-    eligible=set(nfo.loc[nfo.instrument_type.astype(str).str.upper().eq("FUT"),"name"].astype(str).str.upper())
-    symbols=[s for s in symbols if s.upper() in eligible]
-    data,errors={},[]
-    for i,sym in enumerate(symbols,1):
-        try:
-            token=get_instrument_token(kite,sym)
-            raw=get_historical_data(kite,token,interval="day",days=HISTORY_DAYS,symbol=sym) if token else []
-            d=prepare(raw)
-            if d.empty: errors.append({"Symbol":sym,"Error":"Missing token or fewer than 260 valid daily candles"})
-            else: data[sym]=d
-        except Exception as exc:
-            errors.append({"Symbol":sym,"Error":str(exc)})
-        print(f"Downloaded {i}/{len(symbols)}: {sym}; usable={len(data)}; errors={len(errors)}")
-        if i<len(symbols): time.sleep(REQUEST_DELAY_SECONDS)
-    if len(data)<100:
-        raise RuntimeError(f"Only {len(data)} symbols have usable data; refusing an unreliable cross-sectional test")
+    symbols = get_nifty200_stocks()
+    data, errors = download_yahoo_history(symbols)
+    if len(data)<150:
+        raise RuntimeError(f"Only {len(data)} symbols have usable Yahoo data; refusing an unreliable cross-sectional test")
     snapshots=monthly_rankings(data)
     reviews,weekly=make_weekly_rows(data,snapshots)
     all_trades=[]
@@ -270,13 +305,13 @@ def main():
     pd.DataFrame(errors).to_csv(OUT/"data_errors.csv",index=False)
     (OUT/"methodology.txt").write_text(
         "WEEKLY MOMENTUM LEADER PORTFOLIO TEST — RESEARCH ONLY\n"
-        "Universe: today's Nifty 200 constituents intersected with today's Zerodha NFO futures underlyings, applied to all historical dates. This creates survivorship and constituent bias and is not point-in-time membership.\n"
-        "History: up to 1900 calendar days of Zerodha daily OHLCV. Cross-sectional monthly ranking uses month-end 6M and 12M returns divided by annualised 252-session log-return volatility; 50/50 z-score combination, as in live Momentum Monitor. On each weekly Friday/last-session review, ranking is the most recently completed calendar month; trend and entry checks use that review's completed daily candle.\n"
-        "Entry: up to two highest-ranked eligible stocks each week, rank <=30, positive 6M/12M momentum, close > 50DMA > 200DMA, rising 50DMA, and close no more than 10% above 20DMA. RSI and breakout are not compulsory. Entry is next available session open. Unlimited concurrent holdings; existing holdings remain until their selected weekly exit rule.\n"
+        "Universe: today's Nifty 200 constituents, applied to all historical dates. This creates survivorship and constituent bias and is not point-in-time membership.\n"
+        "History: Yahoo Finance daily OHLCV with auto-adjusted prices; up to 1900 calendar days plus indicator warm-up. Cross-sectional monthly ranking uses month-end 6M and 12M returns divided by annualised 252-session log-return volatility; 50/50 z-score combination, as in live Momentum Monitor. On each weekly Friday/last-session review, ranking is the most recently completed calendar month; trend and entry checks use that review's completed daily candle.\n"
+        "Entry: up to two highest-ranked eligible stocks each week, rank <=30, positive 6M/12M momentum, close > 50DMA > 200DMA, rising 50DMA (matching live scanner; no 150DMA condition), and close no more than 10% above 20DMA. RSI and breakout are not compulsory. Entry is next available session open. Unlimited concurrent holdings; existing holdings remain until their selected weekly exit rule.\n"
         "Volume test: NO_VOLUME_FILTER, or 20-session up-day volume divided by down-day volume >=1.2 or >=1.5. This is a test variable, not a live rule.\n"
         "Exits, evaluated at weekly review and executed next session open: CURRENT_RULE (close below 200DMA OR two consecutive daily closes below 50DMA while 50DMA is not rising); TWO_WEEKLY_CLOSES_BELOW_50DMA; CLOSE_BELOW_200DMA; close below Supertrend(10,2); or rank outside top 30 for two consecutive weekly reviews.\n"
         f"Costs: estimated 0.25 percentage points round-trip per trade. No slippage, taxes, liquidity or position sizing. Up to two new positions each week means concurrent exposure can grow without a capital cap. Summary drawdown is explicitly trade-sequence drawdown, NOT portfolio equity drawdown. Results include open positions marked to last close.\n"
-        "Limitations: no point-in-time historical index constituents or F&O eligibility; current membership is backfilled. Corporate actions and Zerodha history may differ from official adjusted data. Weekly decisions are simulated on historical daily bars. Results are hypothesis-generating, not proof of future returns.\n",
+        "Limitations: no point-in-time historical index constituents; current Nifty 200 membership is backfilled. Yahoo adjusted prices/volume may differ from official NSE or broker data, and downloads may contain missing symbols. Weekly decisions are simulated on historical daily bars. Results are hypothesis-generating, not proof of future returns.\n",
         encoding="utf-8")
     print("\nSUMMARY\n",summary.to_string(index=False) if not summary.empty else "No trades generated")
     print("Data errors:",len(errors),"of",len(symbols),"symbols")
