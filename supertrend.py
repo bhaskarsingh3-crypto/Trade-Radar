@@ -36,10 +36,14 @@ def calculate_supertrend(df, period=10, multiplier=2):
     final_upper = upper.copy()
     final_lower = lower.copy()
 
-    for i in range(1, len(df)):
-        if pd.isna(atr.iloc[i]):
-            continue
+    # Seed the first valid ATR bands directly. Starting from the preceding
+    # NaN row would propagate NaNs through the entire Supertrend series.
+    first_valid = atr.first_valid_index()
+    if first_valid is None:
+        raise ValueError("Unable to calculate ATR for Supertrend")
 
+    start = df.index.get_loc(first_valid)
+    for i in range(start + 1, len(df)):
         if (
             upper.iloc[i] < final_upper.iloc[i - 1]
             or close.iloc[i - 1] > final_upper.iloc[i - 1]
