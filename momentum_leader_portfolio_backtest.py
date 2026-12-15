@@ -245,17 +245,8 @@ def portfolio_performance(data: dict[str, pd.DataFrame], trades: pd.DataFrame,
         return {}, pd.DataFrame()
     dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
     dates = pd.DatetimeIndex(dates)
-    close_lookup = {sym: dict(zip(pd.to_datetime(d.date), d.close.astype(float))) for sym,d in data.items()}
+    close_lookup = {sym: d.set_index(pd.to_datetime(d.date)).close.astype(float).reindex(dates).ffill().to_dict() for sym,d in data.items()}
     entries, exits = {}, {}
-    for row in trades.itertuples(index=False):
-        entries.setdefault(pd.Timestamp(getattr(row, "_1")), []).append(row)
-    # Use named columns to avoid pandas' underscore-renaming in itertuples.
-    for _, row in trades.iterrows():
-        entries.setdefault(pd.Timestamp(row["Entry Date"]), [])
-        if row not in []:  # no-op; entries are rebuilt below for stable column names
-            pass
-    entries = {}
-    exits = {}
     for _, row in trades.iterrows():
         entries.setdefault(pd.Timestamp(row["Entry Date"]), []).append(row)
         if row["Exit Reason"] != "END_OF_TEST_OPEN":
@@ -278,9 +269,9 @@ def portfolio_performance(data: dict[str, pd.DataFrame], trades: pd.DataFrame,
                 cash += 1.0
                 holdings[sym] = holdings.get(sym, 0.0) + (1.0 / entry_px)
                 cash -= 1.0
-        market_value = sum(shares * close_lookup.get(sym, {}).get(date, np.nan)
+        market_value = sum(shares * close_lookup[sym][date]
                            for sym, shares in holdings.items()
-                           if np.isfinite(close_lookup.get(sym, {}).get(date, np.nan)))
+                           if sym in close_lookup and np.isfinite(close_lookup[sym][date]))
         equity = cash + market_value
         if previous_equity > 0:
             daily_return = equity / (previous_equity + contribution) - 1.0
