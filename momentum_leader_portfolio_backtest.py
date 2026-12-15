@@ -149,7 +149,8 @@ def simulate_portfolio(data, reviews, weekly, volume_filter, exit_model):
     positions, completed, review_below50, review_outside = {}, [], {}, {}
     all_dates = sorted(set().union(*[set(pd.to_datetime(d.date)) for d in data.values()]))
     next_date = {pd.Timestamp(all_dates[i]):pd.Timestamp(all_dates[i+1]) for i in range(len(all_dates)-1)}
-    row_lookup = {s:{pd.Timestamp(r.date):r for r in d.itertuples(index=False)} for s,d in data.items()}\n    session_index = {s:{pd.Timestamp(dt):i for i,dt in enumerate(pd.to_datetime(d.date))} for s,d in data.items()}
+    row_lookup = {s:{pd.Timestamp(r.date):r for r in d.itertuples(index=False)} for s,d in data.items()}
+    session_index = {s:{pd.Timestamp(dt):i for i,dt in enumerate(pd.to_datetime(d.date))} for s,d in data.items()}
     for review in reviews:
         current = weekly.get(pd.Timestamp(review), {})
         execution_date = next_date.get(pd.Timestamp(review))
