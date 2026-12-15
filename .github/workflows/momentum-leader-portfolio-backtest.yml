@@ -63,9 +63,6 @@ jobs:
           print("PASS: indicator preparation, month-end rankings, weekly reviews, and all 15 volume/exit variants.")
           PY
       - name: Run historical Yahoo Finance backtest
-        env:
-          ZERODHA_API_KEY: \${{ secrets.ZERODHA_API_KEY }}
-          ZERODHA_ACCESS_TOKEN: \${{ secrets.ZERODHA_ACCESS_TOKEN }}
         run: python momentum_leader_portfolio_backtest.py
       - name: Upload research results
         if: always()
