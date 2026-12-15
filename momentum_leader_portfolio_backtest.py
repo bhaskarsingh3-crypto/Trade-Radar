@@ -412,6 +412,7 @@ def main():
             t=simulate_portfolio(data,reviews,weekly,threshold,em)
             if not t.empty:
                 t["Volume Filter"] = vf
+                t["Entry Variant"] = "TOP30_10PCT"
                 all_trades.append(t)
                 metrics, curve = portfolio_performance(data, t, benchmark if not benchmark.empty else None)
                 portfolio_rows.append({"Volume Filter":vf,"Exit Model":em,**metrics})
