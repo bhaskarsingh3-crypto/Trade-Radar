@@ -135,15 +135,22 @@ def calculate_stock_metrics(symbol, daily):
 
     ma20 = float(close.tail(20).mean())
     ma50 = float(close.tail(50).mean())
+    ma150 = float(close.tail(150).mean())
     ma200 = float(close.tail(200).mean())
     latest = float(close.iloc[-1])
     previous_50_dma = float(close.iloc[-51:-1].mean()) if len(close) >= 51 else np.nan
+    ma200_20_sessions_ago = float(close.iloc[-220:-20].mean()) if len(close) >= 220 else np.nan
     below_50_two_closes = bool(
         len(close) >= 51 and close.iloc[-1] < ma50
         and close.iloc[-2] < previous_50_dma
     )
     rising_50_dma = bool(np.isfinite(previous_50_dma) and ma50 > previous_50_dma)
-    trend_ok = latest > ma50 > ma200 and rising_50_dma
+    rising_200_dma = bool(
+        np.isfinite(ma200_20_sessions_ago) and ma200 > ma200_20_sessions_ago
+    )
+    # Established trend template: price > 50 DMA > 150 DMA > 200 DMA,
+    # with the 200 DMA rising over approximately one trading month.
+    trend_ok = latest > ma50 > ma150 > ma200 and rising_200_dma
     absolute_strength = return_6m > 0 and return_12m > 0
 
     # Descriptive long-term leader / runner context. RSI is displayed, never
@@ -203,7 +210,9 @@ def calculate_stock_metrics(symbol, daily):
         "Momentum As Of": anchor_period.to_timestamp("M").date(),
         "20 DMA": ma20,
         "50 DMA": ma50,
+        "150 DMA": ma150,
         "200 DMA": ma200,
+        "200 DMA Rising": rising_200_dma,
         "Trend Confirmed": trend_ok,
         "Absolute Strength": absolute_strength,
         "Rising 50 DMA": rising_50_dma,
@@ -248,42 +257,26 @@ def build_momentum_ranking(rows):
 
     df["Rank"] = np.arange(1, len(df) + 1)
 
-    df["Trend Status"] = np.where(
-        df["Two Closes Below 50 DMA"], "WEAKENING",
-        np.where(df["Trend Confirmed"], "HEALTHY", "BELOW TREND")
-    )
+    df["Trend Status"] = np.where(df["Trend Confirmed"], "HEALTHY", "NOT QUALIFIED")
     df["Status"] = "NOT DISPLAYED"
 
-    # Mutually exclusive display groups; retain the full ranking internally
-    # so category selection is consistent across the entire eligible universe.
+    # Three mutually exclusive groups, all drawn from the same qualified
+    # top-30 momentum cohort. BUY takes priority over NEAR BUY.
     eligible = df[
         (df["Rank"] <= TOP_LEADERS)
         & df["Absolute Strength"]
         & df["Trend Confirmed"]
     ].copy()
     ready_idx = eligible[eligible["Breakout Confirmed"]].head(3).index
-    df.loc[ready_idx, "Status"] = "READY TO BUY"
+    df.loc[ready_idx, "Status"] = "BUY"
 
     remaining = eligible.drop(index=ready_idx)
     near_idx = remaining[remaining["Near Entry Setup"]].head(3).index
     df.loc[near_idx, "Status"] = "NEAR BUY"
 
     remaining = remaining.drop(index=near_idx)
-    strongest_idx = remaining.head(3).index
-    df.loc[strongest_idx, "Status"] = "STRONGEST MOMENTUM"
-
-    # Weakening is reserved for structurally deteriorating names, not every
-    # stock that happens to sit below a moving average. Keep this list within
-    # the top-50 momentum cohort so it flags former leaders losing trend.
-    weakening = df[
-        (df["Rank"] <= 50)
-        & (
-            df["Two Closes Below 50 DMA"]
-            | (df["50 DMA"] < df["200 DMA"])
-            | (~df["Rising 50 DMA"])
-        )
-    ].sort_values(["Rank", "Momentum Score"], ascending=[True, False]).head(3).index
-    df.loc[weakening, "Status"] = "TREND WEAKENING"
+    leader_idx = remaining.head(30).index
+    df.loc[leader_idx, "Status"] = "RISING LEADER"
     return df
 
 
@@ -480,7 +473,7 @@ def show_table(df):
         return
 
     view = df.copy()
-    for col in ["Close", "20 DMA", "50 DMA", "200 DMA"]:
+    for col in ["Close", "20 DMA", "50 DMA", "150 DMA", "200 DMA"]:
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
     for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
@@ -494,8 +487,8 @@ def show_table(df):
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
         "12M Return %", "Momentum Score", "RSI 14", "Runner Trend",
-        "Supertrend 10,2", "20 DMA", "50 DMA", "200 DMA",
-        "Momentum As Of", "Latest Date"
+        "Supertrend 10,2", "20 DMA", "50 DMA", "150 DMA", "200 DMA",
+        "200 DMA Rising", "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
         view[[c for c in columns if c in view.columns]],
@@ -629,45 +622,27 @@ if "momentum_results" in st.session_state:
     st.subheader("Latest momentum monitor")
     st.caption(f"Last scan: {st.session_state.get('momentum_scan_time', 'N/A')}")
 
-    ready = df[df["Status"] == "READY TO BUY"].head(3).copy() if not df.empty else pd.DataFrame()
+    buy = df[df["Status"] == "BUY"].head(3).copy() if not df.empty else pd.DataFrame()
     near = df[df["Status"] == "NEAR BUY"].head(3).copy() if not df.empty else pd.DataFrame()
-    strongest = df[df["Status"] == "STRONGEST MOMENTUM"].head(3).copy() if not df.empty else pd.DataFrame()
-    weakening = df[df["Status"] == "TREND WEAKENING"].head(3).copy() if not df.empty else pd.DataFrame()
+    leaders = df[df["Status"] == "RISING LEADER"].head(30).copy() if not df.empty else pd.DataFrame()
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Ready to buy", len(ready))
-    c2.metric("Near buy", len(near))
-    c3.metric("Strong momentum", len(strongest))
-    c4.metric("Trend weakening", len(weakening))
+    c1, c2, c3 = st.columns(3)
+    c1.metric("BUY", len(buy))
+    c2.metric("NEAR BUY", len(near))
+    c3.metric("RISING LEADER", len(leaders))
 
-    ready_tab, near_tab, strong_tab, weak_tab, emerging_tab = st.tabs(
-        ["READY TO BUY", "NEAR BUY", "STRONGEST MOMENTUM", "TREND WEAKENING", "RISING LEADERS"]
+    buy_tab, near_tab, leaders_tab = st.tabs(
+        ["BUY", "NEAR BUY", "RISING LEADER"]
     )
-    with ready_tab:
-        st.caption("Top 3 ranked stocks with a 20-session breakout close and volume at least 1.5x the prior 20-session average.")
-        show_table(ready)
+    with buy_tab:
+        st.caption("Top 3 qualified momentum stocks closing above the previous 20-session high with volume at least 1.5x the preceding 20-session average.")
+        show_table(buy)
     with near_tab:
-        st.caption("Top 3 ranked stocks approaching a 20-session breakout level or a bullish candle near the 20 DMA.")
+        st.caption("Top 3 qualified leaders within 3% below their 20-session high, or within 3% of the 20 DMA with a bullish reversal candle. BUY takes priority.")
         show_table(near)
-    with strong_tab:
-        st.caption("Top 3 remaining stocks in the top-30 momentum group with positive 6M/12M returns and a healthy rising trend. RSI is informational only; ABOVE SUPERTREND is a trend-strength reference for monitoring a potential runner, not an automatic exit rule.")
-        show_table(strongest)
-    with weak_tab:
-        st.caption("Up to 3 highest-ranked stocks with a weakening or broken trend structure. Review alerts; these are not automatic sell instructions.")
-        show_table(weakening)
-
-    with emerging_tab:
-        st.caption("Experimental watchlist: up to 10 stocks outside the top 30 with positive 6M returns, price above a rising 50 DMA, and improving cross-sectional momentum/rank. Not BUY signals; ranking history uses completed month-end data.")
-        if emerging.empty:
-            st.info("No emerging leaders met the current conditions on this scan.")
-        else:
-            view = emerging.copy()
-            for col in ["Close", "50 DMA"]:
-                view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
-            for col in ["6M Return %", "12M Return %"]:
-                view[col] = view[col].map(fmt_pct)
-            view["Emerging Score"] = view["Emerging Score"].map(lambda x: f"{x:.1f}")
-            st.dataframe(view[["Symbol", "Emerging Score", "Current Rank", "Rank 1M Ago", "Rank 3M Ago", "Rank Gain 1M", "Rank Gain 3M", "6M Return %", "12M Return %", "Close", "50 DMA"]], use_container_width=True, hide_index=True)
+    with leaders_tab:
+        st.caption("Remaining qualified top-30 momentum stocks with positive 6M/12M returns and an established rising trend. Monitoring category, not an immediate entry signal.")
+        show_table(leaders)
 
     st.divider()
     st.subheader("Position Tracker — HOLD / BOOK 50% / TRAIL / EXIT")
