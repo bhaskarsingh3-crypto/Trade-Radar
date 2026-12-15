@@ -603,9 +603,7 @@ if scan_clicked:
                 time.sleep(REQUEST_DELAY_SECONDS)
 
         ranked = build_momentum_ranking(metrics)
-        emerging = build_emerging_leaders(daily_history, ranked)
         st.session_state["momentum_daily_history"] = daily_history
-        st.session_state["emerging_leaders"] = emerging
         st.session_state["momentum_results"] = ranked
         st.session_state["momentum_errors"] = pd.DataFrame(errors)
         st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
