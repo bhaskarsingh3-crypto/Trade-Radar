@@ -1,0 +1,54 @@
+name: Multi-Year Breakout Research V1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  multi-year-breakout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/multi-year-breakout-v1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy
+      - name: Download latest successful 200-stock historical audit
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: historical-data-audit.yml
+          workflow_conclusion: success
+          branch: main
+          name: historical-data-audit-results
+          path: historical_data_audit_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: error
+      - name: Verify historical data coverage
+        run: |
+          COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+          echo "Historical CSV files found: $COUNT"
+          if [ "$COUNT" -ne 200 ]; then
+            echo "Expected exactly 200 daily history files. Refresh Historical Data Audit."
+            exit 1
+          fi
+      - name: Run multi-year breakout backtest
+        run: python run_multi_year_breakout_backtest.py
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-year-breakout-results-v1
+          path: multi_year_breakout_results/v1/
+          if-no-files-found: warn
+          retention-days: 30
