@@ -48,14 +48,20 @@ def load_stock(path):
     return d
 
 def build_trades(symbol, d):
+    # Generate every fresh breakout signal independently of portfolio capacity.
+    # A rejected signal must not suppress a later opportunity in the same stock.
     trades = []
-    next_allowed = 0
-    for i in range(len(d)-1):
+    for i in range(1, len(d)-1):
         row = d.iloc[i]
         level = row.PriorHigh2Y
-        if i < next_allowed or pd.isna(level) or pd.isna(row.VolRatio) or pd.isna(row.ATR14):
+        prior_row = d.iloc[i-1]
+        prior_level = prior_row.PriorHigh2Y
+        if pd.isna(level) or pd.isna(prior_level) or pd.isna(row.VolRatio) or pd.isna(row.ATR14):
             continue
-        if row.Close <= level * (1 + BUFFER) or row.VolRatio < VOLUME_MIN:
+        threshold = level * (1 + BUFFER)
+        prior_threshold = prior_level * (1 + BUFFER)
+        fresh_breakout = row.Close > threshold and prior_row.Close <= prior_threshold
+        if not fresh_breakout or row.VolRatio < VOLUME_MIN:
             continue
         entry_i = i + 1
         entry_bar = d.iloc[entry_i]
@@ -84,7 +90,6 @@ def build_trades(symbol, d):
             "Holding Sessions": exit_i-entry_i+1, "Volume Ratio": float(row.VolRatio)
         }
         trades.append(trade)
-        next_allowed = exit_i + 1
     return trades
 
 def benchmark_data(start_date, end_date):
