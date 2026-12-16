@@ -47,6 +47,12 @@ def prepare(candles):
         & (d.ma50 > d.ma50_20ago) & (d.ma200 > d.ma200_20ago)
     )
     d["ema20_distance"] = (c / d.ema20 - 1.0) * 100
+    delta = c.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    rs = gain / loss.replace(0, np.nan)
+    d["rsi14"] = 100 - (100 / (1 + rs))
+    d.loc[(loss == 0) & (gain > 0), "rsi14"] = 100.0
     return d
 
 
@@ -95,7 +101,7 @@ def build_monthly_ranks(data, universe):
     return ranks
 
 
-def weekly_signal_rows(data, ranks):
+def weekly_signal_rows(data, ranks, max_extension_pct=MAX_ENTRY_EXTENSION_PCT):
     # Use the final available trading session of each ISO week.
     all_dates = sorted(set(pd.Timestamp(x) for d in data.values() for x in d.date))
     by_week = {}
@@ -120,7 +126,7 @@ def weekly_signal_rows(data, ranks):
                 and leader["12M Return %"] > 0
                 and bool(r.trend)
                 and np.isfinite(r.ema20_distance)
-                and r.ema20_distance <= MAX_ENTRY_EXTENSION_PCT
+                and (max_extension_pct is None or r.ema20_distance <= max_extension_pct)
             ):
                 candidates.append({
                     "Symbol": symbol, "Signal Date": signal_date,
@@ -130,6 +136,7 @@ def weekly_signal_rows(data, ranks):
                     "12M Return at Signal %": float(leader["12M Return %"]),
                     "Signal Close": float(r.close),
                     "EMA20 Distance %": float(r.ema20_distance),
+                    "RSI14": float(r.rsi14) if np.isfinite(r.rsi14) else np.nan,
                 })
         candidates.sort(key=lambda x: (x["Rank"], -x["Momentum Score"]))
         signals.extend(candidates[:MAX_BUYS])
@@ -254,11 +261,38 @@ def main():
         raise RuntimeError("Yahoo Finance returned no usable stock histories.")
 
     ranks = build_monthly_ranks(data, list(data))
-    signals = weekly_signal_rows(data, ranks)
+    signals = weekly_signal_rows(data, ranks, MAX_ENTRY_EXTENSION_PCT)
+    signals_no_cap = weekly_signal_rows(data, ranks, None)
     returns = measure_forward_returns(signals, data) if not signals.empty else pd.DataFrame()
+    returns_no_cap = measure_forward_returns(signals_no_cap, data) if not signals_no_cap.empty else pd.DataFrame()
 
     signals.to_csv(OUT / "weekly_buy_signals.csv", index=False)
     returns.to_csv(OUT / "forward_returns.csv", index=False)
+
+    if not returns.empty or not returns_no_cap.empty:
+        variant_frames = []
+        if not returns.empty:
+            capped = returns.copy()
+            capped["Variant"] = "Current 10% EMA20 cap"
+            variant_frames.append(capped)
+        if not returns_no_cap.empty:
+            uncapped = returns_no_cap.copy()
+            uncapped["Variant"] = "No EMA20 extension cap"
+            variant_frames.append(uncapped)
+        variants = pd.concat(variant_frames, ignore_index=True)
+        cap_summary = summarize(variants, ["Variant", "Horizon"])
+        cap_summary.to_csv(OUT / "ema20_cap_comparison.csv", index=False)
+        print("\nEMA20 CAP COMPARISON\n", cap_summary.to_string(index=False))
+
+    if not returns.empty:
+        rsi = returns.copy()
+        rsi["RSI Group"] = pd.cut(
+            rsi["RSI14"], bins=[-np.inf, 60, 70, np.inf],
+            labels=["RSI <=60", "RSI 60-70", "RSI >70"], right=True
+        )
+        rsi_summary = summarize(rsi.dropna(subset=["RSI Group"]), ["RSI Group", "Horizon"])
+        rsi_summary.to_csv(OUT / "rsi_group_comparison.csv", index=False)
+        print("\nRSI GROUP COMPARISON\n", rsi_summary.to_string(index=False))
 
     if not returns.empty:
         summary = summarize(returns, ["Horizon"])
@@ -283,15 +317,16 @@ def main():
         "Yahoo Finance data is third-party data and may contain missing, adjusted, or revised observations; failed/short histories are recorded in data_errors.csv. "
         "Monthly cross-sectional momentum uses 6M and 12M returns divided by annualised standard deviation of trailing 252 daily log returns, equally z-scored and ranked. "
         "A BUY requires rank <=30, positive 6M and 12M returns, close >50DMA >150DMA >200DMA, 50DMA and 200DMA rising versus 20 sessions earlier, "
-        "and close no more than 10% above EMA20. Up to two highest-ranked eligible stocks are selected each week. "
+        "and close no more than 10% above EMA20 in the baseline. A parallel comparison removes only this EMA20 cap; all other rules and weekly top-two limit remain unchanged. "
         "Entry is next trading session open. Forward close returns, maximum high upside and maximum low drawdown are measured over 20, 40, 60 and 120 sessions. "
+        "RSI14 is calculated with Wilder-style exponential smoothing and is descriptive only; baseline signals are grouped into RSI <=60, 60-70, and >70. "
         "Repeated weekly signals are counted independently and outcomes overlap; this is not a portfolio simulation. "
         "No stop/exit, position sizing, portfolio concurrency, slippage, taxes, liquidity or capacity modelling. "
         "The 10% EMA20 cap is retained to reproduce the current production rule. "
         "This version is for preliminary research and must be compared with broker-grade data before changing live rules.\n",
         encoding="utf-8",
     )
-    print(f"\nUsable symbols: {len(data)} | Signals: {len(signals)} | Data errors: {len(errors)}")
+    print(f"\nUsable symbols: {len(data)} | Capped signals: {len(signals)} | No-cap signals: {len(signals_no_cap)} | Data errors: {len(errors)}")
     print("Artifacts:", OUT.resolve())
 
 
