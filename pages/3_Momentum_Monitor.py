@@ -39,7 +39,7 @@ st.title("🚀 Momentum Monitor")
 st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
 
 with st.expander("About this scanner and its limitations", expanded=False):
-    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each weekly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. The 10% distance-from-20-DMA entry guard and exit rules are initial research rules that require historical validation.")
+    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each weekly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. New BUY entries require a completed daily close no more than 10% above the daily 20 EMA. A completed daily close below the 200 DMA is the SELL trigger; 50 DMA weakness is REVIEW only.")
 
 
 def completed_daily_data(candles):
@@ -135,7 +135,7 @@ def calculate_stock_metrics(symbol, daily):
     risk_adj_6m = return_6m / annual_vol
     risk_adj_12m = return_12m / annual_vol
 
-    ma20 = float(close.tail(20).mean())
+    ema20 = float(close.ewm(span=20, adjust=False, min_periods=20).mean().iloc[-1])
     ma50 = float(close.tail(50).mean())
     ma150 = float(close.tail(150).mean())
     ma200 = float(close.tail(200).mean())
@@ -201,7 +201,7 @@ def calculate_stock_metrics(symbol, daily):
         np.isfinite(prior_high) and prior_high > 0
         and 0 <= (prior_high - latest) / prior_high <= 0.03
     )
-    near_20dma = bool(ma20 > 0 and abs(latest / ma20 - 1) <= 0.03)
+    near_20dma = bool(ema20 > 0 and abs(latest / ema20 - 1) <= 0.03)
     bullish_candle = bool(
         has_ohlcv and pd.notna(latest_row["open"])
         and latest_row["close"] > latest_row["open"]
@@ -219,11 +219,11 @@ def calculate_stock_metrics(symbol, daily):
         "Risk Adj 12M": risk_adj_12m,
         "Annual Volatility %": annual_vol * 100,
         "Momentum As Of": anchor_period.to_timestamp("M").date(),
-        "20 DMA": ma20,
+        "20 EMA": ema20,
         "50 DMA": ma50,
         "150 DMA": ma150,
         "200 DMA": ma200,
-        "20 DMA Distance %": (latest / ma20 - 1.0) * 100 if ma20 > 0 else np.nan,
+        "20 EMA Distance %": (latest / ema20 - 1.0) * 100 if ema20 > 0 else np.nan,
         "200 DMA Rising": rising_200_dma,
         "Trend Confirmed": trend_ok,
         "Absolute Strength": absolute_strength,
@@ -272,7 +272,7 @@ def build_momentum_ranking(rows):
     df["Trend Status"] = np.where(df["Trend Confirmed"], "HEALTHY", "NOT QUALIFIED")
     df["Status"] = "NOT DISPLAYED"
     df["Entry Risk"] = np.where(
-        df["20 DMA Distance %"] > MAX_ENTRY_EXTENSION_PCT,
+        df["20 EMA Distance %"] > MAX_ENTRY_EXTENSION_PCT,
         "EXTENDED - WAIT",
         "NORMAL"
     )
@@ -286,7 +286,7 @@ def build_momentum_ranking(rows):
         & df["Trend Confirmed"]
     ].copy()
     buy_idx = eligible[
-        eligible["20 DMA Distance %"] <= MAX_ENTRY_EXTENSION_PCT
+        eligible["20 EMA Distance %"] <= MAX_ENTRY_EXTENSION_PCT
     ].head(2).index
     df.loc[buy_idx, "Status"] = "BUY"
 
@@ -454,13 +454,10 @@ def build_momentum_holding_status(holdings, daily_history, ranked):
         # Do not sell on RSI or one weak candle. Require structural deterioration.
         if close < ma200:
             action = "SELL"
-            reason = "Completed close below the 200 DMA: long-term trend breakdown."
-        elif below_50_twice and not rising_50:
-            action = "SELL"
-            reason = "Two closes below the 50 DMA and the 50 DMA is falling."
+            reason = "Completed daily close below the 200 DMA: long-term trend breakdown."
         elif below_50_twice:
             action = "REVIEW"
-            reason = "Two closes below the 50 DMA, but the 50 DMA is still rising."
+            reason = "Two closes below the 50 DMA: monitor closely; SELL only on a completed close below the 200 DMA."
         elif not np.isfinite(current_rank) or current_rank > TOP_LEADERS:
             action = "REVIEW"
             reason = "No longer in the top-30 momentum leadership group; check next weekly review."
@@ -500,10 +497,10 @@ def show_table(df):
         return
 
     view = df.copy()
-    for col in ["Close", "20 DMA", "50 DMA", "150 DMA", "200 DMA"]:
+    for col in ["Close", "20 EMA", "50 DMA", "150 DMA", "200 DMA"]:
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
-    if "20 DMA Distance %" in view.columns:
-        view["20 DMA Distance %"] = view["20 DMA Distance %"].map(fmt_pct)
+    if "20 EMA Distance %" in view.columns:
+        view["20 EMA Distance %"] = view["20 EMA Distance %"].map(fmt_pct)
     for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
     if "Supertrend 10,2" in view.columns:
@@ -515,8 +512,8 @@ def show_table(df):
 
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
-        "12M Return %", "Momentum Score", "20 DMA Distance %", "Entry Risk", "RSI 14", "Runner Trend",
-        "Supertrend 10,2", "20 DMA", "50 DMA", "150 DMA", "200 DMA",
+        "12M Return %", "Momentum Score", "20 EMA Distance %", "Entry Risk", "RSI 14", "Runner Trend",
+        "Supertrend 10,2", "20 EMA", "50 DMA", "150 DMA", "200 DMA",
         "200 DMA Rising", "Momentum As Of", "Latest Date"
     ]
     st.dataframe(
@@ -673,7 +670,7 @@ if "momentum_results" in st.session_state:
 
     buy_tab, leaders_tab = st.tabs(["WEEKLY BUY", "RISING LEADERS"])
     with buy_tab:
-        st.caption("Up to two highest-ranked qualified leaders. Breakout is not compulsory; candidates more than 10% above the 20 DMA are held back from BUY to avoid chasing an extended move.")
+        st.caption("Up to two highest-ranked qualified leaders. Breakout is not compulsory; candidates more than 10% above the daily 20 EMA are held back from BUY to avoid chasing an extended move.")
         show_table(buy)
     with leaders_tab:
         st.caption("Other top-30 stocks with positive 6M/12M momentum and a confirmed rising trend. These remain on watch for future weekly reviews.")
