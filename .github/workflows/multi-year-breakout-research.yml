@@ -1,4 +1,4 @@
-name: Multi-Year Breakout Research V3 Portfolio Validation
+name: Multi-Year Breakout Research V4 Robustness
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ permissions:
   actions: read
 
 jobs:
-  multi-year-breakout:
+  multi-year-breakout-v4:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -42,13 +42,13 @@ jobs:
             echo "Expected exactly 200 daily history files. Refresh Historical Data Audit."
             exit 1
           fi
-      - name: Run V3 portfolio validation
-        run: python run_multi_year_breakout_portfolio_v3.py
-      - name: Upload V3 research results
+      - name: Run V4 multi-lookback robustness
+        run: python run_multi_year_breakout_robustness_v4.py
+      - name: Upload V4 research results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: multi-year-breakout-results-v3
-          path: multi_year_breakout_results/v3/
+          name: multi-year-breakout-results-v4
+          path: multi_year_breakout_results/v4/
           if-no-files-found: warn
           retention-days: 30
