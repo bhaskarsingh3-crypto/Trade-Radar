@@ -1,4 +1,4 @@
-name: Multi-Year Breakout Research V1
+name: Multi-Year Breakout Research V2
 
 on:
   workflow_dispatch:
@@ -42,13 +42,13 @@ jobs:
             echo "Expected exactly 200 daily history files. Refresh Historical Data Audit."
             exit 1
           fi
-      - name: Run multi-year breakout backtest
-        run: python run_multi_year_breakout_backtest.py
-      - name: Upload research results
+      - name: Run V2 multi-year breakout exit comparison
+        run: python run_multi_year_breakout_backtest_v2.py
+      - name: Upload V2 research results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: multi-year-breakout-results-v1
-          path: multi_year_breakout_results/v1/
+          name: multi-year-breakout-results-v2
+          path: multi_year_breakout_results/v2/
           if-no-files-found: warn
           retention-days: 30
