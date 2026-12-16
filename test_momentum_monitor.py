@@ -56,13 +56,15 @@ def test_momentum_buy_limit_and_ema20_entry_guard():
     result = build(rows)
     counts = result["Status"].value_counts().to_dict()
 
-    # Only the two highest-ranked qualified stocks can be BUY candidates,
-    # and a close more than 10% above EMA20 must be held back.
-    assert counts.get("BUY", 0) == 1
-    assert counts.get("RISING LEADER", 0) == 8
+    # Up to two highest-ranked qualified stocks can be BUY candidates.
+    # A close >10% above EMA20 is held back, while the next eligible leader
+    # may still qualify. The 10% boundary itself is inclusive.
+    assert counts.get("BUY", 0) == 2
+    assert counts.get("RISING LEADER", 0) == 7
     assert counts.get("NOT DISPLAYED", 0) == 3
     assert result.loc[result["Symbol"] == "S00", "Status"].iloc[0] == "BUY"
     assert result.loc[result["Symbol"] == "S01", "Status"].iloc[0] == "RISING LEADER"
+    assert result.loc[result["Symbol"] == "S02", "Status"].iloc[0] == "BUY"
     assert result["Symbol"].is_unique
 
 
