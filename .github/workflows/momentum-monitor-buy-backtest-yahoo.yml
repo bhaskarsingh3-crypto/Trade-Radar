@@ -1,0 +1,39 @@
+name: Momentum Monitor BUY Backtest - Yahoo Finance
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/momentum-monitor-yahoo-backtest
+    paths:
+      - momentum_monitor_buy_backtest_yahoo.py
+      - .github/workflows/momentum-monitor-buy-backtest-yahoo.yml
+      - universe.py
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/momentum-monitor-yahoo-backtest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy requests yfinance
+      - name: Check syntax
+        run: python -m py_compile momentum_monitor_buy_backtest_yahoo.py universe.py
+      - name: Run historical BUY test
+        run: python momentum_monitor_buy_backtest_yahoo.py
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: momentum-monitor-yahoo-results
+          path: momentum_monitor_buy_backtest_yahoo/
+          if-no-files-found: warn
