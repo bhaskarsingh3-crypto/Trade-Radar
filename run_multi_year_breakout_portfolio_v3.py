@@ -156,7 +156,7 @@ def run_portfolio(all_trades, bars, dates, benchmark, config):
     for date in dates:
         # New orders are entered at today's open. Positions exiting today still occupy
         # a slot until the end of the session, a conservative capacity assumption.
-        equity_at_open = cash + sum(p["units"]*previous_closes.get(sym,p["entry"]) for sym,p in active.items())
+        equity_at_open = cash + sum(p["units"]*previous_closes.get(sym,p["Entry"]) for sym,p in active.items())
         day_candidates = sorted(candidates.get(date, []), key=lambda x:(-x["Volume Ratio"], x["Symbol"]))
         for t in day_candidates:
             if len(active) >= max_pos or t["Symbol"] in active:
@@ -192,7 +192,7 @@ def run_portfolio(all_trades, bars, dates, benchmark, config):
             if date in frame.index:
                 px = float(frame.loc[date,"Close"])
             else:
-                px = previous_closes.get(sym,p["entry"])
+                px = previous_closes.get(sym,p["Entry"])
             close_values[sym] = px
         equity_value = cash + sum(active[sym]["units"]*px for sym,px in close_values.items())
         rows.append({"Date":date,"Equity":equity_value,"Cash":cash,
