@@ -24,7 +24,7 @@ LOOKBACK_6M_MONTHS = 6
 LOOKBACK_12M_MONTHS = 12
 VOLATILITY_DAYS = 252
 TOP_LEADERS = 30
-MAX_ENTRY_EXTENSION_PCT = 10.0  # soft entry guard; validate in historical testing
+MAX_ENTRY_EXTENSION_PCT = 10.0  # display-only extension warning; not a BUY filter
 
 
 st.set_page_config(
@@ -39,7 +39,7 @@ st.title("🚀 Momentum Monitor")
 st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
 
 with st.expander("About this scanner and its limitations", expanded=False):
-    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each weekly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. New BUY entries require a completed daily close no more than 10% above the daily 20 EMA. A completed daily close below the 200 DMA is the SELL trigger; 50 DMA weakness is REVIEW only.")
+    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each weekly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. Distance above the daily 20 EMA is shown as an entry-extension warning, not a hard BUY filter. A completed daily close below the 200 DMA is the SELL trigger; 50 DMA weakness is REVIEW only.")
 
 
 def completed_daily_data(candles):
@@ -279,15 +279,14 @@ def build_momentum_ranking(rows):
 
     # Weekly selection: take up to two highest-ranked established leaders.
     # Breakout is not mandatory; this is a multi-week/month momentum strategy.
-    # The 10% 20-DMA extension is a soft entry guard, not a sell signal.
+    # EMA20 extension is an entry-risk warning only; it does not remove a qualified leader from BUY.
     eligible = df[
         (df["Rank"] <= TOP_LEADERS)
         & df["Absolute Strength"]
         & df["Trend Confirmed"]
     ].copy()
-    buy_idx = eligible[
-        eligible["20 EMA Distance %"] <= MAX_ENTRY_EXTENSION_PCT
-    ].head(2).index
+    # EMA20 extension is displayed as a caution, not used to exclude a leader.
+    buy_idx = eligible.head(2).index
     df.loc[buy_idx, "Status"] = "BUY"
 
     remaining = eligible.drop(index=buy_idx)
@@ -422,8 +421,10 @@ def build_momentum_holding_status(holdings, daily_history, ranked):
         return pd.DataFrame()
 
     rank_map = {}
+    metrics_map = {}
     if isinstance(ranked, pd.DataFrame) and not ranked.empty:
         rank_map = ranked.set_index("Symbol")["Rank"].to_dict()
+        metrics_map = ranked.set_index("Symbol").to_dict("index")
 
     for _, holding in holdings.iterrows():
         symbol = str(holding.get("Symbol", "")).strip().upper()
@@ -450,6 +451,16 @@ def build_momentum_holding_status(holdings, daily_history, ranked):
             close < ma50 and float(close_series.iloc[-2]) < previous_50
         )
         current_rank = rank_map.get(symbol, np.nan)
+        current_metrics = metrics_map.get(symbol, {})
+        previous_rank = pd.to_numeric(
+            pd.Series([holding.get("Previous Rank", np.nan)]), errors="coerce"
+        ).iloc[0]
+        previous_score = pd.to_numeric(
+            pd.Series([holding.get("Previous Momentum Score", np.nan)]), errors="coerce"
+        ).iloc[0]
+        current_score = current_metrics.get("Momentum Score", np.nan)
+        rank_change = previous_rank - current_rank if pd.notna(previous_rank) and pd.notna(current_rank) else np.nan
+        score_change = current_score - previous_score if pd.notna(previous_score) and pd.notna(current_score) else np.nan
 
         # Do not sell on RSI or one weak candle. Require structural deterioration.
         if close < ma200:
@@ -478,6 +489,16 @@ def build_momentum_holding_status(holdings, daily_history, ranked):
             "Close": close,
             "P/L %": pnl_pct,
             "Current Rank": current_rank,
+            "Previous Rank": previous_rank,
+            "Rank Change": rank_change,
+            "Momentum Score": current_score,
+            "Previous Momentum Score": previous_score,
+            "Score Change": score_change,
+            "6M Return %": current_metrics.get("6M Return %", np.nan),
+            "12M Return %": current_metrics.get("12M Return %", np.nan),
+            "20 EMA Distance %": current_metrics.get("20 EMA Distance %", np.nan),
+            "RSI 14": current_metrics.get("RSI 14", np.nan),
+            "Runner Trend": current_metrics.get("Runner Trend", "UNAVAILABLE"),
             "50 DMA": ma50,
             "200 DMA": ma200,
             "50 DMA Rising": rising_50,
@@ -670,7 +691,7 @@ if "momentum_results" in st.session_state:
 
     buy_tab, leaders_tab = st.tabs(["WEEKLY BUY", "RISING LEADERS"])
     with buy_tab:
-        st.caption("Up to two highest-ranked qualified leaders. Breakout is not compulsory; candidates more than 10% above the daily 20 EMA are held back from BUY to avoid chasing an extended move.")
+        st.caption("Up to two highest-ranked qualified leaders. Breakout is not compulsory. EMA20 distance is shown as an extension warning, not a hard BUY filter.")
         show_table(buy)
     with leaders_tab:
         st.caption("Other top-30 stocks with positive 6M/12M momentum and a confirmed rising trend. These remain on watch for future weekly reviews.")
@@ -693,7 +714,7 @@ if "momentum_results" in st.session_state:
     st.caption("Add the stocks you actually own. The list is saved between sessions by downloading the CSV and uploading it at your next review. Exit alerts are based on completed daily closes; this tracker does not place orders.")
     if "momentum_holdings" not in st.session_state:
         st.session_state["momentum_holdings"] = pd.DataFrame(
-            columns=["Symbol", "Added Date", "Entry Price"]
+            columns=["Symbol", "Added Date", "Entry Price", "Previous Rank", "Previous Momentum Score"]
         )
 
     uploaded_holdings = st.file_uploader(
@@ -710,8 +731,12 @@ if "momentum_results" in st.session_state:
                     loaded["Added Date"] = ""
                 if "Entry Price" not in loaded.columns:
                     loaded["Entry Price"] = np.nan
+                if "Previous Rank" not in loaded.columns:
+                    loaded["Previous Rank"] = np.nan
+                if "Previous Momentum Score" not in loaded.columns:
+                    loaded["Previous Momentum Score"] = np.nan
                 st.session_state["momentum_holdings"] = loaded[
-                    ["Symbol", "Added Date", "Entry Price"]
+                    ["Symbol", "Added Date", "Entry Price", "Previous Rank", "Previous Momentum Score"]
                 ].copy()
                 st.success("Momentum holdings loaded.")
         except Exception as exc:
@@ -726,7 +751,9 @@ if "momentum_results" in st.session_state:
         column_config={
             "Symbol": st.column_config.TextColumn("Symbol"),
             "Added Date": st.column_config.TextColumn("Added Date (YYYY-MM-DD)"),
-            "Entry Price": st.column_config.NumberColumn("Entry Price (optional)", min_value=0.0, format="%.2f")
+            "Entry Price": st.column_config.NumberColumn("Entry Price (optional)", min_value=0.0, format="%.2f"),
+            "Previous Rank": st.column_config.NumberColumn("Previous Rank (auto snapshot)", disabled=True),
+            "Previous Momentum Score": st.column_config.NumberColumn("Previous Score (auto snapshot)", format="%.3f", disabled=True)
         }
     )
     st.session_state["momentum_holdings"] = edited_holdings
@@ -746,9 +773,22 @@ if "momentum_results" in st.session_state:
         if reviews:
             st.warning("REVIEW — momentum leadership or trend is weakening: " + ", ".join(reviews))
 
+    snapshot_holdings = st.session_state["momentum_holdings"].copy()
+    current_rank_map = (
+        st.session_state["momentum_results"].set_index("Symbol")["Rank"].to_dict()
+        if not st.session_state["momentum_results"].empty else {}
+    )
+    current_score_map = (
+        st.session_state["momentum_results"].set_index("Symbol")["Momentum Score"].to_dict()
+        if not st.session_state["momentum_results"].empty else {}
+    )
+    # Save the current scan as the baseline for the next weekly comparison.
+    snapshot_holdings["Previous Rank"] = snapshot_holdings["Symbol"].map(current_rank_map).combine_first(snapshot_holdings["Previous Rank"])
+    snapshot_holdings["Previous Momentum Score"] = snapshot_holdings["Symbol"].map(current_score_map).combine_first(snapshot_holdings["Previous Momentum Score"])
+
     st.download_button(
-        "Download momentum holdings CSV",
-        data=st.session_state["momentum_holdings"].to_csv(index=False).encode("utf-8"),
+        "Download updated holdings CSV (save for next week)",
+        data=snapshot_holdings.to_csv(index=False).encode("utf-8"),
         file_name="momentum_holdings.csv",
         mime="text/csv"
     )
