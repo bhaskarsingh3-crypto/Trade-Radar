@@ -1,0 +1,54 @@
+name: Short Swing Momentum Continuation Research
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/short-swing-continuation-v1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy
+      - name: Download latest successful Nifty 200 historical audit
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: historical-data-audit.yml
+          workflow_conclusion: success
+          branch: main
+          name: historical-data-audit-results
+          path: historical_data_audit_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: error
+      - name: Verify historical data coverage
+        run: |
+          COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+          echo "Historical daily CSV files: $COUNT"
+          if [ "$COUNT" -lt 150 ]; then
+            echo "At least 150 usable data files are required; refresh Historical Data Audit."
+            exit 1
+          fi
+      - name: Compile research script
+        run: python -m py_compile short_swing_continuation_backtest.py
+      - name: Run short swing research
+        run: python short_swing_continuation_backtest.py
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-swing-continuation-results
+          path: short_swing_continuation_results/
+          if-no-files-found: warn
+          retention-days: 30
