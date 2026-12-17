@@ -179,13 +179,19 @@ def main():
     daily = download_adjusted(symbols)
     all_trades = []
     quality = []
-    benchmark = clean_yahoo_frame(yf.download("^CNX200", period="10y", interval="1d",
-                                               auto_adjust=True, progress=False))
-    if benchmark.empty or len(benchmark) < 500:
-        raise RuntimeError("Could not retrieve sufficient adjusted ^CNX200 benchmark history")
-    benchmark_start = benchmark.index.min()
-    benchmark_end = benchmark.index.max()
-    benchmark_cagr = ((benchmark.Close.iloc[-1] / benchmark.Close.iloc[0]) **
+    benchmark_raw = yf.download("^CNX200", period="10y", interval="1d", auto_adjust=True, progress=False)
+    if benchmark_raw is None or benchmark_raw.empty or "Close" not in benchmark_raw:
+        raise RuntimeError("Could not retrieve adjusted ^CNX200 benchmark history")
+    benchmark_close = benchmark_raw["Close"]
+    if isinstance(benchmark_close, pd.DataFrame):
+        benchmark_close = benchmark_close.iloc[:, 0]
+    benchmark_close = pd.to_numeric(benchmark_close, errors="coerce").dropna()
+    benchmark_close.index = pd.to_datetime(benchmark_close.index).tz_localize(None).normalize()
+    if len(benchmark_close) < 500:
+        raise RuntimeError("Benchmark history too short")
+    benchmark_start = benchmark_close.index.min()
+    benchmark_end = benchmark_close.index.max()
+    benchmark_cagr = ((float(benchmark_close.iloc[-1]) / float(benchmark_close.iloc[0])) **
                        (365.25 / max((benchmark_end - benchmark_start).days, 1)) - 1) * 100
 
     for symbol, frame in daily.items():
