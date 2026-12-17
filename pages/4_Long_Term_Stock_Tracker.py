@@ -131,7 +131,7 @@ def _rank_signals(df):
         ("Confirmation Strength %", True, 0.20),
         ("EMA21 Slope 4W %", True, 0.20),
         ("Relative Strength Score", True, 0.20),
-        ("Entry Extension %", False, 0.20),
+        ("Entry Extension %", True, 0.20),
     ]
     for col, ascending, weight in specs:
         vals = pd.to_numeric(df[col], errors="coerce")
@@ -142,7 +142,7 @@ def _rank_signals(df):
 
 def scan_universe(kite, progress, status):
     symbols = get_nifty200_stocks()
-    rows, errors = [], []
+    rows, errors, universe_returns = [], [], []
     for idx, symbol in enumerate(symbols, 1):
         status.write(f"Scanning weekly EMA21 setup: {symbol} ({idx}/{len(symbols)})")
         try:
@@ -153,6 +153,14 @@ def scan_universe(kite, progress, status):
             daily = _completed_daily(candles)
             if len(daily) < 300:
                 raise ValueError("Insufficient daily history")
+            weekly_all, _current_all = _weekly_bars(daily)
+            if len(weekly_all) >= 27:
+                c_all = weekly_all["close"]
+                universe_returns.append({
+                    "Symbol": symbol,
+                    "13W Return %": (float(c_all.iloc[-1]) / float(c_all.iloc[-14]) - 1) * 100,
+                    "26W Return %": (float(c_all.iloc[-1]) / float(c_all.iloc[-27]) - 1) * 100,
+                })
             signal, error = _signal_for_symbol(symbol, daily)
             if signal:
                 rows.append(signal)
@@ -168,13 +176,14 @@ def scan_universe(kite, progress, status):
     if not df.empty:
         # Relative strength is measured against the cross-sectional Nifty 200 median,
         # avoiding a dependency on an unavailable benchmark feed.
+        universe_df = pd.DataFrame(universe_returns)
         for horizon in ["13W", "26W"]:
             col = horizon + " Return %"
-            median = pd.to_numeric(df[col], errors="coerce").median()
-            df[horizon + " Excess vs Signal Median %"] = pd.to_numeric(df[col], errors="coerce") - median
+            median = pd.to_numeric(universe_df[col], errors="coerce").median() if not universe_df.empty else 0.0
+            df[horizon + " Excess vs Nifty200 Median %"] = pd.to_numeric(df[col], errors="coerce") - median
         df["Relative Strength Score"] = (
-            df["13W Excess vs Signal Median %"].rank(pct=True).fillna(0.5) * 50
-            + df["26W Excess vs Signal Median %"].rank(pct=True).fillna(0.5) * 50
+            df["13W Excess vs Nifty200 Median %"].rank(pct=True).fillna(0.5) * 50
+            + df["26W Excess vs Nifty200 Median %"].rank(pct=True).fillna(0.5) * 50
         )
         df = _rank_signals(df)
         df.insert(0, "Rank", np.arange(1, len(df) + 1))
