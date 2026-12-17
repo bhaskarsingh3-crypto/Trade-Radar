@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Checkout isolated research branch
+      - name: Checkout isolated V3 research branch
         uses: actions/checkout@v4
         with:
-          ref: research/monthly-weekly-21ema-confirmation
+          ref: research/monthly-weekly-21ema-v3
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -41,15 +41,15 @@ jobs:
             echo "Expected exactly 200 daily history files."
             exit 1
           fi
-      - name: Compile V2 research script
-        run: python -m py_compile backtest_monthly_weekly_21ema_v2.py
-      - name: Run V2 monthly and weekly 21 EMA backtest
-        run: python backtest_monthly_weekly_21ema_v2.py
-      - name: Upload V2 results
+      - name: Compile V3 research script
+        run: python -m py_compile backtest_monthly_weekly_21ema_v3.py
+      - name: Run V3 monthly and weekly 21 EMA backtest
+        run: python backtest_monthly_weekly_21ema_v3.py
+      - name: Upload V3 results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: monthly-weekly-21ema-results-v2
-          path: monthly_weekly_21ema_results_v2/
+          name: monthly-weekly-21ema-results-v3
+          path: monthly_weekly_21ema_results_v3/
           if-no-files-found: warn
           retention-days: 30
