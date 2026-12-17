@@ -90,7 +90,7 @@ def trades_for(symbol,b,tf,setup,confirm,window,exit_n,variant="A_BASELINE"):
         ent=hit+1
         if ent>=n or not np.isfinite(o[ent]) or o[ent]<=0: i=ent+1; continue
         raw_entry=o[ent]; entry=raw_entry*(1+COST)
-        partial_exit_date=pd.NaT; partial_exit_adj=np.nan; partial_hit=False
+        partial_exit_date=pd.NaT; partial_exit_adj=np.nan; partial_hit=False; runner_stop=raw_entry
         initial_stop=float(lo[i]); initial_risk=raw_entry-initial_stop
         target=raw_entry+2*initial_risk if initial_risk>0 else np.nan
         runner_exit_date=None; runner_exit_adj=np.nan; reason="OPEN_AT_END"; exit_type="CLOSE"
@@ -122,11 +122,13 @@ def trades_for(symbol,b,tf,setup,confirm,window,exit_n,variant="A_BASELINE"):
                         continue
                 else:
                     if variant=="B_PARTIAL2R_EMA20":
-                        trail=max(raw_entry,float(ema20[j-1])) if j>ent else raw_entry
+                        candidate=max(raw_entry,float(ema20[j-1])) if j>ent else raw_entry
                     else:
                         prior_high=float(np.max(h[ent:j])) if j>ent else raw_entry
                         prior_atr=float(atr[j-1]) if j>ent and np.isfinite(atr[j-1]) else 0.0
-                        trail=max(raw_entry,prior_high-3.0*prior_atr)
+                        candidate=max(raw_entry,prior_high-3.0*prior_atr)
+                    runner_stop=max(runner_stop,candidate)
+                    trail=runner_stop
                     if lo[j]<=trail:
                         fill=min(o[j],trail) if o[j]>0 else trail
                         runner_exit_date=dates[j]; runner_exit_adj=fill*(1-COST)
