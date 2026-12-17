@@ -145,6 +145,15 @@ with c:
             st.info("No Momentum results in this session yet.")
         st.page_link("pages/3_Momentum_Monitor.py", label="Open Momentum Monitor", icon="↗")
 
+
+
+st.divider()
+with st.container(border=True):
+    st.markdown("### 📈 Long-Term Stock Tracker")
+    st.caption("Independent weekly EMA21 reclaim entries and manually recorded long-term holdings")
+    st.write("Fresh BUY signals are ranked without an arbitrary cap. Purchased stocks remain in the holdings tracker until the weekly exit rule triggers.")
+    st.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Open Long-Term Stock Tracker", icon="↗")
+
 if st.session_state.get("combined_scan_complete"):
     st.success("Latest combined scan completed. Each strategy's own rules and category logic remain separate.")
 
