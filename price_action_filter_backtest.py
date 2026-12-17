@@ -4,18 +4,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from zerodha_data import connect_zerodha, get_historical_data
-from price_action_backtest import (PILOT_STOCKS, HISTORY_DAYS, HOLDING_PERIODS, ROUND_TRIP_COST_PCT, SETUP_NAMES, normalize_ohlc, add_daily_indicators, build_signals, backtest_stock)
+from price_action_backtest import (PILOT_STOCKS, HISTORY_DAYS, SETUP_NAMES, normalize_ohlc, add_daily_indicators, build_signals, backtest_stock)
 
 OUT = Path('price_action_filter_results')
 SETUP = SETUP_NAMES[2]
 INDEX_CANDIDATES = {'NIFTY 200', 'NIFTY200'}
 
-def benchmark_token(kite):
-    rows = kite.instruments('NSE')
-    for row in rows:
-        if str(row.get('tradingsymbol', '')).strip().upper() in INDEX_CANDIDATES:
-            return int(row['instrument_token']), row.get('tradingsymbol')
-    raise RuntimeError('NIFTY 200 index instrument not found in Zerodha NSE instrument master')
+def completed_candles(df):
+    now = pd.Timestamp.now(tz='Asia/Kolkata')
+    if now.hour < 15 or (now.hour == 15 and now.minute < 45):
+        return df[df.index.date < now.date()]
+    return df
 
 def summarize(trades):
     cols = ['Filter', 'Holding Sessions', 'Trades', 'Win Rate %', 'Average Net Return %', 'Profit Factor', 'Stopped Out']
@@ -39,9 +38,14 @@ def main():
     kite, profile = connect_zerodha()
     if kite is None:
         raise RuntimeError('Zerodha authentication failed; stopping before stock loop')
-    token, index_symbol = benchmark_token(kite)
-    raw = get_historical_data(kite, token, interval='day', days=HISTORY_DAYS, symbol=index_symbol)
-    b = normalize_ohlc(raw)
+    instruments = kite.instruments('NSE')
+    by_symbol = {str(x.get('tradingsymbol', '')).strip().upper(): x for x in instruments}
+    benchmark = next((by_symbol[x] for x in INDEX_CANDIDATES if x in by_symbol), None)
+    if benchmark is None:
+        raise RuntimeError('NIFTY 200 index instrument not found in Zerodha NSE instrument master')
+    index_symbol = benchmark['tradingsymbol']
+    raw = get_historical_data(kite, int(benchmark['instrument_token']), interval='day', days=HISTORY_DAYS, symbol=index_symbol)
+    b = completed_candles(normalize_ohlc(raw))
     if len(b) < 100:
         raise RuntimeError('Insufficient NIFTY 200 benchmark history')
     b['ema50'] = b['close'].ewm(span=50, adjust=False).mean()
@@ -51,21 +55,20 @@ def main():
     for n, symbol in enumerate(PILOT_STOCKS, 1):
         print(f'[{n}/{len(PILOT_STOCKS)}] {symbol}', flush=True)
         try:
-            matches = [x for x in kite.instruments('NSE') if str(x.get('tradingsymbol', '')).upper() == symbol.upper()]
-            if not matches:
+            item = by_symbol.get(symbol.upper())
+            if item is None:
                 failures.append({'Symbol': symbol, 'Reason': 'Instrument token not found'}); continue
-            raw_stock = get_historical_data(kite, int(matches[0]['instrument_token']), interval='day', days=HISTORY_DAYS, symbol=symbol)
-            d = normalize_ohlc(raw_stock)
+            raw_stock = get_historical_data(kite, int(item['instrument_token']), interval='day', days=HISTORY_DAYS, symbol=symbol)
+            d = completed_candles(normalize_ohlc(raw_stock))
             if len(d) < 100:
                 failures.append({'Symbol': symbol, 'Reason': 'Insufficient history'}); continue
             d = build_signals(add_daily_indicators(d))
-            bm = b[['close', 'market_ok', 'benchmark_ret20']].reindex(d.index).ffill()
+            bm = b[['market_ok', 'benchmark_ret20']].reindex(d.index).ffill()
             d['market_ok'] = bm['market_ok'].fillna(False).astype(bool)
             d['stock_ret20'] = d['close'].pct_change(20)
             d['rs_ok'] = d['stock_ret20'] > bm['benchmark_ret20']
             base_signal = d[SETUP].fillna(False).astype(bool)
-            cohorts = {'BASELINE': base_signal,
-                       'MARKET_FILTER': base_signal & d['market_ok'],
+            cohorts = {'BASELINE': base_signal, 'MARKET_FILTER': base_signal & d['market_ok'],
                        'RS_FILTER': base_signal & d['rs_ok'].fillna(False),
                        'MARKET_AND_RS': base_signal & d['market_ok'] & d['rs_ok'].fillna(False)}
             for label, mask in cohorts.items():
