@@ -248,7 +248,7 @@ if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
         p = st.progress(0)
         s = st.empty()
         try:
-            signals, errors, total = scan_universe(kite, p.progress, s.write)
+            signals, errors, total = scan_universe(kite, p.progress, s)
             st.session_state["lt_signals"] = signals
             st.session_state["lt_errors"] = errors
             st.session_state["lt_scan_count"] = total
