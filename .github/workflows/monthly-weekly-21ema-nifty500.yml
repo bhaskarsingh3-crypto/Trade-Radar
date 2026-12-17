@@ -1,0 +1,55 @@
+name: Monthly Weekly 21 EMA Nifty 500 Research
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated Nifty 500 V4 research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/monthly-weekly-21ema-v4-nifty500
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy yfinance requests
+      - name: Download V3 Nifty 200 baseline audit artifact
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: historical-data-audit.yml
+          workflow_conclusion: success
+          branch: main
+          name: historical-data-audit-results
+          path: historical_data_audit_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: error
+      - name: Verify 200 baseline symbols
+        run: |
+          COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+          echo "Baseline historical files: $COUNT"
+          if [ "$COUNT" -ne 200 ]; then
+            echo "Expected exactly 200 baseline files."
+            exit 1
+          fi
+      - name: Compile V4 research script
+        run: python -m py_compile backtest_monthly_weekly_21ema_v4_nifty500.py
+      - name: Run Nifty 200 vs additional 300 vs Nifty 500 backtest
+        run: python backtest_monthly_weekly_21ema_v4_nifty500.py
+      - name: Upload V4 Nifty 500 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monthly-weekly-21ema-results-v4-nifty500
+          path: monthly_weekly_21ema_results_v4_nifty500/
+          if-no-files-found: warn
+          retention-days: 30
