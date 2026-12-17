@@ -1,0 +1,55 @@
+name: Monthly Weekly 21 EMA Confirmation Backtest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/monthly-weekly-21ema-confirmation
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy yfinance
+      - name: Download latest successful 10-year historical audit
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: historical-data-audit.yml
+          workflow_conclusion: success
+          branch: main
+          name: historical-data-audit-results
+          path: historical_data_audit_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: error
+      - name: Verify 200 historical files
+        run: |
+          COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+          echo "Historical files: $COUNT"
+          if [ "$COUNT" -ne 200 ]; then
+            echo "Expected exactly 200 daily history files."
+            exit 1
+          fi
+      - name: Compile research script
+        run: python -m py_compile backtest_monthly_weekly_21ema.py
+      - name: Run monthly and weekly 21 EMA backtest
+        run: python backtest_monthly_weekly_21ema.py
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monthly-weekly-21ema-results-v1
+          path: monthly_weekly_21ema_results/
+          if-no-files-found: warn
+          retention-days: 30
