@@ -186,14 +186,6 @@ def benchmark_metrics(series,start_date,end_date,label):
     cagr=((float(x.iloc[-1])/float(x.iloc[0]))**(1/years)-1)*100
     return {f"{label} CAGR Pct":round(cagr,2),f"{label} Return Pct":round(ret,2)}
 
-def benchmark_metrics(series,start_date,end_date):
-    x=series[(series.index>=pd.Timestamp(start_date))&(series.index<=pd.Timestamp(end_date))]
-    if len(x)<2:return {"Nifty 200 CAGR Pct":np.nan,"Nifty 200 Return Pct":np.nan}
-    years=max((x.index[-1]-x.index[0]).days/365.25,1/365.25)
-    ret=(float(x.iloc[-1])/float(x.iloc[0])-1)*100
-    cagr=((float(x.iloc[-1])/float(x.iloc[0]))**(1/years)-1)*100
-    return {"Nifty 200 CAGR Pct":round(cagr,2),"Nifty 200 Return Pct":round(ret,2)}
-
 def main():
     OUT.mkdir(exist_ok=True)
     daily,usable,members=load_data()
