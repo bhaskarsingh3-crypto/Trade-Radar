@@ -131,7 +131,7 @@ def _rank_signals(df):
         ("Confirmation Strength %", True, 0.20),
         ("EMA21 Slope 4W %", True, 0.20),
         ("Relative Strength Score", True, 0.20),
-        ("Entry Extension %", True, 0.20),
+        ("Entry Extension %", False, 0.20),
     ]
     for col, ascending, weight in specs:
         vals = pd.to_numeric(df[col], errors="coerce")
