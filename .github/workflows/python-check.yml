@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - "ui/**"
+      - "research/**"
   pull_request:
     branches:
       - main
@@ -61,3 +62,8 @@ jobs:
 
       - name: Test combined scanner orchestration
         run: python test_combined_scanner.py
+
+      - name: Test Trade Radar replay core
+        run: |
+          python -m py_compile research/trade_radar_replay_core.py tests/test_trade_radar_replay_core.py
+          python -m pytest -q tests/test_trade_radar_replay_core.py
