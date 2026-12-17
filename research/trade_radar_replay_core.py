@@ -37,7 +37,7 @@ def completed_weekly_asof(daily_df, as_of, after_close=False):
 
     days_since_friday = (day.weekday() - 4) % 7
     cutoff = day - timedelta(days=days_since_friday)
-    if not friday_closed:
+    if day.weekday() == 4 and not friday_closed:
         cutoff -= timedelta(days=7)
 
     df = daily_df.copy()
