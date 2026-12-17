@@ -1,0 +1,55 @@
+name: Nifty 200 EMA21 Filter Comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated filter research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/ema21-nifty200-filters-v1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy yfinance
+      - name: Download latest successful 10-year historical audit
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: historical-data-audit.yml
+          workflow_conclusion: success
+          branch: main
+          name: historical-data-audit-results
+          path: historical_data_audit_results
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          if_no_artifact_found: error
+      - name: Verify 200 historical files
+        run: |
+          COUNT=$(find historical_data_audit_results -name '*_daily_history.csv' | wc -l)
+          echo "Historical files: $COUNT"
+          if [ "$COUNT" -ne 200 ]; then
+            echo "Expected exactly 200 daily history files."
+            exit 1
+          fi
+      - name: Compile filter comparison script
+        run: python -m py_compile backtest_nifty200_ema21_filter_comparison.py
+      - name: Run A/B/C/D Nifty 200 comparison
+        run: python backtest_nifty200_ema21_filter_comparison.py
+      - name: Upload filter comparison results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nifty200-ema21-filter-comparison-v1
+          path: ema21_nifty200_filter_results_v1/
+          if-no-files-found: warn
+          retention-days: 30
