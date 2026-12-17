@@ -44,7 +44,7 @@ jobs:
       - name: Compile soft momentum comparison script
         run: python -m py_compile backtest_nifty200_ema21_soft_momentum.py
       - name: Run A/B/C/D/E soft momentum comparison
-        run: python backtest_nifty200_ema21_filter_comparison.py
+        run: python backtest_nifty200_ema21_soft_momentum.py
       - name: Upload filter comparison results
         if: always()
         uses: actions/upload-artifact@v4
