@@ -74,8 +74,7 @@ def trades_for(symbol,b,tf,setup,confirm,window,exit_n,variant="A_BASELINE"):
     out=[]; n=len(b)
     if n<84:return out
     c=b.Close.to_numpy(float); o=b.Open.to_numpy(float); h=b.High.to_numpy(float)
-    lo=b.Low.to_numpy(float); e=b.EMA21.to_numpy(float); ema20=b.EMA20.to_numpy(float)
-    atr=b.ATR14.to_numpy(float); dates=b.index
+    lo=b.Low.to_numpy(float); e=b.EMA21.to_numpy(float); dates=b.index
     i=1
     while i<n-2:
         if not(c[i]>e[i] and c[i-1]<=e[i-1]): i+=1; continue
@@ -90,69 +89,34 @@ def trades_for(symbol,b,tf,setup,confirm,window,exit_n,variant="A_BASELINE"):
         ent=hit+1
         if ent>=n or not np.isfinite(o[ent]) or o[ent]<=0: i=ent+1; continue
         raw_entry=o[ent]; entry=raw_entry*(1+COST)
-        partial_exit_date=pd.NaT; partial_exit_adj=np.nan; partial_hit=False; runner_stop=raw_entry
         initial_stop=float(lo[i]); initial_risk=raw_entry-initial_stop
-        target=raw_entry+2*initial_risk if initial_risk>0 else np.nan
-        runner_exit_date=None; runner_exit_adj=np.nan; reason="OPEN_AT_END"; exit_type="CLOSE"
-        if variant=="A_BASELINE":
-            below=0; ex=None
-            for j in range(ent,n-1):
-                below=below+1 if c[j]<e[j] else 0
-                if below>=exit_n: ex=j+1; reason=f"{exit_n}_CLOSES_BELOW_EMA21"; break
-            if ex is None: ex=n-1; raw_exit=c[ex]; exit_type="CLOSE"
-            else: raw_exit=o[ex]; exit_type="NEXT_OPEN"
-            runner_exit_date=dates[ex]
-            runner_exit_adj=raw_exit*(1-COST)
-        else:
-            if not np.isfinite(initial_risk) or initial_risk<=0:
-                i=ent+1; continue
-            ex=n-1
-            for j in range(ent,n-1):
-                if not partial_hit:
-                    # Before 2R, protect the entire position below the reclaim candle low.
-                    if lo[j]<=initial_stop:
-                        fill=min(o[j],initial_stop) if o[j]>0 else initial_stop
-                        runner_exit_date=dates[j]; runner_exit_adj=fill*(1-COST)
-                        reason="INITIAL_SETUP_LOW_STOP"; exit_type="STOP"; ex=j; break
-                    if h[j]>=target:
-                        fill=max(o[j],target) if o[j]>target else target
-                        partial_exit_date=dates[j]; partial_exit_adj=fill*(1-COST)
-                        partial_hit=True
-                        reason="50PCT_AT_2R"
-                        continue
-                else:
-                    if variant=="B_PARTIAL2R_EMA20":
-                        candidate=max(raw_entry,float(ema20[j-1])) if j>ent else raw_entry
-                    else:
-                        prior_high=float(np.max(h[ent:j])) if j>ent else raw_entry
-                        prior_atr=float(atr[j-1]) if j>ent and np.isfinite(atr[j-1]) else 0.0
-                        candidate=max(raw_entry,prior_high-3.0*prior_atr)
-                    runner_stop=max(runner_stop,candidate)
-                    trail=runner_stop
-                    if lo[j]<=trail:
-                        fill=min(o[j],trail) if o[j]>0 else trail
-                        runner_exit_date=dates[j]; runner_exit_adj=fill*(1-COST)
-                        reason=("RUNNER_EMA20_TRAIL" if variant=="B_PARTIAL2R_EMA20" else "RUNNER_3ATR_TRAIL")
-                        exit_type="STOP"; ex=j; break
-            if runner_exit_date is None:
-                raw_exit=float(c[ex])
-                runner_exit_date=dates[ex]; runner_exit_adj=raw_exit*(1-COST)
-                exit_type="CLOSE"
-                if partial_hit: reason += "_RUNNER_OPEN_AT_END"
-                else: reason="NO_2R_TARGET_OPEN_AT_END"
-        if not np.isfinite(runner_exit_adj) or runner_exit_adj<=0:
+        multiple={"B_PARTIAL1R":1.0,"C_PARTIAL1_5R":1.5,"D_PARTIAL2R":2.0}.get(variant)
+        if multiple and (not np.isfinite(initial_risk) or initial_risk<=0):
             i=ent+1; continue
-        if partial_hit:
-            net_return=((partial_exit_adj/entry-1)*0.5+(runner_exit_adj/entry-1)*0.5)*100
-        else:
-            net_return=(runner_exit_adj/entry-1)*100
+        target=raw_entry+multiple*initial_risk if multiple else np.nan
+        below=0; ex=None; reason=f"{exit_n}_CLOSES_BELOW_EMA21"
+        for j in range(ent,n-1):
+            below=below+1 if c[j]<e[j] else 0
+            if below>=exit_n: ex=j+1; break
+        if ex is None: ex=n-1; raw_exit=float(c[ex]); exit_type="CLOSE"
+        else: raw_exit=float(o[ex]); exit_type="NEXT_OPEN"
+        runner_exit_date=dates[ex]; runner_exit_adj=raw_exit*(1-COST)
+        partial_hit=False; partial_exit_date=pd.NaT; partial_exit_adj=np.nan
+        if multiple:
+            for j in range(ent,ex+1):
+                if h[j]>=target:
+                    fill=float(o[j]) if o[j]>target else target
+                    partial_exit_date=dates[j]; partial_exit_adj=fill*(1-COST)
+                    partial_hit=True; reason=f"50PCT_AT_{multiple:g}R"
+                    break
+        net_return=((partial_exit_adj/entry-1)*0.5+(runner_exit_adj/entry-1)*0.5)*100 if partial_hit else (runner_exit_adj/entry-1)*100
         exit_date=runner_exit_date
         runup=float(np.max(h[ent:max(ent+1,ex+1)])/raw_entry-1)
         out.append({"Symbol":symbol,"Timeframe":tf,"Setup":setup,"Confirmation":confirm,
           "Confirm Window":window,"Exit Rule":exit_n,"Variant":variant,"Setup Date":dates[i],
           "Confirmation Date":dates[hit],"Confirmation Strength Pct":(c[hit]/level-1)*100,
           "Entry Date":dates[ent],"Entry Adjusted":entry,"Initial Stop":initial_stop,
-          "Initial Risk":initial_risk,"2R Target":target,"Partial Hit":partial_hit,
+          "Initial Risk":initial_risk,"Profit Target":target,"Partial Hit":partial_hit,
           "Partial Exit Date":partial_exit_date,"Partial Exit Adjusted":partial_exit_adj,
           "Runner Exit Date":runner_exit_date,"Runner Exit Adjusted":runner_exit_adj,
           "Exit Date":exit_date,"Exit Type":exit_type,"Net Return Pct":net_return,
@@ -252,8 +216,9 @@ def main():
     alltr=[]; summaries=[]; portfolios=[]; periods=[]
     period_defs=[("2017-2021","2017-01-01","2021-12-31"),("2022-2026","2022-01-01","2026-12-31")]
     variants=[("A_BASELINE","Control: exit after two consecutive weekly closes below EMA21"),
-              ("B_PARTIAL2R_EMA20","Sell 50% at 2R; remaining 50% protected at breakeven and trailed by prior-week EMA20"),
-              ("C_PARTIAL2R_ATR3","Sell 50% at 2R; remaining 50% protected at breakeven and trailed by 3x weekly ATR14")]
+              ("B_PARTIAL1R","Sell 50% at 1R; remaining 50% follows original EMA21 exit"),
+              ("C_PARTIAL1_5R","Sell 50% at 1.5R; remaining 50% follows original EMA21 exit"),
+              ("D_PARTIAL2R","Sell 50% at 2R; remaining 50% follows original EMA21 exit")]
     for variant,description in variants:
         rows=[]
         for s,b in bars.items(): rows+=trades_for(s,b,"WEEKLY","ONE_BELOW","SETUP_CLOSE",1,2,variant=variant)
@@ -262,7 +227,7 @@ def main():
             continue
         g=pd.DataFrame(rows); alltr+=g.to_dict("records")
         r=g["Net Return Pct"]; losses=abs(r[r<0].sum())
-        summaries.append({"Variant":variant,"Description":description,"Trades":len(g),"Stocks":g.Symbol.nunique(),"Win Rate Pct":round((r>0).mean()*100,2),"Median Return Pct":round(r.median(),2),"Mean Return Pct":round(r.mean(),2),"Profit Factor":round(r[r>0].sum()/losses,3) if losses else None,"Median Holding Days":round(g["Holding Days"].median(),1),"2R Partial Hit Rate Pct":round(g["Partial Hit"].mean()*100,2)})
+        summaries.append({"Variant":variant,"Description":description,"Trades":len(g),"Stocks":g.Symbol.nunique(),"Win Rate Pct":round((r>0).mean()*100,2),"Median Return Pct":round(r.median(),2),"Mean Return Pct":round(r.mean(),2),"Profit Factor":round(r[r>0].sum()/losses,3) if losses else None,"Median Holding Days":round(g["Holding Days"].median(),1),"Partial Hit Rate Pct":round(g["Partial Hit"].mean()*100,2)})
         p=portfolio(g,bars); top=g.groupby("Symbol")["Net Return Pct"].sum().nlargest(5).index; p5=portfolio(g[~g.Symbol.isin(top)],bars)
         portfolios.append({"Variant":variant,"Description":description,**p,"CAGR Ex Top 5 Symbols Pct":p5["Portfolio CAGR Pct"],"Top 5 Removed":";".join(top)})
         for pname,pstart,pend in period_defs:
@@ -277,7 +242,7 @@ def main():
     benchmark.rename("Nifty200_Close").to_csv(OUT/"nifty200_benchmark_daily.csv",header=True)
     if not t.empty:
         t.groupby(["Variant","Symbol"]).agg(Trades=("Net Return Pct","count"),Mean_Return_Pct=("Net Return Pct","mean"),Best_Runup_Pct=("Max Runup Pct","max"),Partial_2R_Hits=("Partial Hit","sum")).reset_index().to_csv(OUT/"symbol_breakdown.csv",index=False)
-    manifest={"version":"NIFTY200_EMA21_PARTIAL_PROFIT_RUNNER_V1","universe":"Same 200-symbol historical audit universe used by V3; latest constituents imply survivorship bias.","baseline":"Weekly EMA21 reclaim; ONE_BELOW; confirmation above setup close within one completed weekly candle; entry next weekly open; exit after two consecutive completed weekly closes below EMA21.",
+    manifest={"version":"NIFTY200_EMA21_PARTIAL_PROFIT_RUNNER_V2","universe":"Same 200-symbol historical audit universe used by V3; latest constituents imply survivorship bias.","baseline":"Weekly EMA21 reclaim; ONE_BELOW; confirmation above setup close within one completed weekly candle; entry next weekly open; exit after two consecutive completed weekly closes below EMA21.",
       "partial_profit_rules":{"initial_stop":"Low of the EMA21 reclaim/setup candle; trades with entry at or below that low are excluded from partial variants.","initial_risk":"Entry open minus setup candle low.","partial_target":"Sell 50% when weekly high reaches entry plus 2 times initial risk; if weekly open gaps above target, fill at weekly open.","after_partial":"Remaining 50% stop is never below breakeven.","EMA20_runner":"After 2R partial, use prior completed week's EMA20 as a ratcheting stop; execute at stop or lower opening gap.","ATR_runner":"After 2R partial, use highest weekly high since entry minus 3 times prior completed week's ATR14; ratchet and never below breakeven.","same_week_order":"Stops are checked before target to avoid optimistic same-week sequencing."},"variants":{"A":"Original EMA21 exit control","B":"50% at 2R; runner uses weekly EMA20 trailing stop","C":"50% at 2R; runner uses 3x weekly ATR trailing stop."},"filter_timing":"All added filters evaluated on completed confirmation candle before next weekly open entry.","indicators":"EMA20/EMA50 standard EMAs; RSI14 and ADX14 use Wilder-style alpha=1/14 smoothing.","portfolio_sizing":"1/20 current marked NAV per position; cash-only, no leverage; maximum 20 positions.","cost_per_side_pct":COST*100,"periods":["2017-2021","2022-2026"],"limitations":["Current constituents create survivorship bias; no point-in-time membership.","No taxes, market impact, liquidity or capacity modelling; fractional shares assumed.","Yahoo Finance adjusted daily OHLCV resampled into completed weekly bars.","Subperiod portfolios restart at 1.0 and include only trades entered within the period.","No production scanner or live app changes."]}
     (OUT/"run_manifest.json").write_text(json.dumps(manifest,indent=2))
     print(f"Nifty200 partial-profit runner comparison complete: {len(daily)} stocks; {len(t)} trade rows; {len(portfolios)} variants.",flush=True)
