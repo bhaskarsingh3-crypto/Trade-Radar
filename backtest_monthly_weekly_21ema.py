@@ -110,11 +110,12 @@ def run_trades(symbol, bars, timeframe, confirmation, exit_below_n):
             i += 1
             continue
         setup_idx = i
-        confirm_idx = i + 1
         confirm_level = close[setup_idx] if confirmation == "ABOVE_SETUP_CLOSE" else high[setup_idx]
-        if close[confirm_idx] <= confirm_level:
-            i = confirm_idx + 1
-            continue
+        confirm_idx = setup_idx + 1
+        while confirm_idx < n - 2 and close[confirm_idx] <= confirm_level:
+            confirm_idx += 1
+        if confirm_idx >= n - 2:
+            break
         entry_idx = confirm_idx + 1
         entry_raw = opn[entry_idx]
         if not np.isfinite(entry_raw) or entry_raw <= 0:
