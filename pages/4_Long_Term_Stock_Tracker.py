@@ -60,8 +60,8 @@ def _weekly_bars(daily):
     ).dropna(subset=["open", "high", "low", "close"])
     now = datetime.now(IST)
     monday = pd.Timestamp(now.date() - timedelta(days=now.weekday()))
-    # On Friday after the completed-candle cutoff, treat the next week as the entry week.
-    if now.weekday() == 4 and (now.hour, now.minute) >= (15, 45):
+    # After Friday close and throughout the weekend, advance to next week's entry window.
+    if now.weekday() >= 5 or (now.weekday() == 4 and (now.hour, now.minute) >= (15, 45)):
         monday += pd.Timedelta(days=7)
     completed = w[w.index < monday].copy()
     if len(completed) < 60:
