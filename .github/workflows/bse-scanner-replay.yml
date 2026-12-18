@@ -1,0 +1,38 @@
+name: BSE Trade Radar and Flat Base Historical Replay
+on:
+  push:
+    branches:
+      - research/momentum-entry-backtest
+    paths:
+      - bse_scanner_replay.py
+      - .github/workflows/bse-scanner-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/momentum-entry-backtest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Syntax check
+        run: python -m py_compile bse_scanner_replay.py scanner_engines.py flat_base_quality_engine.py flat_base_ranking.py strategy.py supertrend.py zerodha_data.py instruments.py target_engine.py multi_year.py
+      - name: Replay BSE through production scanner rules
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python bse_scanner_replay.py
+      - name: Upload replay results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bse-scanner-replay-results
+          path: bse_scanner_replay/
+          if-no-files-found: warn
