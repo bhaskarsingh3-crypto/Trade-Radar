@@ -10,6 +10,7 @@ from zerodha_data import connect_zerodha, get_historical_data
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from ui_theme import apply_dashboard_theme
+from long_term_entry_filters import quality_entry_metrics
 
 IST = ZoneInfo("Asia/Kolkata")
 HISTORY_DAYS = 1900
@@ -82,7 +83,8 @@ def _weekly_bars(daily):
     current = pd.DataFrame([{"Week Open": current_open, "Current Close": current_close, "Current Date": current_date}])
     return completed, current
 
-def _signal_for_symbol(symbol, daily):
+def _signal_for_symbol(symbol, daily, entry_mode="Existing EMA21"):
+
     weekly, current = _weekly_bars(daily)
     if len(weekly) < 60:
         return None, {"Symbol": symbol, "Error": "Insufficient completed weekly history"}
@@ -99,7 +101,30 @@ def _signal_for_symbol(symbol, daily):
     confirmed = float(w.loc[i, "close"]) > float(w.loc[setup, "close"])
     if not (reclaimed and confirmed):
         return None, None
+
+    # Optional research entry filter. Existing production rules remain the default.
     setup_close = float(w.loc[setup, "close"])
+    ema21_now = float(w.loc[i, "EMA21"])
+    ema21_four_weeks_ago = float(w.loc[i-4, "EMA21"]) if i >= 4 else np.nan
+    prior_20w_volumes = (
+        pd.to_numeric(w.loc[i-20:i-1, "volume"], errors="coerce").tolist()
+        if i >= 20 else []
+    )
+    filter_metrics = quality_entry_metrics(
+        ema21_now=ema21_now,
+        ema21_four_weeks_ago=ema21_four_weeks_ago,
+        candle_high=float(w.loc[i, "high"]),
+        candle_low=float(w.loc[i, "low"]),
+        confirmation_close=float(w.loc[i, "close"]),
+        confirmation_volume=float(w.loc[i, "volume"]) if pd.notna(w.loc[i, "volume"]) else None,
+        prior_20_week_volumes=prior_20w_volumes,
+    )
+    close_position = filter_metrics["close_position"]
+    volume_ratio = filter_metrics["volume_ratio"]
+    if entry_mode == "Research: EMA21 rising only" and not filter_metrics["ema_rising"]:
+        return None, None
+    if entry_mode == "Research: EMA21 + candle + volume" and not filter_metrics["passes"]:
+        return None, None
     confirm_close = float(w.loc[i, "close"])
     ema21 = float(w.loc[i, "EMA21"])
     atr = float(w.loc[i, "ATR14"]) if pd.notna(w.loc[i, "ATR14"]) else np.nan
@@ -117,7 +142,9 @@ def _signal_for_symbol(symbol, daily):
         "Current Price": cmp, "EMA21": ema21,
         "Recovery Strength (ATR)": recovery_atr,
         "Confirmation Strength %": (confirm_close / setup_close - 1) * 100,
-        "EMA21 Slope 4W %": ema21_slope, "13W Return %": ret13, "26W Return %": ret26,
+        "EMA21 Slope 4W %": ema21_slope, "Confirmation Close Position %": close_position * 100 if np.isfinite(close_position) else np.nan,
+        "Confirmation Volume / Prior 20W Avg": volume_ratio,
+        "13W Return %": ret13, "26W Return %": ret26,
         "Entry Extension %": ext,
         "Entry Status": "BUY - NEXT WEEK OPEN" if np.isfinite(week_open) else "BUY SIGNAL - WAIT FOR NEXT WEEK OPEN",
     }, None
@@ -140,7 +167,7 @@ def _rank_signals(df):
     df["Rank Score"] = sum(df[col + " Rank"] * weight for col, _, weight in specs)
     return df.sort_values(["Rank Score", "Confirmation Strength %"], ascending=[False, False]).reset_index(drop=True)
 
-def scan_universe(kite, progress, status):
+def scan_universe(kite, progress, status, entry_mode="Existing EMA21"):
     symbols = get_nifty200_stocks()
     rows, errors, universe_returns = [], [], []
     for idx, symbol in enumerate(symbols, 1):
@@ -161,7 +188,7 @@ def scan_universe(kite, progress, status):
                     "13W Return %": (float(c_all.iloc[-1]) / float(c_all.iloc[-14]) - 1) * 100,
                     "26W Return %": (float(c_all.iloc[-1]) / float(c_all.iloc[-27]) - 1) * 100,
                 })
-            signal, error = _signal_for_symbol(symbol, daily)
+            signal, error = _signal_for_symbol(symbol, daily, entry_mode=entry_mode)
             if signal:
                 rows.append(signal)
             if error:
@@ -240,6 +267,18 @@ def holding_review(holdings, kite):
 
 st.subheader("1. Fresh BUY signals")
 st.write("A new signal appears only when the latest completed weekly candle confirms the EMA21 reclaim. All qualifying stocks are displayed; ranking never caps the list.")
+entry_mode = st.radio(
+    "Entry strategy",
+    ["Research: EMA21 rising only", "Existing EMA21", "Research: EMA21 + candle + volume"],
+    index=0,
+    horizontal=True,
+    help=("EMA21 rising only requires the weekly EMA21 to be higher than four weeks earlier. "
+          "The stricter research mode additionally requires the confirmation candle to close "
+          "in its top 20% and volume to be at least 1.2× the prior 20 completed weeks' average. "
+          "Both research modes are experimental and are not the default.")
+)
+if entry_mode.startswith("Research:"):
+    st.warning("Experimental research mode. It may reduce signals or miss valid long-term winners. Existing exit rules are unchanged.")
 if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
     kite, profile = connect_zerodha()
     if kite is None:
@@ -248,7 +287,8 @@ if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
         p = st.progress(0)
         s = st.empty()
         try:
-            signals, errors, total = scan_universe(kite, p.progress, s)
+            signals, errors, total = scan_universe(kite, p.progress, s, entry_mode=entry_mode)
+            st.session_state["lt_entry_mode"] = entry_mode
             st.session_state["lt_signals"] = signals
             st.session_state["lt_errors"] = errors
             st.session_state["lt_scan_count"] = total
@@ -260,8 +300,10 @@ if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
 signals = st.session_state.get("lt_signals", pd.DataFrame())
 if isinstance(signals, pd.DataFrame) and not signals.empty:
     st.success(f"{len(signals)} qualifying BUY signal(s) — all shown, ranked by strength.")
+    st.caption(f"Entry strategy used: {st.session_state.get('lt_entry_mode', 'Existing EMA21')}")
     display_cols = ["Rank", "Symbol", "Entry Status", "Entry Week Open", "Current Price",
                     "Confirmation Strength %", "Recovery Strength (ATR)", "EMA21 Slope 4W %",
+                    "Confirmation Close Position %", "Confirmation Volume / Prior 20W Avg",
                     "13W Return %", "26W Return %", "Entry Extension %", "Rank Score"]
     st.dataframe(signals[[c for c in display_cols if c in signals]], use_container_width=True, hide_index=True)
 elif "lt_signals" in st.session_state:
