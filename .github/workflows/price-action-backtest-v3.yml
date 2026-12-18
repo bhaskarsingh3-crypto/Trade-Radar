@@ -1,0 +1,30 @@
+name: Price Action V3 Momentum Exit Research
+'on':
+  workflow_dispatch:
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/price-action-v3-momentum-exits
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Syntax check
+        run: python -m py_compile price_action_backtest_v3.py price_action_backtest_v2.py zerodha_data.py instruments.py
+      - name: Run independent V3 research
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python price_action_backtest_v3.py
+      - name: Upload V3 research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-action-v3-results
+          path: price_action_v3_results/
+          if-no-files-found: warn
