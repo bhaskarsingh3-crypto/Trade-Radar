@@ -1,0 +1,39 @@
+name: Independent Swing Edge Research V1
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/swing-edge-v1
+    paths:
+      - swing_edge_backtest.py
+      - .github/workflows/swing-edge-v1.yml
+      - research/swing_edge_v1_methodology.md
+permissions:
+  contents: read
+jobs:
+  event-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/swing-edge-v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Syntax check
+        run: python -m py_compile swing_edge_backtest.py zerodha_data.py instruments.py universe.py
+      - name: Run independent historical event study
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python swing_edge_backtest.py
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swing-edge-v1-results
+          path: swing_edge_results/
+          if-no-files-found: warn
