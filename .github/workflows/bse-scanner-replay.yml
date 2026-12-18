@@ -14,21 +14,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout production scanner code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+      - name: Checkout isolated replay script
+        uses: actions/checkout@v4
         with:
           ref: research/momentum-entry-backtest
+          path: research
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install pandas numpy streamlit kiteconnect requests
       - name: Syntax check
-        run: python -m py_compile bse_scanner_replay.py scanner_engines.py flat_base_quality_engine.py flat_base_ranking.py strategy.py supertrend.py zerodha_data.py instruments.py target_engine.py multi_year.py
+        run: |
+          python -m py_compile research/bse_scanner_replay.py production/scanner_engines.py production/flat_base_quality_engine.py production/flat_base_ranking.py production/strategy.py production/supertrend.py production/zerodha_data.py production/instruments.py production/target_engine.py production/multi_year.py
       - name: Replay BSE through production scanner rules
         env:
           ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
           ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
-        run: python bse_scanner_replay.py
+          PYTHONPATH: production
+        run: python research/bse_scanner_replay.py
       - name: Upload replay results
         if: always()
         uses: actions/upload-artifact@v4
