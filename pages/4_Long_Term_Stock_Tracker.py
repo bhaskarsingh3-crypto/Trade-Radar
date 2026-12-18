@@ -121,6 +121,8 @@ def _signal_for_symbol(symbol, daily, entry_mode="Existing EMA21"):
     )
     close_position = filter_metrics["close_position"]
     volume_ratio = filter_metrics["volume_ratio"]
+    if entry_mode == "Research: EMA21 rising only" and not filter_metrics["ema_rising"]:
+        return None, None
     if entry_mode == "Research: EMA21 + candle + volume" and not filter_metrics["passes"]:
         return None, None
     confirm_close = float(w.loc[i, "close"])
@@ -267,15 +269,15 @@ st.subheader("1. Fresh BUY signals")
 st.write("A new signal appears only when the latest completed weekly candle confirms the EMA21 reclaim. All qualifying stocks are displayed; ranking never caps the list.")
 entry_mode = st.radio(
     "Entry strategy",
-    ["Existing EMA21", "Research: EMA21 + candle + volume"],
+    ["Existing EMA21", "Research: EMA21 rising only", "Research: EMA21 + candle + volume"],
     horizontal=True,
-    help=("Research mode additionally requires EMA21 to be rising over four weeks, "
-          "the confirmation candle to close in its top 20% and confirmation volume "
-          "to be at least 1.2× the average of the previous 20 completed weeks. "
-          "It is experimental and is not the default.")
+    help=("EMA21 rising only requires the weekly EMA21 to be higher than four weeks earlier. "
+          "The stricter research mode additionally requires the confirmation candle to close "
+          "in its top 20% and volume to be at least 1.2× the prior 20 completed weeks' average. "
+          "Both research modes are experimental and are not the default.")
 )
 if entry_mode.startswith("Research:"):
-    st.warning("Experimental research mode: stricter entries may miss valid long-term winners. Existing exit rules are unchanged.")
+    st.warning("Experimental research mode. It may reduce signals or miss valid long-term winners. Existing exit rules are unchanged.")
 if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
     kite, profile = connect_zerodha()
     if kite is None:
