@@ -10,6 +10,7 @@ from zerodha_data import connect_zerodha, get_historical_data
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from ui_theme import apply_dashboard_theme
+from long_term_entry_filters import quality_entry_metrics
 
 IST = ZoneInfo("Asia/Kolkata")
 HISTORY_DAYS = 1900
@@ -105,29 +106,23 @@ def _signal_for_symbol(symbol, daily, entry_mode="Existing EMA21"):
     setup_close = float(w.loc[setup, "close"])
     ema21_now = float(w.loc[i, "EMA21"])
     ema21_four_weeks_ago = float(w.loc[i-4, "EMA21"]) if i >= 4 else np.nan
-    candle_range = float(w.loc[i, "high"]) - float(w.loc[i, "low"])
-    close_position = (
-        (float(w.loc[i, "close"]) - float(w.loc[i, "low"])) / candle_range
-        if candle_range > 0 else np.nan
+    prior_20w_volumes = (
+        pd.to_numeric(w.loc[i-20:i-1, "volume"], errors="coerce").tolist()
+        if i >= 20 else []
     )
-    prior_20w_volume_avg = (
-        pd.to_numeric(w.loc[max(0, i-20):i-1, "volume"], errors="coerce").mean()
-        if i >= 20 else np.nan
+    filter_metrics = quality_entry_metrics(
+        ema21_now=ema21_now,
+        ema21_four_weeks_ago=ema21_four_weeks_ago,
+        candle_high=float(w.loc[i, "high"]),
+        candle_low=float(w.loc[i, "low"]),
+        confirmation_close=float(w.loc[i, "close"]),
+        confirmation_volume=float(w.loc[i, "volume"]) if pd.notna(w.loc[i, "volume"]) else None,
+        prior_20_week_volumes=prior_20w_volumes,
     )
-    confirm_volume = float(w.loc[i, "volume"]) if pd.notna(w.loc[i, "volume"]) else np.nan
-    volume_ratio = (
-        confirm_volume / prior_20w_volume_avg
-        if np.isfinite(confirm_volume) and np.isfinite(prior_20w_volume_avg)
-        and prior_20w_volume_avg > 0 else np.nan
-    )
-    if entry_mode == "Research: EMA21 + candle + volume":
-        if not (
-            np.isfinite(ema21_four_weeks_ago)
-            and ema21_now > ema21_four_weeks_ago
-            and np.isfinite(close_position) and close_position >= 0.80
-            and np.isfinite(volume_ratio) and volume_ratio >= 1.20
-        ):
-            return None, None
+    close_position = filter_metrics["close_position"]
+    volume_ratio = filter_metrics["volume_ratio"]
+    if entry_mode == "Research: EMA21 + candle + volume" and not filter_metrics["passes"]:
+        return None, None
     confirm_close = float(w.loc[i, "close"])
     ema21 = float(w.loc[i, "EMA21"])
     atr = float(w.loc[i, "ATR14"]) if pd.notna(w.loc[i, "ATR14"]) else np.nan
