@@ -25,7 +25,7 @@ jobs:
       - name: Install dependencies
         run: pip install pandas numpy streamlit kiteconnect requests
       - name: Syntax check
-        run: python -m py_compile swing_edge_backtest.py swing_edge_validation.py swing_edge_trade_simulation.py zerodha_data.py instruments.py universe.py
+        run: python -m py_compile swing_edge_backtest.py swing_edge_validation.py swing_edge_trade_simulation.py swing_edge_exit_variants.py zerodha_data.py instruments.py universe.py
       - name: Run independent historical event study
         env:
           ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
@@ -35,6 +35,8 @@ jobs:
         run: python swing_edge_validation.py
       - name: Simulate partial profit and momentum runner exits
         run: python swing_edge_trade_simulation.py
+      - name: Compare ATR stop and partial-profit exit variants
+        run: python swing_edge_exit_variants.py
       - name: Upload research results
         if: always()
         uses: actions/upload-artifact@v4
