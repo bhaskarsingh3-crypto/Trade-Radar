@@ -269,7 +269,8 @@ st.subheader("1. Fresh BUY signals")
 st.write("A new signal appears only when the latest completed weekly candle confirms the EMA21 reclaim. All qualifying stocks are displayed; ranking never caps the list.")
 entry_mode = st.radio(
     "Entry strategy",
-    ["Existing EMA21", "Research: EMA21 rising only", "Research: EMA21 + candle + volume"],
+    ["Research: EMA21 rising only", "Existing EMA21", "Research: EMA21 + candle + volume"],
+    index=0,
     horizontal=True,
     help=("EMA21 rising only requires the weekly EMA21 to be higher than four weeks earlier. "
           "The stricter research mode additionally requires the confirmation candle to close "
