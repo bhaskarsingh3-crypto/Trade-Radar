@@ -25,9 +25,9 @@ st.caption("Weekly EMA21 reclaim · Fresh BUY signals · Manually recorded long-
 with st.expander("Strategy rules and important timing", expanded=False):
     st.markdown(
         """
-        - **Setup:** a completed weekly close reclaims EMA21 after the previous completed week closed at or below its EMA21.
-        - **Confirmation:** the next completed weekly candle closes above the setup candle's close.
-        - **Entry reference:** the following week's open. A signal is only actionable once that week's open is available.
+        - **Setup:** a completed weekly candle closes above EMA21 after the previous completed week closed at or below its EMA21.
+        - **Confirmation / entry:** during the immediately following week, price must break above the setup candle's high. The setup candle's high is the breakout trigger; if the next week opens above it, use the open as the reference, otherwise use the trigger.
+        - **Timing:** the reclaim is confirmed only after the setup week closes. The BUY trigger is monitored during the next week; no entry is assumed before price crosses the setup high.
         - **Hold:** remain invested while the exit condition is absent; no fixed profit target or partial selling.
         - **Exit:** two consecutive completed weekly closes below their respective EMA21 values; exit reference is the next week's open.
         - RSI, ADX, EMA20/EMA50, relative strength and entry extension are ranking inputs only. They do not remove otherwise valid signals.
@@ -77,9 +77,10 @@ def _weekly_bars(daily):
     completed["ATR14"] = tr.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     current_daily = x[x.index >= monday]
     current_open = float(current_daily.iloc[0]["open"]) if not current_daily.empty else np.nan
+    current_high = float(current_daily["high"].max()) if not current_daily.empty else np.nan
     current_close = float(current_daily.iloc[-1]["close"]) if not current_daily.empty else np.nan
     current_date = current_daily.index[-1].date() if not current_daily.empty else None
-    current = pd.DataFrame([{"Week Open": current_open, "Current Close": current_close, "Current Date": current_date}])
+    current = pd.DataFrame([{"Week Open": current_open, "Week High": current_high, "Current Close": current_close, "Current Date": current_date}])
     return completed, current
 
 def _signal_for_symbol(symbol, daily):
@@ -88,38 +89,45 @@ def _signal_for_symbol(symbol, daily):
         return None, {"Symbol": symbol, "Error": "Insufficient completed weekly history"}
     w = weekly.reset_index().rename(columns={"date": "Week"})
     i = len(w) - 1
-    # Most recent completed week must be the confirmation candle; older signals are not fresh BUYs.
-    setup = i - 1
-    if setup < 1:
+    # Latest completed week is the EMA21 reclaim candle. The following (live) week
+    # must trade above that candle's high before a BUY is generated.
+    setup = i
+    if setup < 1 or current.empty:
         return None, None
     reclaimed = (
         float(w.loc[setup, "close"]) > float(w.loc[setup, "EMA21"])
         and float(w.loc[setup - 1, "close"]) <= float(w.loc[setup - 1, "EMA21"])
     )
-    confirmed = float(w.loc[i, "close"]) > float(w.loc[setup, "close"])
-    if not (reclaimed and confirmed):
+    setup_high = float(w.loc[setup, "high"])
+    followup_high = float(current.iloc[0]["Week High"])
+    if not (reclaimed and np.isfinite(followup_high) and followup_high > setup_high):
         return None, None
+
     setup_close = float(w.loc[setup, "close"])
-    confirm_close = float(w.loc[i, "close"])
-    ema21 = float(w.loc[i, "EMA21"])
-    atr = float(w.loc[i, "ATR14"]) if pd.notna(w.loc[i, "ATR14"]) else np.nan
+    ema21 = float(w.loc[setup, "EMA21"])
+    atr = float(w.loc[setup, "ATR14"]) if pd.notna(w.loc[setup, "ATR14"]) else np.nan
     week_open = float(current.iloc[0]["Week Open"])
     cmp = float(current.iloc[0]["Current Close"])
-    recovery_atr = (setup_close - float(w.loc[setup, "EMA21"])) / atr if np.isfinite(atr) and atr > 0 else np.nan
-    ema21_slope = (ema21 / float(w.loc[i-4, "EMA21"]) - 1) * 100 if i >= 4 and float(w.loc[i-4, "EMA21"]) > 0 else np.nan
-    ret13 = (confirm_close / float(w.loc[i-13, "close"]) - 1) * 100 if i >= 13 else np.nan
-    ret26 = (confirm_close / float(w.loc[i-26, "close"]) - 1) * 100 if i >= 26 else np.nan
-    ext = (cmp / week_open - 1) * 100 if np.isfinite(week_open) and week_open > 0 and np.isfinite(cmp) else np.nan
+    # If the follow-up week gaps above the trigger, use its open; otherwise
+    # the trigger is the reference entry level.
+    entry_reference = max(setup_high, week_open) if np.isfinite(week_open) else setup_high
+    recovery_atr = (setup_close - ema21) / atr if np.isfinite(atr) and atr > 0 else np.nan
+    ema21_slope = (ema21 / float(w.loc[setup-4, "EMA21"]) - 1) * 100 if setup >= 4 and float(w.loc[setup-4, "EMA21"]) > 0 else np.nan
+    ret13 = (setup_close / float(w.loc[setup-13, "close"]) - 1) * 100 if setup >= 13 else np.nan
+    ret26 = (setup_close / float(w.loc[setup-26, "close"]) - 1) * 100 if setup >= 26 else np.nan
+    ext = (cmp / entry_reference - 1) * 100 if np.isfinite(entry_reference) and entry_reference > 0 and np.isfinite(cmp) else np.nan
     return {
         "Symbol": symbol, "Setup Week": pd.Timestamp(w.loc[setup, "Week"]).date(),
-        "Confirmation Week": pd.Timestamp(w.loc[i, "Week"]).date(),
-        "Confirmation Close": confirm_close, "Entry Week Open": week_open,
-        "Current Price": cmp, "EMA21": ema21,
+        "Confirmation Week": pd.Timestamp(current.iloc[0]["Current Date"]).date(),
+        "Setup Candle High": setup_high, "Breakout Trigger": setup_high,
+        "Follow-up Week High": followup_high,
+        "Confirmation Close": cmp, "Entry Reference": entry_reference,
+        "Entry Week Open": week_open, "Current Price": cmp, "EMA21": ema21,
         "Recovery Strength (ATR)": recovery_atr,
-        "Confirmation Strength %": (confirm_close / setup_close - 1) * 100,
+        "Confirmation Strength %": (followup_high / setup_high - 1) * 100,
         "EMA21 Slope 4W %": ema21_slope, "13W Return %": ret13, "26W Return %": ret26,
         "Entry Extension %": ext,
-        "Entry Status": "BUY - NEXT WEEK OPEN" if np.isfinite(week_open) else "BUY SIGNAL - WAIT FOR NEXT WEEK OPEN",
+        "Entry Status": "BUY - SETUP HIGH BROKEN",
     }, None
 
 def _rank_signals(df):
@@ -239,7 +247,7 @@ def holding_review(holdings, kite):
     return pd.DataFrame(rows)
 
 st.subheader("1. Fresh BUY signals")
-st.write("A new signal appears only when the latest completed weekly candle confirms the EMA21 reclaim. All qualifying stocks are displayed; ranking never caps the list.")
+st.write("A completed weekly candle must reclaim EMA21. A BUY appears only after the following week's high breaks the reclaim candle's high. All qualifying stocks are displayed; ranking never caps the list.")
 if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
     kite, profile = connect_zerodha()
     if kite is None:
@@ -260,7 +268,7 @@ if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
 signals = st.session_state.get("lt_signals", pd.DataFrame())
 if isinstance(signals, pd.DataFrame) and not signals.empty:
     st.success(f"{len(signals)} qualifying BUY signal(s) — all shown, ranked by strength.")
-    display_cols = ["Rank", "Symbol", "Entry Status", "Entry Week Open", "Current Price",
+    display_cols = ["Rank", "Symbol", "Entry Status", "Breakout Trigger", "Follow-up Week High", "Entry Reference", "Current Price",
                     "Confirmation Strength %", "Recovery Strength (ATR)", "EMA21 Slope 4W %",
                     "13W Return %", "26W Return %", "Entry Extension %", "Rank Score"]
     st.dataframe(signals[[c for c in display_cols if c in signals]], use_container_width=True, hide_index=True)
