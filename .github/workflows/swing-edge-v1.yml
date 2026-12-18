@@ -6,6 +6,7 @@ on:
       - research/swing-edge-v1
     paths:
       - swing_edge_backtest.py
+      - swing_edge_validation.py
       - .github/workflows/swing-edge-v1.yml
       - research/swing_edge_v1_methodology.md
 permissions:
@@ -30,6 +31,8 @@ jobs:
           ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
           ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
         run: python swing_edge_backtest.py
+      - name: Validate annual and non-overlapping performance
+        run: python swing_edge_validation.py
       - name: Upload research results
         if: always()
         uses: actions/upload-artifact@v4
