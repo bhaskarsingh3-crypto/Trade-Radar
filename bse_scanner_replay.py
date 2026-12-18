@@ -90,6 +90,11 @@ def flat_base_replay(history):
     flat_history = history.copy()
     flat_history["Symbol"] = SYMBOL
     result, diag = detect_flat_base_quality(flat_history, return_diagnostics=True)
+    # The quality engine returns pattern rows without Symbol; production ranking
+    # requires Symbol to group and rank candidates.
+    if result is not None and not result.empty:
+        result = result.copy()
+        result["Symbol"] = SYMBOL
     scored, swing, positional = build_ranked_watchlists(result)
     actions = []
     for frame, label in ((swing, "SWING"), (positional, "POSITIONAL")):
