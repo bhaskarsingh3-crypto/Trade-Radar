@@ -86,7 +86,10 @@ def trade_radar_replay(history):
 
 
 def flat_base_replay(history):
-    result, diag = detect_flat_base_quality(history, return_diagnostics=True)
+    # Production Flat Base ranking expects a Symbol column in its input frame.
+    flat_history = history.copy()
+    flat_history["Symbol"] = SYMBOL
+    result, diag = detect_flat_base_quality(flat_history, return_diagnostics=True)
     scored, swing, positional = build_ranked_watchlists(result)
     actions = []
     for frame, label in ((swing, "SWING"), (positional, "POSITIONAL")):
