@@ -25,8 +25,11 @@ def portfolio_equity(cash, positions, frames, date):
     equity = float(cash)
     for symbol, pos in positions.items():
         frame = frames[symbol]
-        if date in frame.index:
-            equity += pos["shares"] * float(frame.loc[date, "close"])
+        # Carry forward the last available close on dates when this symbol has
+        # no candle; never drop an open holding from portfolio equity.
+        available = frame.index.searchsorted(date, side="right") - 1
+        if available >= 0:
+            equity += pos["shares"] * float(frame.iloc[available].close)
     return equity
 
 
