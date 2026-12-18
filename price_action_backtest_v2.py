@@ -131,7 +131,10 @@ def summarize(t):
 
 def main():
     OUT.mkdir(exist_ok=True)
-    kite,_=connect_zerodha()
+    kite,profile=connect_zerodha()
+    if kite is None:
+        raise RuntimeError("Zerodha authentication failed. Check that ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN are current and belong to the same Kite app. No stock scan was started.")
+    print("Zerodha authentication successful.", flush=True)
     trades=[]; failed=[]
     for i,symbol in enumerate(STOCKS,1):
         print(f"[{i}/{len(STOCKS)}] {symbol}",flush=True)
