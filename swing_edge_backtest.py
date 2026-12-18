@@ -190,6 +190,7 @@ def main():
             if d.empty:
                 errors.append({"Symbol": symbol, "Error": "No token or insufficient valid daily history"})
             else:
+                d["Symbol"] = symbol
                 data[symbol] = d
         except Exception as exc:
             errors.append({"Symbol": symbol, "Error": str(exc)})
@@ -198,6 +199,9 @@ def main():
             time.sleep(REQUEST_DELAY)
     if not data:
         raise RuntimeError("No usable historical data was downloaded.")
+    # Preserve completed daily OHLCV and indicators for bar-by-bar execution tests.
+    daily_bars = pd.concat(data.values(), ignore_index=True)
+    daily_bars.to_csv(OUT/"daily_bars.csv", index=False)
     ranks = add_cross_sectional_features(data)
     events = make_signals(data, ranks)
     outcomes = evaluate_events(events, data) if not events.empty else pd.DataFrame()
