@@ -114,10 +114,11 @@ def summarize(t):
     if t.empty: return pd.DataFrame(columns=cols)
     out=[]
     for (setup,h),g in t.groupby(["Setup","Horizon"]):
+        g=g.sort_values(["Exit Date","Entry Date","Symbol"]).copy()
         r=g["Net Return %"].astype(float)
         wins=r[r>0]; losses=r[r<0]
         pf=wins.sum()/abs(losses.sum()) if len(losses) and losses.sum()!=0 else np.nan
-        # Trade-sequence equity drawdown, equal-weight returns, no compounding.
+        # Chronological trade-sequence equity drawdown, equal-weight returns.
         equity=(1+r/100).cumprod()
         dd=(equity/equity.cummax()-1)*100
         out.append({"Setup":setup,"Horizon":h,"Trades":len(g),"Win Rate %":round((r>0).mean()*100,2),
@@ -148,6 +149,8 @@ def main():
             failed.append({"Symbol":symbol,"Reason":str(e)[:250]})
         time.sleep(DELAY)
     td=pd.DataFrame(trades)
+    if not td.empty:
+        td=td.sort_values(["Exit Date","Entry Date","Symbol","Setup","Horizon"])
     td.to_csv(OUT/"price_action_v2_trades.csv",index=False)
     summarize(td).to_csv(OUT/"price_action_v2_summary.csv",index=False)
     pd.DataFrame(failed).to_csv(OUT/"failed_stocks.csv",index=False)
