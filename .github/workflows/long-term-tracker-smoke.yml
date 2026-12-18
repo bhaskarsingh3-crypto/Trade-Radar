@@ -1,9 +1,11 @@
-name: Long-Term Tracker Syntax Check
+name: Long-Term Tracker Syntax and Filter Tests
 
 on:
   pull_request:
     paths:
       - "pages/4_Long_Term_Stock_Tracker.py"
+      - "long_term_entry_filters.py"
+      - "tests/test_long_term_entry_filters.py"
       - "app.py"
       - ".github/workflows/long-term-tracker-smoke.yml"
   workflow_dispatch:
@@ -12,13 +14,16 @@ permissions:
   contents: read
 
 jobs:
-  syntax:
+  syntax-and-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile new tracker page and dashboard
-        run: |
-          python -m py_compile pages/4_Long_Term_Stock_Tracker.py app.py
+      - name: Install test dependencies
+        run: python -m pip install numpy pandas streamlit
+      - name: Compile tracker and helper
+        run: python -m py_compile pages/4_Long_Term_Stock_Tracker.py app.py long_term_entry_filters.py
+      - name: Run quality filter unit tests
+        run: python -m unittest discover -s tests -p "test_long_term_entry_filters.py" -v
