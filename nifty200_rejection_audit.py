@@ -1,4 +1,4 @@
-"""Research-only historical rejection audit for three Nifty 200 leaders."""
+"""Research-only historical rejection audit for selected Nifty 200 leaders."""
 import time
 from pathlib import Path
 from datetime import datetime
@@ -11,7 +11,7 @@ from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 
 OUT = Path("nifty200_rejection_audit")
-TARGETS = {"LAURUSLABS", "DIVISLAB", "ICICIBANK"}
+TARGETS = {"LAURUSLABS", "DIVISLAB", "ICICIBANK", "BSE"}
 DAYS, DELAY, TOP_N = 1900, 0.40, 30
 IST = ZoneInfo("Asia/Kolkata")
 
