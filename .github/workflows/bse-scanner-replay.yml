@@ -1,4 +1,5 @@
 name: BSE Trade Radar and Flat Base Historical Replay
+# Replay script schema fix: ensure Flat Base output is ranked with Symbol.
 on:
   push:
     branches:
