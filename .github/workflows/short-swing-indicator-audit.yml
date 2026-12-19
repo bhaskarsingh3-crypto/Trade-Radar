@@ -1,0 +1,47 @@
+name: Short Swing Indicator Filter Audit
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/short-swing-head-to-head-v1
+    paths:
+      - swing_edge_backtest.py
+      - swing_edge_validation.py
+      - swing_edge_trade_simulation.py
+      - swing_indicator_filter_audit.py
+      - .github/workflows/short-swing-indicator-audit.yml
+permissions:
+  contents: read
+jobs:
+  indicator-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/short-swing-head-to-head-v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install pandas numpy streamlit kiteconnect requests
+      - name: Syntax check
+        run: python -m py_compile swing_edge_backtest.py swing_edge_validation.py swing_edge_trade_simulation.py swing_indicator_filter_audit.py zerodha_data.py instruments.py universe.py
+      - name: Build historical event study dataset
+        env:
+          ZERODHA_API_KEY: ${{ secrets.ZERODHA_API_KEY }}
+          ZERODHA_ACCESS_TOKEN: ${{ secrets.ZERODHA_ACCESS_TOKEN }}
+        run: python swing_edge_backtest.py
+      - name: Annual and non-overlap validation
+        run: python swing_edge_validation.py
+      - name: Indicator filter comparison
+        run: python swing_indicator_filter_audit.py
+      - name: Trade-level exit diagnostics
+        run: python swing_edge_trade_simulation.py
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-swing-indicator-audit-results
+          path: swing_edge_results/
+          if-no-files-found: warn
