@@ -540,125 +540,139 @@ def make_momentum_excel_export(buy, leaders, holdings, scan_time):
     return output.getvalue()
 
 
-st.subheader("Scan universe")
-if st.button("Load Nifty 200 universe"):
-    try:
-        st.session_state["momentum_universe"] = get_nifty200_stocks()
-        st.success(
-            f'{len(st.session_state["momentum_universe"])} Nifty 200 symbols loaded.'
-        )
-    except Exception as exc:
-        st.error(f"Unable to load Nifty 200: {exc}")
+# A completed Scan All already contains the Momentum ranking. Show that snapshot
+# first and do not invite the user to run the same Momentum scan a second time.
+has_saved_momentum_snapshot = (
+    isinstance(st.session_state.get("momentum_results"), pd.DataFrame)
+    and bool(st.session_state.get("momentum_scan_time"))
+)
 
-symbols = st.session_state.get("momentum_universe", [])
-if symbols:
-    st.caption(f"{len(symbols)} Nifty 200 symbols loaded. F&O eligibility is checked from Zerodha's current NFO instrument master when the scan starts.")
+if has_saved_momentum_snapshot:
+    st.success(
+        f"Momentum results from Scan All are loaded · "
+        f"Last scan: {st.session_state['momentum_scan_time']}. "
+        "No separate Momentum scan is required."
+    )
 else:
-    st.caption("Load the Nifty 200 universe to begin.")
-
-st.caption(
-    "Scoring follows the published NSE Nifty200 Momentum 30 formula: month-end "
-    "6M and 12M returns divided by one-year annualised daily log-return volatility; "
-    "cross-sectional z-scores combined 50/50 and converted to a Normalized Momentum "
-    "Score. Current Nifty 200 F&O eligibility and one-year history are checked. "
-    "The weekly review selects up to two leaders from the top-30 qualified momentum cohort; it is not an official index reconstitution or weight calculation."
-)
-
-scan_clicked = st.button(
-    "Run Momentum Scan",
-    type="primary",
-    use_container_width=True,
-    disabled=not bool(symbols)
-)
-
-if scan_clicked:
-    kite, profile = connect_zerodha()
-    if kite is None:
-        st.error("Zerodha connection failed. Check API key and access token.")
-    else:
-        metrics = []
-        daily_history = {}
-        errors = []
-        progress = st.progress(0)
-        status = st.empty()
-
+    st.subheader("Scan universe")
+    if st.button("Load Nifty 200 universe"):
         try:
-            nfo_master = pd.DataFrame(kite.instruments("NFO"))
-            required_nfo = {"name", "instrument_type"}
-            if not required_nfo.issubset(nfo_master.columns):
-                raise ValueError("NFO instrument master is missing underlying or instrument type fields")
-            fno_symbols = set(
-                nfo_master.loc[
-                    nfo_master["instrument_type"].astype(str).str.upper().eq("FUT"),
-                    "name"
-                ].astype(str).str.strip().str.upper()
+            st.session_state["momentum_universe"] = get_nifty200_stocks()
+            st.success(
+                f'{len(st.session_state["momentum_universe"])} Nifty 200 symbols loaded.'
             )
-            ranked_universe_symbols = set(s for s in symbols if s in fno_symbols)
-            eligible_symbols = list(ranked_universe_symbols)
-            held = st.session_state.get("momentum_holdings", pd.DataFrame())
-            held_symbols = []
-            if held is not None and not held.empty and "Symbol" in held.columns:
-                held_symbols = [
-                    str(value).strip().upper()
-                    for value in held["Symbol"].dropna().tolist()
-                    if str(value).strip()
-                ]
-            eligible_symbols = list(dict.fromkeys(eligible_symbols + held_symbols))
         except Exception as exc:
-            st.error(f"Could not verify NSE F&O eligibility. Scan stopped rather than using an incomplete universe: {exc}")
-            eligible_symbols = []
+            st.error(f"Unable to load Nifty 200: {exc}")
 
-        if not eligible_symbols:
-            st.error("No eligible Nifty 200 F&O underlyings were found. Check Zerodha's NFO instrument master.")
+    symbols = st.session_state.get("momentum_universe", [])
+    if symbols:
+        st.caption(f"{len(symbols)} Nifty 200 symbols loaded. F&O eligibility is checked from Zerodha's current NFO instrument master when the scan starts.")
+    else:
+        st.caption("Load the Nifty 200 universe to begin.")
+
+    st.caption(
+        "Scoring follows the published NSE Nifty200 Momentum 30 formula: month-end "
+        "6M and 12M returns divided by one-year annualised daily log-return volatility; "
+        "cross-sectional z-scores combined 50/50 and converted to a Normalized Momentum "
+        "Score. Current Nifty 200 F&O eligibility and one-year history are checked. "
+        "The weekly review selects up to two leaders from the top-30 qualified momentum cohort; it is not an official index reconstitution or weight calculation."
+    )
+
+    scan_clicked = st.button(
+        "Run Momentum Scan",
+        type="primary",
+        use_container_width=True,
+        disabled=not bool(symbols)
+    )
+
+    if scan_clicked:
+        kite, profile = connect_zerodha()
+        if kite is None:
+            st.error("Zerodha connection failed. Check API key and access token.")
         else:
-            st.info(f"Scanning {len(eligible_symbols)} symbols: current Nifty 200 F&O candidates plus manually tracked holdings. Held stocks remain monitored even if they leave the scanner universe.")
+            metrics = []
+            daily_history = {}
+            errors = []
+            progress = st.progress(0)
+            status = st.empty()
 
-        for i, symbol in enumerate(eligible_symbols, start=1):
-            status.write(f"Scanning {symbol} ({i}/{len(eligible_symbols)})...")
             try:
-                token = get_instrument_token(kite, symbol)
-                if token is None:
-                    errors.append({"Symbol": symbol, "Error": "NSE instrument token not found"})
-                else:
-                    candles = get_historical_data(
-                        kite,
-                        token,
-                        interval="day",
-                        days=HISTORY_DAYS,
-                        symbol=symbol
-                    )
-                    daily = completed_daily_data(candles)
-                    if daily.empty:
-                        errors.append({"Symbol": symbol, "Error": "No usable daily history"})
-                    else:
-                        daily_history[symbol] = daily.copy()
-                        if symbol in ranked_universe_symbols:
-                            result, reason = calculate_stock_metrics(symbol, daily)
-                            if result is not None:
-                                metrics.append(result)
-                            else:
-                                errors.append({"Symbol": symbol, "Error": reason})
+                nfo_master = pd.DataFrame(kite.instruments("NFO"))
+                required_nfo = {"name", "instrument_type"}
+                if not required_nfo.issubset(nfo_master.columns):
+                    raise ValueError("NFO instrument master is missing underlying or instrument type fields")
+                fno_symbols = set(
+                    nfo_master.loc[
+                        nfo_master["instrument_type"].astype(str).str.upper().eq("FUT"),
+                        "name"
+                    ].astype(str).str.strip().str.upper()
+                )
+                ranked_universe_symbols = set(s for s in symbols if s in fno_symbols)
+                eligible_symbols = list(ranked_universe_symbols)
+                held = st.session_state.get("momentum_holdings", pd.DataFrame())
+                held_symbols = []
+                if held is not None and not held.empty and "Symbol" in held.columns:
+                    held_symbols = [
+                        str(value).strip().upper()
+                        for value in held["Symbol"].dropna().tolist()
+                        if str(value).strip()
+                    ]
+                eligible_symbols = list(dict.fromkeys(eligible_symbols + held_symbols))
             except Exception as exc:
-                errors.append({"Symbol": symbol, "Error": str(exc)})
+                st.error(f"Could not verify NSE F&O eligibility. Scan stopped rather than using an incomplete universe: {exc}")
+                eligible_symbols = []
 
-            progress.progress(i / len(eligible_symbols))
-            if i < len(eligible_symbols):
-                time.sleep(REQUEST_DELAY_SECONDS)
+            if not eligible_symbols:
+                st.error("No eligible Nifty 200 F&O underlyings were found. Check Zerodha's NFO instrument master.")
+            else:
+                st.info(f"Scanning {len(eligible_symbols)} symbols: current Nifty 200 F&O candidates plus manually tracked holdings. Held stocks remain monitored even if they leave the scanner universe.")
 
-        ranked = build_momentum_ranking(metrics)
-        st.session_state["momentum_daily_history"] = daily_history
-        st.session_state["momentum_results"] = ranked
-        st.session_state["momentum_errors"] = pd.DataFrame(errors)
-        st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
-            "%d-%b-%Y %I:%M %p"
-        )
-        publish_scan_results({
-            "momentum_daily_history": daily_history,
-            "momentum_results": ranked,
-            "momentum_errors": pd.DataFrame(errors),
-            "momentum_scan_time": st.session_state["momentum_scan_time"],
-        })
-        status.success("Momentum scan completed.")
+            for i, symbol in enumerate(eligible_symbols, start=1):
+                status.write(f"Scanning {symbol} ({i}/{len(eligible_symbols)})...")
+                try:
+                    token = get_instrument_token(kite, symbol)
+                    if token is None:
+                        errors.append({"Symbol": symbol, "Error": "NSE instrument token not found"})
+                    else:
+                        candles = get_historical_data(
+                            kite,
+                            token,
+                            interval="day",
+                            days=HISTORY_DAYS,
+                            symbol=symbol
+                        )
+                        daily = completed_daily_data(candles)
+                        if daily.empty:
+                            errors.append({"Symbol": symbol, "Error": "No usable daily history"})
+                        else:
+                            daily_history[symbol] = daily.copy()
+                            if symbol in ranked_universe_symbols:
+                                result, reason = calculate_stock_metrics(symbol, daily)
+                                if result is not None:
+                                    metrics.append(result)
+                                else:
+                                    errors.append({"Symbol": symbol, "Error": reason})
+                except Exception as exc:
+                    errors.append({"Symbol": symbol, "Error": str(exc)})
+
+                progress.progress(i / len(eligible_symbols))
+                if i < len(eligible_symbols):
+                    time.sleep(REQUEST_DELAY_SECONDS)
+
+            ranked = build_momentum_ranking(metrics)
+            st.session_state["momentum_daily_history"] = daily_history
+            st.session_state["momentum_results"] = ranked
+            st.session_state["momentum_errors"] = pd.DataFrame(errors)
+            st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
+                "%d-%b-%Y %I:%M %p"
+            )
+            publish_scan_results({
+                "momentum_daily_history": daily_history,
+                "momentum_results": ranked,
+                "momentum_errors": pd.DataFrame(errors),
+                "momentum_scan_time": st.session_state["momentum_scan_time"],
+            })
+            status.success("Momentum scan completed.")
 
 if "momentum_results" in st.session_state:
     df = st.session_state["momentum_results"]
