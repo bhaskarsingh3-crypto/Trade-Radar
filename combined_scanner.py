@@ -11,7 +11,7 @@ import pandas as pd
 
 from zerodha_data import get_historical_data, get_live_prices
 from instruments import get_instrument_token
-from universe import get_nifty200_stocks
+from universe import get_nifty200_stocks, get_long_term_stocks
 from flat_base_ranking import build_ranked_watchlists
 from scanner_engines import (
     scan_trade_radar_stock,
@@ -29,9 +29,11 @@ HISTORY_DAYS = 1900
 REQUEST_DELAY_SECONDS = 0.40
 
 
-def run_all_scanners(kite, progress_callback=None, status_callback=None, held_symbols=None):
-    """Run three scanners with shared Nifty 200 downloads and separate tracked-holding history."""
+def run_all_scanners(kite, progress_callback=None, status_callback=None, held_symbols=None, long_term_universe="Nifty 500"):
+    """Run Swing/Positional and Momentum on Nifty 200/F&O; Long-Term on its selected universe."""
     symbols = get_nifty200_stocks()
+    long_term_symbols = get_long_term_stocks(long_term_universe)
+    additional_long_term_symbols = [s for s in long_term_symbols if s not in set(symbols)]
     held_symbols = list(dict.fromkeys(
         str(value).strip().upper()
         for value in (held_symbols or [])
@@ -138,6 +140,25 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         if index < total:
             time.sleep(REQUEST_DELAY_SECONDS)
 
+    # Fetch constituents unique to the selected Long-Term universe only.
+    for offset, symbol in enumerate(additional_long_term_symbols, start=1):
+        if status_callback:
+            status_callback(f"Downloading Long-Term only: {symbol} ({offset}/{len(additional_long_term_symbols)})")
+        try:
+            token = get_instrument_token(kite, symbol)
+            if token is None:
+                raise ValueError("NSE instrument token not found")
+            candles = get_historical_data(kite, token, interval="day", days=HISTORY_DAYS, symbol=symbol)
+            if not candles:
+                raise ValueError("No valid historical candles received")
+            long_term_daily_history[symbol] = candles
+        except Exception as exc:
+            long_term_scan_errors.append({"Symbol": symbol, "Error": str(exc)})
+        if progress_callback:
+            progress_callback(0.80 + 0.20 * offset / max(1, len(additional_long_term_symbols)))
+        if offset < len(additional_long_term_symbols):
+            time.sleep(REQUEST_DELAY_SECONDS)
+
     # Download history for tracked holdings outside Nifty 200 as well.
     # They are monitored for HOLD / REVIEW / SELL, but never added to the
     # Momentum ranking universe.
@@ -182,13 +203,14 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         flat_scored = flat_swing = flat_positional = pd.DataFrame()
 
     momentum_df = build_momentum_ranking(momentum_rows)
-    long_term_df, long_term_errors, long_term_count = build_long_term_scan(long_term_daily_history, total_count=total)
+    long_term_df, long_term_errors, long_term_count = build_long_term_scan(long_term_daily_history, total_count=len(long_term_symbols), benchmark_label=long_term_universe)
     if long_term_scan_errors:
         long_term_errors = pd.concat([long_term_errors, pd.DataFrame(long_term_scan_errors)], ignore_index=True)
     scan_time = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
     return {
         "scan_time": scan_time,
         "stocks_count": total,
+        "lt_universe": long_term_universe,
         "fno_count": len(fno_symbols.intersection(set(symbols))),
         "trade_radar_results": trade_df,
         "trade_radar_errors": pd.DataFrame(trade_errors),
