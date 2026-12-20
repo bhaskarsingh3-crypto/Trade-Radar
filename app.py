@@ -121,6 +121,28 @@ with c3:
 with c4:
     st.metric("Momentum leaders", momentum_leaders if isinstance(momentum_df, pd.DataFrame) else "—")
 
+with st.container(border=True):
+    st.markdown("### Scan health & freshness")
+    st.caption("Session-level status from the latest results already loaded. This panel does not imply live exchange connectivity.")
+    status_cols = st.columns(3)
+    with status_cols[0]:
+        st.markdown("**TRADE RADAR**")
+        st.write("Loaded" if isinstance(trade_df, pd.DataFrame) and trade_time else "Not scanned in this session")
+        st.caption(f"Last scan: {trade_time or '—'}")
+    with status_cols[1]:
+        st.markdown("**FLAT BASE**")
+        st.write("Loaded" if isinstance(flat_summary, dict) and flat_summary else "Not scanned in this session")
+        st.caption(f"Last scan: {flat_time or '—'}")
+    with status_cols[2]:
+        st.markdown("**MOMENTUM**")
+        st.write("Loaded" if isinstance(momentum_df, pd.DataFrame) and momentum_time else "Not scanned in this session")
+        st.caption(f"Last scan: {momentum_time or '—'}")
+
+st.info(
+    "Market index quotes and advance/decline breadth are not currently supplied to this overview. "
+    "They are intentionally not displayed as live indicators until a verified data source is connected."
+)
+
 st.subheader("Strategy workspaces")
 st.caption("Each scanner retains its own independent strategy and signal rules.")
 a, b, c = st.columns(3)
