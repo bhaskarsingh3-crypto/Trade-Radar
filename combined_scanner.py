@@ -16,6 +16,9 @@ from flat_base_ranking import build_ranked_watchlists
 from scanner_engines import (
     scan_trade_radar_stock,
     scan_flat_base_stock,
+)
+from long_term_engine import build_long_term_scan
+from momentum_engine import (
     completed_daily_data,
     calculate_stock_metrics,
     build_momentum_ranking,
@@ -26,9 +29,17 @@ HISTORY_DAYS = 1900
 REQUEST_DELAY_SECONDS = 0.40
 
 
-def run_all_scanners(kite, progress_callback=None, status_callback=None):
-    """Run Trade Radar, Flat Base and Momentum using one 1900-day fetch per Nifty 200 stock."""
+def run_all_scanners(kite, progress_callback=None, status_callback=None, held_symbols=None):
+    """Run three scanners with shared Nifty 200 downloads and separate tracked-holding history."""
     symbols = get_nifty200_stocks()
+    held_symbols = list(dict.fromkeys(
+        str(value).strip().upper()
+        for value in (held_symbols or [])
+        if str(value).strip()
+    ))
+    momentum_daily_history = {}
+    long_term_daily_history = {}
+    long_term_scan_errors = []
     fno_symbols = set()
     fno_error = None
     try:
@@ -95,9 +106,12 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             except Exception as exc:
                 flat_errors.append({"Symbol": symbol, "Error": str(exc)})
 
-            if symbol in fno_symbols and not fno_error:
-                try:
-                    momentum_daily = completed_daily_data(candles)
+            try:
+                long_term_daily_history[symbol] = candles
+                momentum_daily = completed_daily_data(candles)
+                if symbol in held_symbols:
+                    momentum_daily_history[symbol] = momentum_daily.copy()
+                if symbol in fno_symbols and not fno_error:
                     if momentum_daily.empty:
                         momentum_errors.append({"Symbol": symbol, "Error": "No usable daily history"})
                     else:
@@ -106,12 +120,14 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
                             momentum_rows.append(metric)
                         else:
                             momentum_errors.append({"Symbol": symbol, "Error": reason})
-                except Exception as exc:
+            except Exception as exc:
+                if symbol in held_symbols or (symbol in fno_symbols and not fno_error):
                     momentum_errors.append({"Symbol": symbol, "Error": str(exc)})
 
         except Exception as exc:
             message = str(exc)
             trade_errors.append({"Symbol": symbol, "Error": message})
+            long_term_scan_errors.append({"Symbol": symbol, "Error": message})
             trade_rows.append({"Rank Score": 0, "Stock": symbol, "Signal": "ERROR", "Entry Readiness": "ERROR", "Rank Explanation": message})
             flat_errors.append({"Symbol": symbol, "Error": message})
             if symbol in fno_symbols and not fno_error:
@@ -122,8 +138,35 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
         if index < total:
             time.sleep(REQUEST_DELAY_SECONDS)
 
-    # Live CMP is display-only, matching the original Trade Radar page.
-    live_prices = get_live_prices(kite, symbols)
+    # Download history for tracked holdings outside Nifty 200 as well.
+    # They are monitored for HOLD / REVIEW / SELL, but never added to the
+    # Momentum ranking universe.
+    for held_symbol in held_symbols:
+        if held_symbol in symbols:
+            continue
+        try:
+            token = get_instrument_token(kite, held_symbol)
+            if token is None:
+                momentum_errors.append({"Symbol": held_symbol, "Error": "NSE instrument token not found for tracked holding"})
+                continue
+            candles = get_historical_data(
+                kite, token, interval="day", days=HISTORY_DAYS, symbol=held_symbol
+            )
+            history = completed_daily_data(candles)
+            if history.empty:
+                momentum_errors.append({"Symbol": held_symbol, "Error": "No usable daily history for tracked holding"})
+            else:
+                momentum_daily_history[held_symbol] = history.copy()
+        except Exception as exc:
+            momentum_errors.append({"Symbol": held_symbol, "Error": f"Tracked holding history: {exc}"})
+
+    # Live CMP is display-only. A quote outage must not discard technical scans.
+    live_price_error = None
+    try:
+        live_prices = get_live_prices(kite, symbols)
+    except Exception as exc:
+        live_prices = {}
+        live_price_error = str(exc)
     for row in trade_rows:
         symbol = row.get("Stock")
         row["Live CMP"] = live_prices.get(symbol) if symbol else None
@@ -139,6 +182,9 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
         flat_scored = flat_swing = flat_positional = pd.DataFrame()
 
     momentum_df = build_momentum_ranking(momentum_rows)
+    long_term_df, long_term_errors, long_term_count = build_long_term_scan(long_term_daily_history, total_count=total)
+    if long_term_scan_errors:
+        long_term_errors = pd.concat([long_term_errors, pd.DataFrame(long_term_scan_errors)], ignore_index=True)
     scan_time = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
     return {
         "scan_time": scan_time,
@@ -159,8 +205,16 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             "scan_time": scan_time,
         },
         "momentum_results": momentum_df,
+        "momentum_daily_history": momentum_daily_history,
         "momentum_errors": pd.DataFrame(momentum_errors),
+        "live_prices": live_prices,
+        "live_price_error": live_price_error,
         "momentum_scan_time": scan_time,
+        "lt_signals": long_term_df,
+        "lt_errors": long_term_errors,
+        "lt_scan_count": long_term_count,
+        "lt_scan_time": scan_time,
+        "lt_entry_mode": "Existing EMA21",
         "trade_radar_scan_time": scan_time,
         "trade_radar_stocks_count": total,
     }

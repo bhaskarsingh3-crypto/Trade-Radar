@@ -1,0 +1,58 @@
+name: Scanner Integration Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "app.py"
+      - "combined_scanner.py"
+      - "momentum_engine.py"
+      - "scan_state.py"
+      - "pages/3_Momentum_Monitor.py"
+      - "pages/4_Long_Term_Stock_Tracker.py"
+      - "long_term_engine.py"
+      - "pages/1_Trade_Radar.py"
+      - "pages/1_Swing_Positional_Scanner.py"
+      - "swing_positional_engine.py"
+      - "test_swing_positional_engine.py"
+      - "test_momentum_monitor.py"
+      - ".github/workflows/scanner-integration-tests.yml"
+  push:
+    branches:
+      - ui/dark-trading-terminal-v1
+    paths:
+      - "app.py"
+      - "combined_scanner.py"
+      - "momentum_engine.py"
+      - "scan_state.py"
+      - "pages/3_Momentum_Monitor.py"
+      - "pages/4_Long_Term_Stock_Tracker.py"
+      - "long_term_engine.py"
+      - "pages/1_Swing_Positional_Scanner.py"
+      - "swing_positional_engine.py"
+      - "test_swing_positional_engine.py"
+      - "test_momentum_monitor.py"
+      - ".github/workflows/scanner-integration-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  momentum-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Compile scanner modules
+        run: |
+          python -m py_compile app.py combined_scanner.py momentum_engine.py long_term_engine.py swing_positional_engine.py scan_state.py pages/1_Trade_Radar.py pages/1_Swing_Positional_Scanner.py pages/3_Momentum_Monitor.py pages/4_Long_Term_Stock_Tracker.py
+      - name: Run scanner tests
+        run: pytest -q test_momentum_monitor.py test_swing_positional_engine.py
