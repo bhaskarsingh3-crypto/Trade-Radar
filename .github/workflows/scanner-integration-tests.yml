@@ -16,8 +16,6 @@ on:
       - "pages/1_Swing_Positional_Scanner.py"
       - "swing_positional_engine.py"
       - "test_swing_positional_engine.py"
-      - "swing_positional_engine.py"
-      - "test_swing_positional_engine.py"
       - "test_momentum_monitor.py"
       - ".github/workflows/scanner-integration-tests.yml"
   push:
@@ -32,6 +30,8 @@ on:
       - "pages/4_Long_Term_Stock_Tracker.py"
       - "long_term_engine.py"
       - "pages/1_Swing_Positional_Scanner.py"
+      - "swing_positional_engine.py"
+      - "test_swing_positional_engine.py"
       - "test_momentum_monitor.py"
       - ".github/workflows/scanner-integration-tests.yml"
 
