@@ -32,8 +32,42 @@ st.set_page_config(
 apply_dashboard_theme()
 
 
-st.title("📈 Trade Radar")
-st.caption("Nifty 200 Swing & Positional Scanner · Daily and weekly trend signals · No automatic orders")
+st.markdown(
+    """
+    <div style="
+        padding: 20px 22px;
+        margin: 4px 0 18px 0;
+        border: 1px solid #29415E;
+        border-radius: 18px;
+        background: linear-gradient(120deg, #14263D 0%, #102033 58%, #123B43 100%);
+        box-shadow: 0 10px 28px rgba(0,0,0,.18);
+    ">
+        <div style="font-size:12px; letter-spacing:1.7px; font-weight:750;
+                    color:#66D9C8; margin-bottom:7px;">
+            NIFTY 200 · MARKET SCANNER
+        </div>
+        <div style="font-size:clamp(25px, 3vw, 34px); line-height:1.15;
+                    font-weight:850; color:#F3F7FC; margin-bottom:8px;">
+            Trade Radar
+        </div>
+        <div style="font-size:14px; color:#B8C8DC; line-height:1.55;">
+            Swing &amp; positional setups · Daily + weekly trend confirmation
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:15px;">
+            <span style="padding:6px 10px; border-radius:20px;
+                         background:#1B3A50; color:#8DE6D9; font-size:11px;
+                         font-weight:700;">EMA20 PULLBACK</span>
+            <span style="padding:6px 10px; border-radius:20px;
+                         background:#1B3A50; color:#8DE6D9; font-size:11px;
+                         font-weight:700;">BREAKOUT RETEST</span>
+            <span style="padding:6px 10px; border-radius:20px;
+                         background:#27364A; color:#D0D9E6; font-size:11px;
+                         font-weight:700;">NO AUTOMATIC ORDERS</span>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 with st.expander("Strategy Settings", expanded=False):
     st.write("Weekly EMA20 above EMA50")
