@@ -16,6 +16,8 @@ from flat_base_ranking import build_ranked_watchlists
 from scanner_engines import (
     scan_trade_radar_stock,
     scan_flat_base_stock,
+)
+from momentum_engine import (
     completed_daily_data,
     calculate_stock_metrics,
     build_momentum_ranking,
@@ -26,9 +28,15 @@ HISTORY_DAYS = 1900
 REQUEST_DELAY_SECONDS = 0.40
 
 
-def run_all_scanners(kite, progress_callback=None, status_callback=None):
-    """Run Trade Radar, Flat Base and Momentum using one 1900-day fetch per Nifty 200 stock."""
+def run_all_scanners(kite, progress_callback=None, status_callback=None, held_symbols=None):
+    """Run three scanners with shared Nifty 200 downloads and separate tracked-holding history."""
     symbols = get_nifty200_stocks()
+    held_symbols = list(dict.fromkeys(
+        str(value).strip().upper()
+        for value in (held_symbols or [])
+        if str(value).strip()
+    ))
+    momentum_daily_history = {}
     fno_symbols = set()
     fno_error = None
     try:
@@ -98,6 +106,8 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             if symbol in fno_symbols and not fno_error:
                 try:
                     momentum_daily = completed_daily_data(candles)
+                    if symbol in held_symbols:
+                        momentum_daily_history[symbol] = momentum_daily.copy()
                     if momentum_daily.empty:
                         momentum_errors.append({"Symbol": symbol, "Error": "No usable daily history"})
                     else:
@@ -122,8 +132,35 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
         if index < total:
             time.sleep(REQUEST_DELAY_SECONDS)
 
-    # Live CMP is display-only, matching the original Trade Radar page.
-    live_prices = get_live_prices(kite, symbols)
+    # Download history for tracked holdings outside Nifty 200 as well.
+    # They are monitored for HOLD / REVIEW / SELL, but never added to the
+    # Momentum ranking universe.
+    for held_symbol in held_symbols:
+        if held_symbol in symbols:
+            continue
+        try:
+            token = get_instrument_token(kite, held_symbol)
+            if token is None:
+                momentum_errors.append({"Symbol": held_symbol, "Error": "NSE instrument token not found for tracked holding"})
+                continue
+            candles = get_historical_data(
+                kite, token, interval="day", days=HISTORY_DAYS, symbol=held_symbol
+            )
+            history = completed_daily_data(candles)
+            if history.empty:
+                momentum_errors.append({"Symbol": held_symbol, "Error": "No usable daily history for tracked holding"})
+            else:
+                momentum_daily_history[held_symbol] = history.copy()
+        except Exception as exc:
+            momentum_errors.append({"Symbol": held_symbol, "Error": f"Tracked holding history: {exc}"})
+
+    # Live CMP is display-only. A quote outage must not discard technical scans.
+    live_price_error = None
+    try:
+        live_prices = get_live_prices(kite, symbols)
+    except Exception as exc:
+        live_prices = {}
+        live_price_error = str(exc)
     for row in trade_rows:
         symbol = row.get("Stock")
         row["Live CMP"] = live_prices.get(symbol) if symbol else None
@@ -159,7 +196,10 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None):
             "scan_time": scan_time,
         },
         "momentum_results": momentum_df,
+        "momentum_daily_history": momentum_daily_history,
         "momentum_errors": pd.DataFrame(momentum_errors),
+        "live_prices": live_prices,
+        "live_price_error": live_price_error,
         "momentum_scan_time": scan_time,
         "trade_radar_scan_time": scan_time,
         "trade_radar_stocks_count": total,
