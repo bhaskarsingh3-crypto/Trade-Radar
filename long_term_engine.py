@@ -138,7 +138,7 @@ def _rank_signals(df):
     df["Rank Score"] = sum(df[col + " Rank"] * weight for col, _, weight in specs)
     return df.sort_values(["Rank Score", "Confirmation Strength %"], ascending=[False, False]).reset_index(drop=True)
 
-def build_long_term_scan(daily_history, entry_mode="Existing EMA21"):
+def build_long_term_scan(daily_history, entry_mode="Existing EMA21", total_count=None):
     """Build the existing weekly EMA21 scan from already-downloaded daily candles."""
     rows, errors, universe_returns = [], [], []
     for symbol, daily in daily_history.items():
@@ -173,4 +173,4 @@ def build_long_term_scan(daily_history, entry_mode="Existing EMA21"):
         )
         df = _rank_signals(df)
         df.insert(0, "Rank", np.arange(1, len(df) + 1))
-    return df, pd.DataFrame(errors), len(daily_history)
+    return df, pd.DataFrame(errors), int(total_count if total_count is not None else len(daily_history))
