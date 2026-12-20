@@ -103,11 +103,11 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
             except Exception as exc:
                 flat_errors.append({"Symbol": symbol, "Error": str(exc)})
 
-            if symbol in fno_symbols and not fno_error:
-                try:
-                    momentum_daily = completed_daily_data(candles)
-                    if symbol in held_symbols:
-                        momentum_daily_history[symbol] = momentum_daily.copy()
+            try:
+                momentum_daily = completed_daily_data(candles)
+                if symbol in held_symbols:
+                    momentum_daily_history[symbol] = momentum_daily.copy()
+                if symbol in fno_symbols and not fno_error:
                     if momentum_daily.empty:
                         momentum_errors.append({"Symbol": symbol, "Error": "No usable daily history"})
                     else:
@@ -116,7 +116,8 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
                             momentum_rows.append(metric)
                         else:
                             momentum_errors.append({"Symbol": symbol, "Error": reason})
-                except Exception as exc:
+            except Exception as exc:
+                if symbol in held_symbols or (symbol in fno_symbols and not fno_error):
                     momentum_errors.append({"Symbol": symbol, "Error": str(exc)})
 
         except Exception as exc:
