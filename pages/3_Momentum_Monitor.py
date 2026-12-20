@@ -39,11 +39,6 @@ hydrate_scan_results()
 
 st.title("🚀 Momentum Monitor")
 st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
-nav_left, nav_mid, nav_right = st.columns(3)
-nav_left.page_link("app.py", label="Daily Overview")
-nav_mid.page_link("pages/1_Swing_Positional_Scanner.py", label="Swing & Positional")
-nav_right.page_link("pages/3_Momentum_Monitor.py", label="Momentum")
-st.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term")
 
 
 with st.expander("About this scanner and its limitations", expanded=False):
