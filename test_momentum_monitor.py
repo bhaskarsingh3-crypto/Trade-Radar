@@ -124,3 +124,50 @@ def test_two_closes_below_50_dma_trigger_review_not_sell():
     assert result.iloc[0]["Action"] == "REVIEW"
     assert "Two closes below the 50 DMA" in result.iloc[0]["Reason"]
 
+def test_scan_all_includes_out_of_universe_holdings_history_without_ranking_them(monkeypatch):
+    import pandas as pd
+    import combined_scanner as scanner
+
+    symbols = ["AAA"]
+    candles = [
+        {
+            "date": pd.Timestamp("2025-01-01") + pd.Timedelta(days=i),
+            "open": 100.0 + i,
+            "high": 101.0 + i,
+            "low": 99.0 + i,
+            "close": 100.0 + i,
+            "volume": 100000,
+        }
+        for i in range(250)
+    ]
+    requested_history = []
+    ranked_input = []
+
+    class FakeKite:
+        def instruments(self, exchange):
+            assert exchange == "NFO"
+            return [{"name": "AAA", "instrument_type": "FUT"}]
+
+    monkeypatch.setattr(scanner, "get_nifty200_stocks", lambda: symbols)
+    monkeypatch.setattr(scanner, "get_instrument_token", lambda kite, symbol: f"token-{symbol}")
+
+    def fake_history(kite, token, interval, days, symbol):
+        requested_history.append(symbol)
+        return candles
+
+    monkeypatch.setattr(scanner, "get_historical_data", fake_history)
+    monkeypatch.setattr(scanner, "scan_trade_radar_stock", lambda *a, **k: {"Stock": "AAA", "Rank Score": 1})
+    monkeypatch.setattr(scanner, "scan_flat_base_stock", lambda *a, **k: (None, "No qualifying base"))
+    monkeypatch.setattr(scanner, "calculate_stock_metrics", lambda symbol, daily: ({"Symbol": symbol}, None))
+    monkeypatch.setattr(scanner, "build_momentum_ranking", lambda rows: (ranked_input.extend(rows) or pd.DataFrame(rows)))
+    monkeypatch.setattr(scanner, "get_live_prices", lambda kite, universe: {})
+    monkeypatch.setattr(scanner.time, "sleep", lambda seconds: None)
+
+    result = scanner.run_all_scanners(FakeKite(), held_symbols=[" aaa ", "BBB", "BBB"])
+
+    assert requested_history == ["AAA", "BBB"]
+    assert set(result["momentum_daily_history"]) == {"AAA", "BBB"}
+    assert [row["Symbol"] for row in ranked_input] == ["AAA"]
+    assert result["momentum_results"]["Symbol"].tolist() == ["AAA"]
+    assert result["momentum_errors"].empty
+
