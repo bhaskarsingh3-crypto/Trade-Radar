@@ -26,7 +26,7 @@ scan_time = st.session_state.get("scan_time", "Not available")
 m1, m2, m3 = st.columns(3)
 m1.metric("BUY stocks", len(buy_rows))
 m2.metric("STRONG WATCH stocks", len(watch_rows))
-m3.metric("Unique qualifying stocks", len(consolidated))
+m3.metric("Unique qualifying stocks", len(buy_rows) + len(watch_rows))
 st.caption(f"Latest Scan All: {scan_time}")
 
 def show_group(title, rows, key):
@@ -59,7 +59,7 @@ def show_group(title, rows, key):
 
 if not st.session_state.get("combined_scan_complete"):
     st.warning("No completed Scan All snapshot is loaded in this session. Open Daily Overview and run Scan All first.")
-elif not candidates:
+elif not buy_rows and not watch_rows:
     st.info("The latest scan has no BUY or STRONG WATCH results from either strategy. Other stocks are intentionally hidden.")
 
 buy_tab, watch_tab = st.tabs(["🟢 BUY", "👀 STRONG WATCH"])
