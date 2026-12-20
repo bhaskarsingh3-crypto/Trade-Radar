@@ -17,6 +17,7 @@ from scanner_engines import (
     scan_trade_radar_stock,
     scan_flat_base_stock,
 )
+from long_term_engine import build_long_term_scan
 from momentum_engine import (
     completed_daily_data,
     calculate_stock_metrics,
@@ -37,6 +38,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         if str(value).strip()
     ))
     momentum_daily_history = {}
+    long_term_daily_history = {}
     fno_symbols = set()
     fno_error = None
     try:
@@ -104,6 +106,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
                 flat_errors.append({"Symbol": symbol, "Error": str(exc)})
 
             try:
+                long_term_daily_history[symbol] = candles
                 momentum_daily = completed_daily_data(candles)
                 if symbol in held_symbols:
                     momentum_daily_history[symbol] = momentum_daily.copy()
@@ -177,6 +180,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         flat_scored = flat_swing = flat_positional = pd.DataFrame()
 
     momentum_df = build_momentum_ranking(momentum_rows)
+    long_term_df, long_term_errors, long_term_count = build_long_term_scan(long_term_daily_history)
     scan_time = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
     return {
         "scan_time": scan_time,
@@ -202,6 +206,11 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         "live_prices": live_prices,
         "live_price_error": live_price_error,
         "momentum_scan_time": scan_time,
+        "lt_signals": long_term_df,
+        "lt_errors": long_term_errors,
+        "lt_scan_count": long_term_count,
+        "lt_scan_time": scan_time,
+        "lt_entry_mode": "Existing EMA21",
         "trade_radar_scan_time": scan_time,
         "trade_radar_stocks_count": total,
     }
