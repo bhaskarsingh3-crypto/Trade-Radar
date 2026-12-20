@@ -145,7 +145,10 @@ def build_long_term_scan(daily_history, entry_mode="Existing EMA21", total_count
         try:
             if daily is None or len(daily) < 300:
                 raise ValueError("Insufficient daily history")
-            weekly_all, _current_all = _weekly_bars(daily)
+            completed_daily = _completed_daily(daily)
+            if len(completed_daily) < 300:
+                raise ValueError("Insufficient completed daily history")
+            weekly_all, _current_all = _weekly_bars(completed_daily)
             if len(weekly_all) >= 27:
                 c_all = weekly_all["close"]
                 universe_returns.append({
@@ -153,7 +156,7 @@ def build_long_term_scan(daily_history, entry_mode="Existing EMA21", total_count
                     "13W Return %": (float(c_all.iloc[-1]) / float(c_all.iloc[-14]) - 1) * 100,
                     "26W Return %": (float(c_all.iloc[-1]) / float(c_all.iloc[-27]) - 1) * 100,
                 })
-            signal, error = _signal_for_symbol(symbol, daily, entry_mode=entry_mode)
+            signal, error = _signal_for_symbol(symbol, completed_daily, entry_mode=entry_mode)
             if signal:
                 rows.append(signal)
             if error:
