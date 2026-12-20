@@ -45,12 +45,12 @@ st.markdown(
 with st.container(border=True):
     st.subheader("One scan. Three independent strategies.")
     st.write(
-        "Run the combined scan to refresh all three research engines using shared "
+        "Run one combined scan to refresh Trade Radar, Flat Base, Momentum and Long-Term Tracker using shared "
         "historical data. Each scanner keeps its own existing calculations and rules."
     )
     left, right = st.columns([2, 1])
     with left:
-        st.caption("Nifty 200 coverage · Current F&O universe for Momentum · Completed candles")
+        st.caption("Nifty 200 coverage · F&O universe for Momentum · Weekly EMA21 long-term scan · Completed candles")
     with right:
         st.caption("Research only · No automatic orders")
     if st.button("🚀  Run Scan All", type="primary", use_container_width=True):
