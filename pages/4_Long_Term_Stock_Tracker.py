@@ -11,6 +11,7 @@ from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from ui_theme import apply_dashboard_theme
 from long_term_entry_filters import quality_entry_metrics
+from long_term_engine import build_long_term_scan
 
 IST = ZoneInfo("Asia/Kolkata")
 HISTORY_DAYS = 1900
@@ -22,6 +23,9 @@ st.set_page_config(page_title="Long-Term Stock Tracker", page_icon="📈", layou
 apply_dashboard_theme()
 st.title("📈 Long-Term Stock Tracker")
 st.caption("Weekly EMA21 reclaim · Fresh BUY signals · Manually recorded long-term holdings · No automatic orders")
+if isinstance(st.session_state.get("lt_signals"), pd.DataFrame) and st.session_state.get("lt_scan_time"):
+    st.info("Long-Term results from the latest Scan All are loaded. Run a separate scan only if you want an independent refresh.")
+
 
 with st.expander("Strategy rules and important timing", expanded=False):
     st.markdown(
