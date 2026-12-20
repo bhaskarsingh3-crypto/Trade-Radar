@@ -271,35 +271,42 @@ def holding_review(holdings, kite):
 
 st.subheader("1. Fresh BUY signals")
 st.write("A new signal appears only when the latest completed weekly candle confirms the EMA21 reclaim. All qualifying stocks are displayed; ranking never caps the list.")
-entry_mode = st.radio(
-    "Entry strategy",
-    ["Research: EMA21 rising only", "Existing EMA21", "Research: EMA21 + candle + volume"],
-    index=0,
-    horizontal=True,
-    help=("EMA21 rising only requires the weekly EMA21 to be higher than four weeks earlier. "
-          "The stricter research mode additionally requires the confirmation candle to close "
-          "in its top 20% and volume to be at least 1.2× the prior 20 completed weeks' average. "
-          "Both research modes are experimental and are not the default.")
+has_scan_all_long_term = (
+    isinstance(st.session_state.get("lt_signals"), pd.DataFrame)
+    and bool(st.session_state.get("lt_scan_time"))
+    and st.session_state.get("combined_scan_complete")
 )
-if entry_mode.startswith("Research:"):
-    st.warning("Experimental research mode. It may reduce signals or miss valid long-term winners. Existing exit rules are unchanged.")
-if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
-    kite, profile = connect_zerodha()
-    if kite is None:
-        st.error("Zerodha is not connected or the access token has expired. Reconnect from Trade Radar.")
-    else:
-        p = st.progress(0)
-        s = st.empty()
-        try:
-            signals, errors, total = scan_universe(kite, p.progress, s, entry_mode=entry_mode)
-            st.session_state["lt_entry_mode"] = entry_mode
-            st.session_state["lt_signals"] = signals
-            st.session_state["lt_errors"] = errors
-            st.session_state["lt_scan_count"] = total
-            st.session_state["lt_scan_time"] = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
-            s.success(f"Completed weekly EMA21 scan: {total} stocks checked; {len(signals)} fresh BUY signals.")
-        except Exception as exc:
-            st.error(f"Scan failed: {exc}")
+if has_scan_all_long_term:
+    entry_mode = st.session_state.get("lt_entry_mode", "Existing EMA21")
+    st.caption(f"Using Long-Term results from Scan All · Entry strategy: {entry_mode}")
+    st.info("No separate Long-Term scan is required. Run Scan All from Daily Overview to refresh all three scanner workspaces together.")
+else:
+    entry_mode = st.radio(
+        "Entry strategy",
+        ["Existing EMA21", "Research: EMA21 rising only", "Research: EMA21 + candle + volume"],
+        index=0,
+        horizontal=True,
+        help=("Existing EMA21 is the current default. Research modes are experimental and can reduce signals.")
+    )
+    if entry_mode.startswith("Research:"):
+        st.warning("Experimental research mode. It may reduce signals or miss valid long-term winners. Existing exit rules are unchanged.")
+    if st.button("Run Long-Term Scan", type="primary", use_container_width=True):
+        kite, profile = connect_zerodha()
+        if kite is None:
+            st.error("Zerodha is not connected or the access token has expired. Reconnect from Trade Radar.")
+        else:
+            p = st.progress(0)
+            s = st.empty()
+            try:
+                signals, errors, total = scan_universe(kite, p.progress, s, entry_mode=entry_mode)
+                st.session_state["lt_entry_mode"] = entry_mode
+                st.session_state["lt_signals"] = signals
+                st.session_state["lt_errors"] = errors
+                st.session_state["lt_scan_count"] = total
+                st.session_state["lt_scan_time"] = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
+                s.success(f"Completed weekly EMA21 scan: {total} stocks checked; {len(signals)} fresh BUY signals.")
+            except Exception as exc:
+                st.error(f"Scan failed: {exc}")
 
 signals = st.session_state.get("lt_signals", pd.DataFrame())
 if isinstance(signals, pd.DataFrame) and not signals.empty:
