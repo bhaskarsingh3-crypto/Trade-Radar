@@ -212,7 +212,7 @@ def scan_universe(kite, progress, status, entry_mode="Existing EMA21", universe=
         for horizon in ["13W", "26W"]:
             col = horizon + " Return %"
             median = pd.to_numeric(universe_df[col], errors="coerce").median() if not universe_df.empty else 0.0
-            df[horizon + " Excess vs Nifty200 Median %"] = pd.to_numeric(df[col], errors="coerce") - median
+            df[horizon + f" Excess vs {universe} Median %"] = pd.to_numeric(df[col], errors="coerce") - median
         df["Relative Strength Score"] = (
             df[f"13W Excess vs {universe} Median %"].rank(pct=True).fillna(0.5) * 50
             + df[f"26W Excess vs {universe} Median %"].rank(pct=True).fillna(0.5) * 50
