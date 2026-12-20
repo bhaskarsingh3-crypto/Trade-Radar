@@ -16,8 +16,29 @@ if st.query_params.get("request_token"):
     )
 apply_dashboard_theme()
 
-st.title("📊 Daily Overview")
-st.caption("Your daily market dashboard · Trade Radar · Flat Base · Momentum Monitor")
+st.markdown(
+    """
+    <div style="padding:22px 24px;margin:4px 0 18px 0;
+                border:1px solid #29415E;border-radius:18px;
+                background:linear-gradient(120deg,#14263D 0%,#102033 58%,#123B43 100%);
+                box-shadow:0 10px 28px rgba(0,0,0,.18);">
+      <div style="font-size:12px;letter-spacing:1.8px;font-weight:750;
+                  color:#66D9C8;margin-bottom:8px;">MARKET WORKSPACE · INDIA</div>
+      <div style="font-size:clamp(26px,3.2vw,36px);line-height:1.15;
+                  font-weight:850;color:#F3F7FC;margin-bottom:8px;">Daily Market Overview</div>
+      <div style="font-size:14px;color:#B8C8DC;line-height:1.6;">
+        One workspace for swing setups, flat-base breakouts, momentum leaders and long-term entries.
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:15px;">
+        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">TRADE RADAR</span>
+        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">FLAT BASE</span>
+        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">MOMENTUM</span>
+        <span style="padding:6px 10px;border-radius:20px;background:#27364A;color:#D0D9E6;font-size:11px;font-weight:700;">NO AUTOMATIC ORDERS</span>
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 with st.container(border=True):
     st.subheader("One scan. Three independent strategies.")
@@ -88,7 +109,7 @@ momentum_weak = int(momentum_counts.get("TREND WEAKENING", 0))
 
 st.divider()
 st.subheader("Latest scan snapshot")
-st.caption("A quick view of the most recent results available in this Streamlit session.")
+st.caption("Results shown here are from the latest completed scan in this session. A dash means no result is currently loaded.")
 
 c1, c2, c3, c4 = st.columns(4)
 with c1:
@@ -100,7 +121,8 @@ with c3:
 with c4:
     st.metric("Momentum leaders", momentum_leaders if isinstance(momentum_df, pd.DataFrame) else "—")
 
-st.subheader("Your scanners")
+st.subheader("Strategy workspaces")
+st.caption("Each scanner retains its own independent strategy and signal rules.")
 a, b, c = st.columns(3)
 
 with a:
