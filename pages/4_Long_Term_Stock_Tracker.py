@@ -318,7 +318,8 @@ else:
                 st.error(f"Scan failed: {exc}")
 
 signals = st.session_state.get("lt_signals", pd.DataFrame())
-if isinstance(signals, pd.DataFrame) and not signals.empty:
+signals_match_universe = st.session_state.get("lt_universe", selected_universe) == selected_universe
+if isinstance(signals, pd.DataFrame) and not signals.empty and signals_match_universe:
     st.success(f"{len(signals)} qualifying BUY signal(s) — all shown, ranked by strength.")
     st.caption(f"Entry strategy used: {st.session_state.get('lt_entry_mode', 'Existing EMA21')}")
     display_cols = ["Rank", "Symbol", "Entry Status", "Entry Week Open", "Current Price",
@@ -326,8 +327,10 @@ if isinstance(signals, pd.DataFrame) and not signals.empty:
                     "Confirmation Close Position %", "Confirmation Volume / Prior 20W Avg",
                     "13W Return %", "26W Return %", "Entry Extension %", "Rank Score"]
     st.dataframe(signals[[c for c in display_cols if c in signals]], use_container_width=True, hide_index=True)
-elif "lt_signals" in st.session_state:
+elif "lt_signals" in st.session_state and signals_match_universe:
     st.info("No fresh EMA21 BUY signals currently qualify. The result is intentionally empty; no quota is filled.")
+elif "lt_signals" in st.session_state:
+    st.info("The loaded results belong to a different Long-Term universe. Run Scan All or Run Long-Term Scan to refresh this selection.")
 if "lt_scan_time" in st.session_state:
     st.caption(f"Last scan: {st.session_state['lt_scan_time']} · {st.session_state.get('lt_scan_count', 0)} stocks checked")
 errors = st.session_state.get("lt_errors", pd.DataFrame())
