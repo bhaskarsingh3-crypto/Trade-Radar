@@ -12,6 +12,7 @@ from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from ui_theme import apply_dashboard_theme
 from supertrend import calculate_supertrend
+from scan_state import hydrate_scan_results, publish_scan_results
 
 
 PAGE_TITLE = "Nifty 200 Momentum Monitor"
@@ -34,6 +35,7 @@ st.set_page_config(
 )
 
 apply_dashboard_theme()
+hydrate_scan_results()
 
 st.title("🚀 Momentum Monitor")
 st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
@@ -650,6 +652,12 @@ if scan_clicked:
         st.session_state["momentum_scan_time"] = datetime.now(IST).strftime(
             "%d-%b-%Y %I:%M %p"
         )
+        publish_scan_results({
+            "momentum_daily_history": daily_history,
+            "momentum_results": ranked,
+            "momentum_errors": pd.DataFrame(errors),
+            "momentum_scan_time": st.session_state["momentum_scan_time"],
+        })
         status.success("Momentum scan completed.")
 
 if "momentum_results" in st.session_state:
