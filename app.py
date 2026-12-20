@@ -64,10 +64,17 @@ with st.container(border=True):
             progress = st.progress(0)
             status = st.empty()
             try:
+                holdings = st.session_state.get("momentum_holdings", pd.DataFrame())
+                held_symbols = (
+                    holdings["Symbol"].dropna().astype(str).str.strip().str.upper().tolist()
+                    if isinstance(holdings, pd.DataFrame) and "Symbol" in holdings.columns
+                    else []
+                )
                 results = run_all_scanners(
                     kite,
                     progress_callback=progress.progress,
-                    status_callback=status.write
+                    status_callback=status.write,
+                    held_symbols=held_symbols,
                 )
                 # Publish the completed snapshot only after all three engines finish.
                 for key, value in results.items():
