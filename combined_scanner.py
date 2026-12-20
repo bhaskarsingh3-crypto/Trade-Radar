@@ -136,7 +136,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
                 momentum_errors.append({"Symbol": symbol, "Error": message})
 
         if progress_callback:
-            progress_callback(index / total)
+            progress_callback(index / (total + len(additional_long_term_symbols)))
         if index < total:
             time.sleep(REQUEST_DELAY_SECONDS)
 
@@ -155,7 +155,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         except Exception as exc:
             long_term_scan_errors.append({"Symbol": symbol, "Error": str(exc)})
         if progress_callback:
-            progress_callback(0.80 + 0.20 * offset / max(1, len(additional_long_term_symbols)))
+            progress_callback((total + offset) / (total + len(additional_long_term_symbols)))
         if offset < len(additional_long_term_symbols):
             time.sleep(REQUEST_DELAY_SECONDS)
 
