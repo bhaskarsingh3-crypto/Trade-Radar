@@ -138,7 +138,7 @@ def _rank_signals(df):
     df["Rank Score"] = sum(df[col + " Rank"] * weight for col, _, weight in specs)
     return df.sort_values(["Rank Score", "Confirmation Strength %"], ascending=[False, False]).reset_index(drop=True)
 
-def build_long_term_scan(daily_history, entry_mode="Existing EMA21", total_count=None):
+def build_long_term_scan(daily_history, entry_mode="Existing EMA21", total_count=None, benchmark_label="Nifty 200"):
     """Build the existing weekly EMA21 scan from already-downloaded daily candles."""
     rows, errors, universe_returns = [], [], []
     for symbol, daily in daily_history.items():
@@ -169,10 +169,10 @@ def build_long_term_scan(daily_history, entry_mode="Existing EMA21", total_count
         for horizon in ["13W", "26W"]:
             col = horizon + " Return %"
             median = pd.to_numeric(universe_df[col], errors="coerce").median() if not universe_df.empty else 0.0
-            df[horizon + " Excess vs Nifty200 Median %"] = pd.to_numeric(df[col], errors="coerce") - median
+            df[horizon + f" Excess vs {benchmark_label} Median %"] = pd.to_numeric(df[col], errors="coerce") - median
         df["Relative Strength Score"] = (
-            df["13W Excess vs Nifty200 Median %"].rank(pct=True).fillna(0.5) * 50
-            + df["26W Excess vs Nifty200 Median %"].rank(pct=True).fillna(0.5) * 50
+            df[f"13W Excess vs {benchmark_label} Median %"].rank(pct=True).fillna(0.5) * 50
+            + df[f"26W Excess vs {benchmark_label} Median %"].rank(pct=True).fillna(0.5) * 50
         )
         df = _rank_signals(df)
         df.insert(0, "Rank", np.arange(1, len(df) + 1))
