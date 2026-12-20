@@ -12,6 +12,7 @@ from universe import get_nifty200_stocks
 from flat_base_quality_engine import detect_flat_base_quality
 from flat_base_ranking import build_ranked_watchlists
 from ui_theme import apply_dashboard_theme
+from scan_state import hydrate_scan_results, publish_scan_results
 
 
 # ==========================================
@@ -33,6 +34,7 @@ st.set_page_config(
 )
 
 apply_dashboard_theme()
+hydrate_scan_results()
 
 st.markdown(
     """
@@ -537,6 +539,15 @@ if scan_clicked:
                 st.session_state["flat_base_scored"] = scored
                 st.session_state["flat_base_swing"] = swing
                 st.session_state["flat_base_positional"] = positional
+
+            publish_scan_results({
+                "flat_base_results": results_df,
+                "flat_base_errors": pd.DataFrame(errors),
+                "flat_base_scan_summary": st.session_state["flat_base_scan_summary"],
+                "flat_base_scored": st.session_state.get("flat_base_scored", pd.DataFrame()),
+                "flat_base_swing": st.session_state.get("flat_base_swing", pd.DataFrame()),
+                "flat_base_positional": st.session_state.get("flat_base_positional", pd.DataFrame()),
+            })
 
     except Exception as exc:
 
