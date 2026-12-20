@@ -9,7 +9,7 @@ apply_dashboard_theme()
 hydrate_scan_results()
 
 st.title("📈 Swing & Positional Scanner")
-st.caption("Trade Radar + Flat Base · Only BUY and STRONG WATCH stocks · Original strategy rules remain independent")
+st.caption("Trade Radar + Flat Base · Only BUY and STRONG WATCH stocks · Original strategy rules remain independent")\nnav_left, nav_mid, nav_right = st.columns(3)\nnav_left.page_link("app.py", label="Daily Overview")\nnav_mid.page_link("pages/1_Swing_Positional_Scanner.py", label="Swing & Positional")\nnav_right.page_link("pages/3_Momentum_Monitor.py", label="Momentum")\nst.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term")\n
 st.info("Run Scan All from Daily Overview to refresh both strategies together. This page combines their qualifying results; it does not recalculate or change either strategy.")
 
 def _frame(key):
