@@ -38,7 +38,7 @@ apply_dashboard_theme()
 hydrate_scan_results()
 
 st.title("🚀 Momentum Monitor")
-st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
+st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")\nnav_left, nav_mid, nav_right = st.columns(3)\nnav_left.page_link("app.py", label="Daily Overview")\nnav_mid.page_link("pages/1_Swing_Positional_Scanner.py", label="Swing & Positional")\nnav_right.page_link("pages/3_Momentum_Monitor.py", label="Momentum")\nst.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term")\n
 
 with st.expander("About this scanner and its limitations", expanded=False):
     st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each weekly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. New BUY entries require a completed daily close no more than 10% above the daily 20 EMA. A completed daily close below the 200 DMA is the SELL trigger; 50 DMA weakness is REVIEW only.")
