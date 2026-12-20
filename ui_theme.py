@@ -174,12 +174,25 @@ def apply_dashboard_theme():
         [data-testid="stProgressBar"] > div > div {
             background: linear-gradient(90deg, #0F9F91, #2DD4BF);
         }
+        /* Force Streamlit alerts (especially st.info) to retain dark-theme contrast. */
         [data-testid="stAlert"] {
-            border-radius: 12px;
-            border-width: 1px;
-            background: #17263B;
+            border-radius: 12px !important;
+            border: 1px solid #344A68 !important;
+            background: #17263B !important;
+            color: #DCE7F5 !important;
         }
-        [data-testid="stAlert"] p { font-weight: 550; color: #DCE7F5; }
+        [data-testid="stAlert"] > div,
+        [data-testid="stAlert"] [data-testid="stMarkdownContainer"],
+        [data-testid="stAlert"] [data-testid="stMarkdownContainer"] p,
+        [data-testid="stAlert"] [data-testid="stMarkdownContainer"] span {
+            background: transparent !important;
+            color: #DCE7F5 !important;
+            font-weight: 550;
+        }
+        [data-testid="stAlert"] svg {
+            fill: #60A5FA !important;
+            color: #60A5FA !important;
+        }
 
         /* Keep code blocks, chart areas and embedded elements legible. */
         [data-testid="stCode"], pre, code {
