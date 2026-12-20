@@ -39,6 +39,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
     ))
     momentum_daily_history = {}
     long_term_daily_history = {}
+    long_term_scan_errors = []
     fno_symbols = set()
     fno_error = None
     try:
@@ -126,6 +127,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         except Exception as exc:
             message = str(exc)
             trade_errors.append({"Symbol": symbol, "Error": message})
+            long_term_scan_errors.append({"Symbol": symbol, "Error": message})
             trade_rows.append({"Rank Score": 0, "Stock": symbol, "Signal": "ERROR", "Entry Readiness": "ERROR", "Rank Explanation": message})
             flat_errors.append({"Symbol": symbol, "Error": message})
             if symbol in fno_symbols and not fno_error:
@@ -180,7 +182,9 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         flat_scored = flat_swing = flat_positional = pd.DataFrame()
 
     momentum_df = build_momentum_ranking(momentum_rows)
-    long_term_df, long_term_errors, long_term_count = build_long_term_scan(long_term_daily_history)
+    long_term_df, long_term_errors, long_term_count = build_long_term_scan(long_term_daily_history, total_count=total)
+    if long_term_scan_errors:
+        long_term_errors = pd.concat([long_term_errors, pd.DataFrame(long_term_scan_errors)], ignore_index=True)
     scan_time = datetime.now(IST).strftime("%d-%b-%Y %I:%M %p")
     return {
         "scan_time": scan_time,
