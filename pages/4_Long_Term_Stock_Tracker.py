@@ -22,7 +22,7 @@ HOLDINGS_COLUMNS = ["Symbol", "Purchase Date", "Purchase Price", "Quantity"]
 st.set_page_config(page_title="Long-Term Stock Tracker", page_icon="📈", layout="wide")
 apply_dashboard_theme()
 st.title("📈 Long-Term Stock Tracker")
-st.caption("Weekly EMA21 reclaim · Fresh BUY signals · Manually recorded long-term holdings · No automatic orders")
+st.caption("Weekly EMA21 reclaim · Fresh BUY signals · Manually recorded long-term holdings · No automatic orders")\nnav_left, nav_mid, nav_right = st.columns(3)\nnav_left.page_link("app.py", label="Daily Overview")\nnav_mid.page_link("pages/1_Swing_Positional_Scanner.py", label="Swing & Positional")\nnav_right.page_link("pages/3_Momentum_Monitor.py", label="Momentum")\nst.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term")\n
 if isinstance(st.session_state.get("lt_signals"), pd.DataFrame) and st.session_state.get("lt_scan_time"):
     st.info("Long-Term results from the latest Scan All are loaded. Run a separate scan only if you want an independent refresh.")
 
