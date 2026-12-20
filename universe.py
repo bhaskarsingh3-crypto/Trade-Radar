@@ -134,3 +134,28 @@ def get_nifty200_stocks():
         "Unable to load Nifty 200 from all sources:\n"
         + "\n".join(errors)
     )
+
+
+# Official Nifty 500 constituents; kept separate from the Nifty 200 loader.
+def get_nifty500_stocks():
+    url = "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"
+    headers = {"User-Agent": "Mozilla/5.0", "Accept": "text/csv,text/plain,*/*", "Referer": "https://www.niftyindices.com/"}
+    response = requests.get(url, headers=headers, timeout=30)
+    response.raise_for_status()
+    df = pd.read_csv(StringIO(response.text))
+    col = next((c for c in df.columns if str(c).strip().lower() == "symbol"), None)
+    if col is None:
+        raise ValueError("Nifty 500 constituent CSV has no Symbol column")
+    symbols = list(dict.fromkeys(str(v).strip().upper() for v in df[col].dropna() if str(v).strip()))
+    if len(symbols) < 450:
+        raise ValueError(f"Insufficient Nifty 500 constituents: {len(symbols)}")
+    return symbols
+
+
+def get_long_term_stocks(universe="Nifty 500"):
+    choice = str(universe).strip().upper()
+    if choice == "NIFTY 200":
+        return get_nifty200_stocks()
+    if choice == "NIFTY 500":
+        return get_nifty500_stocks()
+    raise ValueError(f"Unsupported Long-Term universe: {universe}")

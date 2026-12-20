@@ -48,9 +48,10 @@ with st.container(border=True):
         "Run one combined scan to refresh Trade Radar, Flat Base, Momentum and Long-Term Tracker using shared "
         "historical data. Each scanner keeps its own existing calculations and rules."
     )
+    long_term_universe = st.selectbox("Long-Term stock universe", ["Nifty 500", "Nifty 200"], index=0, help="Only Long-Term changes. Swing & Positional stays Nifty 200; Momentum stays F&O.")
     left, right = st.columns([2, 1])
     with left:
-        st.caption("Nifty 200 coverage · F&O universe for Momentum · Weekly EMA21 long-term scan · Completed candles")
+        st.caption(f"Swing & Positional: Nifty 200 · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
     with right:
         st.caption("Research only · No automatic orders")
     if st.button("🚀  Run Scan All", type="primary", use_container_width=True):
@@ -75,6 +76,7 @@ with st.container(border=True):
                     progress_callback=progress.progress,
                     status_callback=status.write,
                     held_symbols=held_symbols,
+                    long_term_universe=long_term_universe,
                 )
                 # Publish the completed snapshot only after all three engines finish.
                 for key, value in results.items():
@@ -82,7 +84,7 @@ with st.container(border=True):
                 st.session_state["combined_scan_complete"] = True
                 publish_scan_results({**results, "combined_scan_complete": True})
                 status.success(
-                    f"All scanners completed for {results['stocks_count']} Nifty 200 stocks."
+                    f"Scan All completed · Swing & Positional: {results['stocks_count']} Nifty 200 stocks · Long-Term: {results.get('lt_scan_count', 0)} {results.get('lt_universe', long_term_universe)} stocks."
                 )
                 st.rerun()
             except Exception as exc:
@@ -209,9 +211,9 @@ if st.session_state.get("combined_scan_complete"):
 
 with st.expander("How the combined scan works"):
     st.write(
-        "The combined scan reuses one 1900-calendar-day download per Nifty 200 stock. "
+        "The combined scan reuses one 1900-calendar-day download per Nifty 200 stock, then downloads any additional Long-Term-only constituents for Nifty 500. "
         "Trade Radar receives only its original 400-calendar-day window; Flat Base and "
-        "Momentum receive their original 1900-day window. Current F&O eligibility is "
+        "Momentum receive their original 1900-day window. Long-Term can independently use Nifty 200 or Nifty 500. Current F&O eligibility is "
         "checked from Zerodha's NFO instrument master."
     )
     st.caption(

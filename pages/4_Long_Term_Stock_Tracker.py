@@ -8,7 +8,7 @@ import streamlit as st
 
 from zerodha_data import connect_zerodha, get_historical_data
 from instruments import get_instrument_token
-from universe import get_nifty200_stocks
+from universe import get_long_term_stocks
 from ui_theme import apply_dashboard_theme
 from long_term_entry_filters import quality_entry_metrics
 from long_term_engine import build_long_term_scan
@@ -172,8 +172,8 @@ def _rank_signals(df):
     df["Rank Score"] = sum(df[col + " Rank"] * weight for col, _, weight in specs)
     return df.sort_values(["Rank Score", "Confirmation Strength %"], ascending=[False, False]).reset_index(drop=True)
 
-def scan_universe(kite, progress, status, entry_mode="Existing EMA21"):
-    symbols = get_nifty200_stocks()
+def scan_universe(kite, progress, status, entry_mode="Existing EMA21", universe="Nifty 500"):
+    symbols = get_long_term_stocks(universe)
     rows, errors, universe_returns = [], [], []
     for idx, symbol in enumerate(symbols, 1):
         status.write(f"Scanning weekly EMA21 setup: {symbol} ({idx}/{len(symbols)})")
@@ -206,16 +206,16 @@ def scan_universe(kite, progress, status, entry_mode="Existing EMA21"):
             time.sleep(REQUEST_DELAY_SECONDS)
     df = pd.DataFrame(rows)
     if not df.empty:
-        # Relative strength is measured against the cross-sectional Nifty 200 median,
+        # Relative strength is measured against the selected universe median,
         # avoiding a dependency on an unavailable benchmark feed.
         universe_df = pd.DataFrame(universe_returns)
         for horizon in ["13W", "26W"]:
             col = horizon + " Return %"
             median = pd.to_numeric(universe_df[col], errors="coerce").median() if not universe_df.empty else 0.0
-            df[horizon + " Excess vs Nifty200 Median %"] = pd.to_numeric(df[col], errors="coerce") - median
+            df[horizon + f" Excess vs {universe} Median %"] = pd.to_numeric(df[col], errors="coerce") - median
         df["Relative Strength Score"] = (
-            df["13W Excess vs Nifty200 Median %"].rank(pct=True).fillna(0.5) * 50
-            + df["26W Excess vs Nifty200 Median %"].rank(pct=True).fillna(0.5) * 50
+            df[f"13W Excess vs {universe} Median %"].rank(pct=True).fillna(0.5) * 50
+            + df[f"26W Excess vs {universe} Median %"].rank(pct=True).fillna(0.5) * 50
         )
         df = _rank_signals(df)
         df.insert(0, "Rank", np.arange(1, len(df) + 1))
@@ -272,15 +272,22 @@ def holding_review(holdings, kite):
 
 st.subheader("1. Fresh BUY signals")
 st.write("A new signal appears only when the latest completed weekly candle confirms the EMA21 reclaim. All qualifying stocks are displayed; ranking never caps the list.")
+selected_universe = st.selectbox(
+    "Long-Term universe",
+    ["Nifty 500", "Nifty 200"],
+    index=0 if st.session_state.get("lt_universe", "Nifty 500") == "Nifty 500" else 1,
+    help="This selection affects only Long-Term. Swing & Positional remains Nifty 200 and Momentum remains F&O."
+)
 has_scan_all_long_term = (
     isinstance(st.session_state.get("lt_signals"), pd.DataFrame)
     and bool(st.session_state.get("lt_scan_time"))
     and st.session_state.get("combined_scan_complete")
+    and st.session_state.get("lt_universe", "Nifty 200") == selected_universe
 )
 if has_scan_all_long_term:
     entry_mode = st.session_state.get("lt_entry_mode", "Existing EMA21")
-    st.caption(f"Using Long-Term results from Scan All · Entry strategy: {entry_mode}")
-    st.info("No separate Long-Term scan is required. Run Scan All from Daily Overview to refresh all three scanner workspaces together.")
+    st.caption(f"Using Scan All results · Universe: {selected_universe} · Entry strategy: {entry_mode}")
+    st.info("These results match the selected Long-Term universe. Run Scan All from Daily Overview to refresh all scanners.")
 else:
     entry_mode = st.radio(
         "Entry strategy",
@@ -299,8 +306,9 @@ else:
             p = st.progress(0)
             s = st.empty()
             try:
-                signals, errors, total = scan_universe(kite, p.progress, s, entry_mode=entry_mode)
+                signals, errors, total = scan_universe(kite, p.progress, s, entry_mode=entry_mode, universe=selected_universe)
                 st.session_state["lt_entry_mode"] = entry_mode
+                st.session_state["lt_universe"] = selected_universe
                 st.session_state["lt_signals"] = signals
                 st.session_state["lt_errors"] = errors
                 st.session_state["lt_scan_count"] = total
@@ -310,7 +318,8 @@ else:
                 st.error(f"Scan failed: {exc}")
 
 signals = st.session_state.get("lt_signals", pd.DataFrame())
-if isinstance(signals, pd.DataFrame) and not signals.empty:
+signals_match_universe = st.session_state.get("lt_universe", selected_universe) == selected_universe
+if isinstance(signals, pd.DataFrame) and not signals.empty and signals_match_universe:
     st.success(f"{len(signals)} qualifying BUY signal(s) — all shown, ranked by strength.")
     st.caption(f"Entry strategy used: {st.session_state.get('lt_entry_mode', 'Existing EMA21')}")
     display_cols = ["Rank", "Symbol", "Entry Status", "Entry Week Open", "Current Price",
@@ -318,8 +327,10 @@ if isinstance(signals, pd.DataFrame) and not signals.empty:
                     "Confirmation Close Position %", "Confirmation Volume / Prior 20W Avg",
                     "13W Return %", "26W Return %", "Entry Extension %", "Rank Score"]
     st.dataframe(signals[[c for c in display_cols if c in signals]], use_container_width=True, hide_index=True)
-elif "lt_signals" in st.session_state:
+elif "lt_signals" in st.session_state and signals_match_universe:
     st.info("No fresh EMA21 BUY signals currently qualify. The result is intentionally empty; no quota is filled.")
+elif "lt_signals" in st.session_state:
+    st.info("The loaded results belong to a different Long-Term universe. Run Scan All or Run Long-Term Scan to refresh this selection.")
 if "lt_scan_time" in st.session_state:
     st.caption(f"Last scan: {st.session_state['lt_scan_time']} · {st.session_state.get('lt_scan_count', 0)} stocks checked")
 errors = st.session_state.get("lt_errors", pd.DataFrame())

@@ -149,6 +149,7 @@ def test_scan_all_includes_out_of_universe_holdings_history_without_ranking_them
             return [{"name": "AAA", "instrument_type": "FUT"}]
 
     monkeypatch.setattr(scanner, "get_nifty200_stocks", lambda: symbols)
+    monkeypatch.setattr(scanner, "get_long_term_stocks", lambda universe: symbols)
     monkeypatch.setattr(scanner, "get_instrument_token", lambda kite, symbol: f"token-{symbol}")
 
     def fake_history(kite, token, interval, days, symbol):
