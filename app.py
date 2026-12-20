@@ -112,10 +112,12 @@ trade_errors = int((trade_df.get("Signal", pd.Series(dtype=str)) == "ERROR").sum
 flat_total = safe_len(flat_swing) + safe_len(flat_positional)
 flat_errors = flat_summary.get("errors", 0) if isinstance(flat_summary, dict) else 0
 momentum_counts = momentum_df.get("Status", pd.Series(dtype=str)).value_counts() if isinstance(momentum_df, pd.DataFrame) else pd.Series(dtype=int)
-momentum_ready = int(momentum_counts.get("READY TO BUY", 0))
-momentum_near = int(momentum_counts.get("NEAR BUY", 0))
-momentum_leaders = int(momentum_counts.get("STRONGEST MOMENTUM", 0))
-momentum_weak = int(momentum_counts.get("TREND WEAKENING", 0))
+# Canonical Momentum Monitor statuses are BUY / RISING LEADER.
+momentum_ready = int(momentum_counts.get("BUY", 0))
+momentum_near = 0
+momentum_leaders = int(momentum_counts.get("RISING LEADER", 0))
+momentum_weak = 0
+live_price_error = st.session_state.get("live_price_error")
 
 st.divider()
 st.subheader("Latest scan snapshot")
@@ -147,6 +149,12 @@ with st.container(border=True):
         st.markdown("**MOMENTUM**")
         st.write("Loaded" if isinstance(momentum_df, pd.DataFrame) and momentum_time else "Not scanned in this session")
         st.caption(f"Last scan: {momentum_time or '—'}")
+
+if live_price_error:
+    st.warning(
+        "Live CMP could not be refreshed. Technical scanner results are still available; "
+        f"check the quote connection before relying on displayed market prices. Details: {live_price_error}"
+    )
 
 st.info(
     "Market index quotes and advance/decline breadth are not currently supplied to this overview. "
