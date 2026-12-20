@@ -34,8 +34,31 @@ st.set_page_config(
 
 apply_dashboard_theme()
 
-st.title("📊 Flat Base")
-st.caption("Swing & Positional · Long-base consolidation and breakout research")
+st.markdown(
+    """
+    <div style="padding:20px 22px;margin:4px 0 18px 0;
+                border:1px solid #29415E;border-radius:18px;
+                background:linear-gradient(120deg,#14263D 0%,#102033 58%,#123B43 100%);
+                box-shadow:0 10px 28px rgba(0,0,0,.18);">
+      <div style="font-size:12px;letter-spacing:1.7px;font-weight:750;
+                  color:#66D9C8;margin-bottom:7px;">BASE &amp; BREAKOUT SCANNER</div>
+      <div style="font-size:clamp(25px,3vw,34px);line-height:1.15;
+                  font-weight:850;color:#F3F7FC;margin-bottom:8px;">Flat Base</div>
+      <div style="font-size:14px;color:#B8C8DC;line-height:1.55;">
+        Swing &amp; positional setups · Consolidation quality · Breakout confirmation
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:15px;">
+        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;
+                     color:#8DE6D9;font-size:11px;font-weight:700;">20–100 WEEK BASES</span>
+        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;
+                     color:#8DE6D9;font-size:11px;font-weight:700;">VOLUME CONFIRMATION</span>
+        <span style="padding:6px 10px;border-radius:20px;background:#27364A;
+                     color:#D0D9E6;font-size:11px;font-weight:700;">NO AUTOMATIC ORDERS</span>
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 with st.expander("About this scanner", expanded=False):
     st.write("Research scanner only. No automatic order placement. BUY and STRONG WATCH are rule-based classifications, not guaranteed probabilities of profit.")
@@ -176,60 +199,73 @@ def display_opportunity_card(row):
     action = str(get_value(row, "Action", ""))
     score = safe_number(get_value(row, "Setup Score"))
     duration = get_value(row, "Base Duration Weeks", "N/A")
-
-    reason = get_value(
-        row,
-        "Reason",
-        get_value(row, "Classification Reason", "")
-    )
+    reason = get_value(row, "Reason", get_value(row, "Classification Reason", ""))
 
     entry = get_value(row, "Entry Price")
     stop = get_value(row, "Stop Loss")
     target1 = get_value(row, "T1")
     target2 = get_value(row, "T2")
-
     rr1 = get_value(row, "T1 RR")
     rr2 = get_value(row, "T2 RR")
 
     with st.container(border=True):
-
-        top_left, top_right = st.columns([2, 1])
-
-        with top_left:
-            st.markdown(f"### {symbol}")
-            st.caption(f"{duration}-week base")
-
-        with top_right:
-            if action == "BUY":
+        left, right = st.columns([2, 1])
+        with left:
+            st.markdown(
+                f"<div style='font-size:23px;font-weight:850;color:#F1F5FB'>{symbol}</div>"
+                f"<div style='font-size:12px;color:#9FB0C7;margin-top:3px'>{duration}-week base</div>",
+                unsafe_allow_html=True
+            )
+        with right:
+            if action.upper() == "BUY":
                 st.success("BUY")
             else:
                 st.info("STRONG WATCH")
 
         if score is not None:
-            st.metric("Setup quality score", f"{score:.0f}/100")
-
-        if reason:
+            score_col, reason_col = st.columns([1, 2])
+            with score_col:
+                st.metric("Setup quality", f"{score:.0f}/100")
+                st.progress(max(0.0, min(1.0, score / 100)))
+            with reason_col:
+                st.markdown("**SETUP STATUS**")
+                st.write(reason if reason else "Base setup detected")
+        elif reason:
             st.caption(str(reason))
 
         st.divider()
+        entry_col, stop_col = st.columns(2)
+        entry_col.metric("Entry / Trigger", format_price(entry))
+        stop_col.metric("Stop loss", format_price(stop))
 
-        p1, p2 = st.columns(2)
+        st.markdown(
+            "<div style='font-size:12px;font-weight:800;letter-spacing:1px;"
+            "color:#2DD4BF;margin:12px 0 7px 0'>PROFIT TARGETS</div>",
+            unsafe_allow_html=True
+        )
+        t1_col, t2_col = st.columns(2)
+        t1_col.markdown(
+            f"<div style='background:#102B2C;border:1px solid #1B5A55;"
+            f"border-radius:12px;padding:12px'>"
+            f"<div style='font-size:11px;color:#83D9C9;font-weight:750'>TARGET 1</div>"
+            f"<div style='font-size:21px;font-weight:850;color:#5EEAD4;margin:4px 0'>"
+            f"{format_price(target1)}</div>"
+            f"<div style='font-size:12px;color:#B4C9D0'>Reward / Risk: {format_ratio(rr1)}</div>"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+        t2_col.markdown(
+            f"<div style='background:#142A35;border:1px solid #28536A;"
+            f"border-radius:12px;padding:12px'>"
+            f"<div style='font-size:11px;color:#8CC8E8;font-weight:750'>TARGET 2</div>"
+            f"<div style='font-size:21px;font-weight:850;color:#7DD3FC;margin:4px 0'>"
+            f"{format_price(target2)}</div>"
+            f"<div style='font-size:12px;color:#B4C9D0'>Reward / Risk: {format_ratio(rr2)}</div>"
+            f"</div>",
+            unsafe_allow_html=True
+        )
 
-        p1.metric("Entry / Trigger", format_price(entry))
-        p2.metric("Stop Loss", format_price(stop))
-
-        p3, p4 = st.columns(2)
-
-        p3.metric("Target 1", format_price(target1))
-        p4.metric("Target 2", format_price(target2))
-
-        p5, p6 = st.columns(2)
-
-        p5.metric("T1 Reward / Risk", format_ratio(rr1))
-        p6.metric("T2 Reward / Risk", format_ratio(rr2))
-
-        with st.expander("Base quality and confirmation details"):
-
+        with st.expander("Base quality & confirmation details"):
             fields = [
                 ("Breakout Status", "Breakout Status"),
                 ("Weekly Trend", "Weekly Trend Confirmed"),
@@ -244,35 +280,20 @@ def display_opportunity_card(row):
                 ("Base Low", "Base Low"),
                 ("ATR14", "Daily ATR14"),
             ]
-
             for label, key in fields:
-
                 value = get_value(row, key)
-
                 if value is None:
                     continue
-
                 if isinstance(value, float) and pd.isna(value):
                     continue
-
                 if key == "Weekly Trend Confirmed":
                     value = "Confirmed" if bool(value) else "Not confirmed"
-
                 elif key == "Daily Volume Ratio":
                     value = f"{safe_number(value, 0):.2f}x"
-
                 elif key.endswith("%"):
                     value = format_percent(value)
-
-                elif key in [
-                    "Daily Close",
-                    "Daily EMA20",
-                    "Base High",
-                    "Base Low",
-                    "Daily ATR14"
-                ]:
+                elif key in ["Daily Close", "Daily EMA20", "Base High", "Base Low", "Daily ATR14"]:
                     value = format_price(value)
-
                 st.write(f"**{label}:** {value}")
 
 
