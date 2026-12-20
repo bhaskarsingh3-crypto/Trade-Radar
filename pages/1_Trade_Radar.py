@@ -1410,204 +1410,114 @@ if results_df is not None:
             st.info("No stocks found in this category.")
 
         for _, row in filtered_opportunity_df.iterrows():
-
             with st.container(border=True):
-
-                stock = row.get("Stock", "—")
+                stock = str(row.get("Stock", "—"))
                 category = str(row.get("Dashboard Category", "—"))
-                setup = row.get("Setup Type", "—")
+                setup = str(row.get("Setup Type", "—"))
+                score = pd.to_numeric(row.get("Opportunity Priority Score"), errors="coerce")
+                score_value = 0 if pd.isna(score) else max(0, min(100, float(score)))
 
-                score = pd.to_numeric(
-                    row.get("Opportunity Priority Score"),
-                    errors="coerce"
-                )
+                live_cmp = row.get("Live CMP")
+                display_price = card_value(live_cmp, prefix="₹") if pd.notna(live_cmp) else card_value(row.get("Price"), prefix="₹")
+                price_note = "Live market price" if pd.notna(live_cmp) else "Completed candle close · live CMP unavailable"
 
-                score_value = (
-                    0 if pd.isna(score)
-                    else max(0, min(100, float(score)))
-                )
-                st.markdown(f"### {stock}")
-
-                badge_color = "gray"
-                if category == "BUY NOW":
-                    badge_color = "green"
-                elif category == "STRONG WATCH":
-                    badge_color = "orange"
-                elif category == "EMA20 SUPPORT TEST":
-                    badge_color = "blue"
-                elif category == "BREAKOUT RETEST":
-                    badge_color = "violet"
-                elif category == "WAIT / AVOID":
-                    badge_color = "red"
-
-                st.badge(category, color=badge_color)
-                st.caption(f"Setup: {setup}")
+                badge_color = {
+                    "BUY NOW": "green",
+                    "STRONG WATCH": "orange",
+                    "EMA20 SUPPORT TEST": "blue",
+                    "BREAKOUT RETEST": "violet",
+                    "WAIT / AVOID": "red",
+                }.get(category, "gray")
+                score_label, score_color = "WEAK", "red"
+                if score_value >= 80:
+                    score_label, score_color = "EXCELLENT", "green"
+                elif score_value >= 65:
+                    score_label, score_color = "GOOD", "blue"
+                elif score_value >= 50:
+                    score_label, score_color = "MODERATE", "orange"
 
                 st.markdown(
                     f"""
-                    <div style="
-                        display:flex;
-                        justify-content:space-between;
-                        align-items:center;
-                        margin-top:8px;
-                    ">
-                        <span style="color:#526782;font-size:13px;">
-                            OPPORTUNITY SCORE
-                        </span>
-                        <span style="
-                            color:#087F68;
-                            font-size:22px;
-                            font-weight:800;
-                        ">{score_value:.0f}/100</span>
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+                      <div>
+                        <div style="font-size:23px;font-weight:850;letter-spacing:-.5px;color:#F1F5FB;">{stock}</div>
+                        <div style="font-size:12px;color:#9FB0C7;margin-top:3px;">{setup}</div>
+                      </div>
+                      <div style="text-align:right;">
+                        <div style="font-size:11px;color:#9FB0C7;font-weight:700;letter-spacing:.8px;">CURRENT PRICE</div>
+                        <div style="font-size:23px;font-weight:800;color:#F3F7FC;">{display_price}</div>
+                        <div style="font-size:10px;color:#91A3BB;">{price_note}</div>
+                      </div>
                     </div>
                     """,
                     unsafe_allow_html=True
                 )
-                score_label = "WEAK"
-                score_color = "red"
+                st.badge(category, color=badge_color)
 
-                if score_value >= 80:
-                    score_label = "EXCELLENT"
-                    score_color = "green"
-                elif score_value >= 65:
-                    score_label = "GOOD"
-                    score_color = "blue"
-                elif score_value >= 50:
-                    score_label = "MODERATE"
-                    score_color = "orange"
-
-                st.badge(score_label, color=score_color)
-
-                st.progress(score_value / 100)
-
-                col1, col2 = st.columns(2)
-
-                
-                with col1:
-                    st.markdown("**LIVE CMP**")
-                    live_cmp = row.get("Live CMP")
-
-                    if pd.notna(live_cmp):
-                        st.markdown(
-                            f"### {card_value(live_cmp, prefix='₹')}"
-                        )
-                    else:
-                        st.markdown(
-                            f"### {card_value(row.get('Price'), prefix='₹')}"
-                        )
-                        st.caption("Live CMP unavailable — showing candle close")
-
-                    st.caption(
-                        f"Completed candle close: "
-                        f"{card_value(row.get('Price'), prefix='₹')}"
-                    )
-
-                    st.markdown("**ENTRY TRIGGER**")
-
-                    st.markdown(
-                        f"<span style='color:#2563EB;font-size:22px;"
-                        f"font-weight:800;'>"
-                        f"{card_value(row.get('Entry Trigger'), prefix='₹')}"
-                        f"</span>",
-                        unsafe_allow_html=True
-                    )
-
-                with col2:
-                    st.markdown("**STOP-LOSS**")
-                    st.markdown(
-                        f"### <span style='color:#DC2626'>"
-                        f"{card_value(row.get('Stop-Loss'), prefix='₹')}"
-                        f"</span>",
-                        unsafe_allow_html=True
-                    )
-
-                    st.markdown("**QUANTITY**")
-                    st.markdown(
-                        f"### {card_value(row.get('Quantity'), decimals=0)} shares"
-                    )
+                score_col, readiness_col = st.columns([1, 2])
+                with score_col:
+                    st.metric("Opportunity score", f"{score_value:.0f}/100")
+                    st.badge(score_label, color=score_color)
+                    st.progress(score_value / 100)
+                with readiness_col:
+                    st.markdown("**ENTRY READINESS**")
+                    st.write(row.get("Entry Readiness", "—"))
+                    st.caption(f"Signal: {row.get('Signal', '—')} · Data date: {row.get('Data Date', '—')}")
 
                 st.divider()
+                entry_col, stop_col, qty_col = st.columns(3)
+                with entry_col:
+                    st.markdown("**ENTRY TRIGGER**")
+                    st.markdown(f"<div style='font-size:20px;font-weight:800;color:#60A5FA'>{card_value(row.get('Entry Trigger'), prefix='₹')}</div>", unsafe_allow_html=True)
+                with stop_col:
+                    st.markdown("**STOP-LOSS**")
+                    st.markdown(f"<div style='font-size:20px;font-weight:800;color:#FB7185'>{card_value(row.get('Stop-Loss'), prefix='₹')}</div>", unsafe_allow_html=True)
+                with qty_col:
+                    st.markdown("**QUANTITY**")
+                    st.markdown(f"<div style='font-size:20px;font-weight:800;color:#E7EEF8'>{card_value(row.get('Quantity'), decimals=0)}</div>", unsafe_allow_html=True)
+                    st.caption("Shares")
 
-                st.markdown(
-                    """
-                    <div style="
-                        color:#087F68;
-                        font-weight:800;
-                        font-size:15px;
-                    ">TARGET LEVELS</div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-                col1, col2 = st.columns(2)
-
-                with col1:
-                    st.markdown("**T1 TARGET**")
+                st.markdown("<div style='font-size:12px;font-weight:800;letter-spacing:1px;color:#2DD4BF;margin:12px 0 7px 0;'>PROFIT TARGETS</div>", unsafe_allow_html=True)
+                t1_col, t2_col = st.columns(2)
+                with t1_col:
                     st.markdown(
-                        f"### <span style='color:#087F68'>"
-                        f"{card_value(row.get('Dynamic T1'), prefix='₹')}"
-                        f"</span>",
+                        f"""
+                        <div style="background:#102B2C;border:1px solid #1B5A55;border-radius:12px;padding:12px;">
+                          <div style="font-size:11px;color:#83D9C9;font-weight:750;">TARGET 1</div>
+                          <div style="font-size:22px;font-weight:850;color:#5EEAD4;margin:3px 0;">{card_value(row.get('Dynamic T1'), prefix='₹')}</div>
+                          <div style="font-size:12px;color:#B4C9D0;">Upside {card_value(row.get('T1 Upside %'), suffix='%')} · R/R {card_value(row.get('T1 Reward/Risk'))}</div>
+                        </div>
+                        """,
                         unsafe_allow_html=True
                     )
-                    st.caption(
-                        f"Upside: {card_value(row.get('T1 Upside %'), suffix='%')}"
-                    )
-                    st.caption(
-                        f"R/R: {card_value(row.get('T1 Reward/Risk'))}"
-                    )
-
-                with col2:
-                    st.markdown("**T2 TARGET**")
+                with t2_col:
                     st.markdown(
-                        f"### <span style='color:#087F68'>"
-                        f"{card_value(row.get('Dynamic T2'), prefix='₹')}"
-                        f"</span>",
+                        f"""
+                        <div style="background:#142A35;border:1px solid #28536A;border-radius:12px;padding:12px;">
+                          <div style="font-size:11px;color:#8CC8E8;font-weight:750;">TARGET 2</div>
+                          <div style="font-size:22px;font-weight:850;color:#7DD3FC;margin:3px 0;">{card_value(row.get('Dynamic T2'), prefix='₹')}</div>
+                          <div style="font-size:12px;color:#B4C9D0;">Upside {card_value(row.get('T2 Upside %'), suffix='%')} · R/R {card_value(row.get('T2 Reward/Risk'))}</div>
+                        </div>
+                        """,
                         unsafe_allow_html=True
                     )
-                    st.caption(
-                        f"Upside: {card_value(row.get('T2 Upside %'), suffix='%')}"
-                    )
-                    st.caption(
-                        f"R/R: {card_value(row.get('T2 Reward/Risk'))}"
-                    )
 
-                col1, col2 = st.columns(2)
+                capital_col, risk_col = st.columns(2)
+                with capital_col:
+                    st.caption(f"Capital required: {card_value(row.get('Capital Required'), prefix='₹')}")
+                with risk_col:
+                    st.caption(f"Planned risk: {card_value(row.get('Planned Risk'), prefix='₹')}")
 
-                with col1:
-                    st.caption(
-                        f"Capital: {card_value(row.get('Capital Required'), prefix='₹')}"
-                    )
-
-                with col2:
-                    st.caption(
-                        f"Planned Risk: {card_value(row.get('Planned Risk'), prefix='₹')}"
-                    )
-
-                with st.expander("Technical Details"):
-                    st.write(
-                        "**Entry Readiness:**",
-                        row.get("Entry Readiness", "—")
-                    )
-                    st.write(
-                        "**Target Quality:**",
-                        row.get("Target Quality", "—")
-                    )
-                    st.write(
-                        "**Weekly Trend:**",
-                        row.get("Weekly", "—")
-                    )
-                    st.write(
-                        "**Daily EMA Trend:**",
-                        row.get("Daily EMA Trend", "—")
-                    )
-                    st.write(
-                        "**Daily Supertrend:**",
-                        row.get("Daily ST", "—")
-                    )
-                    st.write(
-                        "**Volume Confirmation:**",
-                        row.get("Volume Confirmation", "—")
-                    )
+                with st.expander("Technical details & signal checks"):
+                    detail_cols = st.columns(2)
+                    with detail_cols[0]:
+                        st.write("**Target quality:**", row.get("Target Quality", "—"))
+                        st.write("**Weekly trend:**", row.get("Weekly", "—"))
+                        st.write("**Daily EMA trend:**", row.get("Daily EMA Trend", "—"))
+                    with detail_cols[1]:
+                        st.write("**Daily Supertrend:**", row.get("Daily ST", "—"))
+                        st.write("**Volume confirmation:**", row.get("Volume Confirmation", "—"))
+                        st.write("**Resistance status:**", row.get("Resistance Status", "—"))
 
     else:
         st.info(
