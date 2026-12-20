@@ -4,6 +4,7 @@ import pandas as pd
 from zerodha_data import connect_zerodha
 from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
+from scan_state import hydrate_scan_results, publish_scan_results
 
 st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
 
@@ -15,6 +16,7 @@ if st.query_params.get("request_token"):
         query_params=st.query_params.to_dict()
     )
 apply_dashboard_theme()
+hydrate_scan_results()
 
 st.markdown(
     """
@@ -71,6 +73,7 @@ with st.container(border=True):
                 for key, value in results.items():
                     st.session_state[key] = value
                 st.session_state["combined_scan_complete"] = True
+                publish_scan_results({**results, "combined_scan_complete": True})
                 status.success(
                     f"All scanners completed for {results['stocks_count']} Nifty 200 stocks."
                 )
