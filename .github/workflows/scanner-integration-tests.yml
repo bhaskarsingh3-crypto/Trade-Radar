@@ -1,0 +1,47 @@
+name: Scanner Integration Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "app.py"
+      - "combined_scanner.py"
+      - "momentum_engine.py"
+      - "scan_state.py"
+      - "pages/3_Momentum_Monitor.py"
+      - "test_momentum_monitor.py"
+      - ".github/workflows/scanner-integration-tests.yml"
+  push:
+    branches:
+      - ui/dark-trading-terminal-v1
+    paths:
+      - "app.py"
+      - "combined_scanner.py"
+      - "momentum_engine.py"
+      - "scan_state.py"
+      - "pages/3_Momentum_Monitor.py"
+      - "test_momentum_monitor.py"
+      - ".github/workflows/scanner-integration-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  momentum-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Compile scanner modules
+        run: |
+          python -m py_compile app.py combined_scanner.py momentum_engine.py scan_state.py pages/3_Momentum_Monitor.py
+      - name: Run Momentum Monitor tests
+        run: pytest -q test_momentum_monitor.py
