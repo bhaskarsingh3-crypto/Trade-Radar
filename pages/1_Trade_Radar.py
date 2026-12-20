@@ -855,18 +855,19 @@ def analyze_stock_for_learning(kite, symbol):
         return None, str(e)
 
 
-@st.cache_resource
-def get_scan_store():
-    return {
+# Keep each user's Trade Radar dashboard snapshot in their own
+# Streamlit session. A cached resource is process-global and can leak one
+# user's scan results into another user's session.
+scan_store = st.session_state.setdefault(
+    "trade_radar_scan_store",
+    {
         "results": None,
         "stocks_count": 0,
         "scan_time": None,
         "data_date": None,
         "error_count": 0
     }
-
-
-scan_store = get_scan_store()
+)
 
 # Hydrate the legacy Trade Radar dashboard from the unified Scan All snapshot.
 # This keeps the detailed page useful after running Scan All on the home page.
