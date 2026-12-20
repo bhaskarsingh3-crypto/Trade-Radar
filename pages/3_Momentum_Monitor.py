@@ -11,11 +11,21 @@ from zerodha_data import connect_zerodha, get_historical_data
 from instruments import get_instrument_token
 from universe import get_nifty200_stocks
 from ui_theme import apply_dashboard_theme
-from momentum_engine import (\n    completed_daily_data, calculate_stock_metrics, build_momentum_ranking,\n    build_momentum_holding_status, TOP_LEADERS, MAX_ENTRY_EXTENSION_PCT,\n    HISTORY_DAYS, REQUEST_DELAY_SECONDS, IST,\n)\nfrom scan_state import hydrate_scan_results, publish_scan_results
+from momentum_engine import (
+    completed_daily_data,
+    calculate_stock_metrics,
+    build_momentum_ranking,
+    TOP_LEADERS,
+    MAX_ENTRY_EXTENSION_PCT,
+    IST,
+)
+from scan_state import hydrate_scan_results, publish_scan_results
 
 
 PAGE_TITLE = "Nifty 200 Momentum Monitor"
-# Integration branch: emerging-leader watchlist and manual position-management tracker.
+HISTORY_DAYS = 1900
+REQUEST_DELAY_SECONDS = 0.40
+VOLATILITY_DAYS = 252
 
 
 st.set_page_config(
