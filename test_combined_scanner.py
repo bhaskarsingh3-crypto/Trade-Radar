@@ -26,9 +26,10 @@ class CombinedScannerTests(unittest.TestCase):
     @patch("combined_scanner.scan_trade_radar_stock", side_effect=lambda kite, symbol, candles, token=None: {"Stock": symbol, "Signal": "BUY", "Rank Score": 90})
     @patch("combined_scanner.get_historical_data")
     @patch("combined_scanner.get_instrument_token", side_effect=lambda kite, symbol: 100 if symbol == "AAA" else 200)
+    @patch("combined_scanner.get_long_term_stocks", return_value=["AAA", "BBB"])
     @patch("combined_scanner.get_nifty200_stocks", return_value=["AAA", "BBB"])
     def test_one_history_download_per_symbol_is_reused_by_all_engines(
-        self, universe, token, history, trade, flat, completed, metrics,
+        self, long_term_universe, universe, token, history, trade, flat, completed, metrics,
         momentum_rank, flat_rank, live_prices, sleep
     ):
         candles = [{"date": pd.Timestamp("2026-12-10"), "open": 100,
@@ -58,9 +59,10 @@ class CombinedScannerTests(unittest.TestCase):
     @patch("combined_scanner.scan_trade_radar_stock", return_value={"Stock": "AAA", "Signal": "BUY", "Rank Score": 90})
     @patch("combined_scanner.get_historical_data", side_effect=RuntimeError("history unavailable"))
     @patch("combined_scanner.get_instrument_token", return_value=100)
+    @patch("combined_scanner.get_long_term_stocks", return_value=["AAA"])
     @patch("combined_scanner.get_nifty200_stocks", return_value=["AAA"])
     def test_history_failure_is_reported_for_each_applicable_engine(
-        self, universe, token, history, trade, flat, completed, momentum_rank,
+        self, long_term_universe, universe, token, history, trade, flat, completed, momentum_rank,
         flat_rank, live_prices, sleep
     ):
         result = combined_scanner.run_all_scanners(FakeKite())
@@ -79,9 +81,10 @@ class CombinedScannerTests(unittest.TestCase):
     @patch("combined_scanner.scan_trade_radar_stock", return_value={"Stock": "AAA", "Signal": "BUY", "Rank Score": 90})
     @patch("combined_scanner.get_historical_data", return_value=[{"date": pd.Timestamp("2026-12-10")}])
     @patch("combined_scanner.get_instrument_token", return_value=100)
+    @patch("combined_scanner.get_long_term_stocks", return_value=["AAA"])
     @patch("combined_scanner.get_nifty200_stocks", return_value=["AAA"])
     def test_unusable_flat_base_data_is_counted_as_error_not_no_setup(
-        self, universe, token, history, trade, flat, completed, metrics,
+        self, long_term_universe, universe, token, history, trade, flat, completed, metrics,
         momentum_rank, flat_rank, live_prices, sleep
     ):
         flat_rank.return_value = (pd.DataFrame(), pd.DataFrame(), pd.DataFrame())
@@ -100,9 +103,10 @@ class CombinedScannerTests(unittest.TestCase):
     @patch("combined_scanner.scan_trade_radar_stock", return_value={"Stock": "AAA", "Signal": "BUY", "Rank Score": 90})
     @patch("combined_scanner.get_historical_data", return_value=[{"date": pd.Timestamp("2026-12-10")}])
     @patch("combined_scanner.get_instrument_token", return_value=100)
+    @patch("combined_scanner.get_long_term_stocks", return_value=["AAA"])
     @patch("combined_scanner.get_nifty200_stocks", return_value=["AAA"])
     def test_fno_master_failure_does_not_silently_run_momentum(
-        self, universe, token, history, trade, flat, completed, metrics,
+        self, long_term_universe, universe, token, history, trade, flat, completed, metrics,
         momentum_rank, flat_rank, live_prices, sleep
     ):
         class BrokenFnoKite:
