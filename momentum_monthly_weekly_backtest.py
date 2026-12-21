@@ -233,4 +233,5 @@ def main():
     print(summary(td, ["System", "Method", "Exit Model"]).to_string(index=False) if not td.empty else "No trades generated")
     print(f"Results: {OUT.resolve()}")
 
-
+if __name__ == "__main__":
+    main()
