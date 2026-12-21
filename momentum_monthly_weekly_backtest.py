@@ -106,16 +106,23 @@ def weekly_warning_study(data, weekly):
     rows = []
     dates = sorted(weekly)
     previous = {}
+    previous2 = {}
     for snap_date in dates:
         ranks = weekly[snap_date]
         for sym, current in ranks.items():
             prior = previous.get(sym)
-            previous[sym] = current["rank"]
+            prior2 = previous2.get(sym)
+            current_rank = current["rank"]
+            two_week_out = (prior is not None and prior2 is not None
+                            and prior > TOP_N and current_rank > TOP_N
+                            and prior2 <= TOP_N)
+            previous2[sym] = prior
+            previous[sym] = current_rank
             if prior is None:
                 continue
-            drop = current["rank"] - prior
-            crossed_out = prior <= TOP_N and current["rank"] > TOP_N
-            if drop < 15 and not crossed_out:
+            drop = current_rank - prior
+            crossed_out = prior <= TOP_N and current_rank > TOP_N
+            if drop < 15 and not crossed_out and not two_week_out:
                 continue
             d = data.get(sym)
             if d is None:
@@ -138,7 +145,9 @@ def weekly_warning_study(data, weekly):
                 rows.append({
                     "Symbol": sym, "Snapshot Date": snap_date, "Prior Weekly Rank": prior,
                     "Current Weekly Rank": current["rank"], "Rank Deterioration": drop,
-                    "Exited Top 30": crossed_out, "Horizon": label,
+                    "Exited Top 30": crossed_out,
+                    "Two Consecutive Weeks Outside Top 30": two_week_out,
+                    "Horizon": label,
                     "Forward Return %": (float(d.iloc[end].close) / entry - 1) * 100,
                     "Forward Max Upside %": (float(future.high.max()) / entry - 1) * 100,
                     "Forward Max Drawdown %": (float(future.low.min()) / entry - 1) * 100,
