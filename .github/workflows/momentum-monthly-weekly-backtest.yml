@@ -40,3 +40,5 @@ jobs:
           name: monthly-weekly-momentum-results
           path: monthly_weekly_momentum_results/
           if-no-files-found: warn
+
+# Re-run the corrected full-universe comparison on push.
