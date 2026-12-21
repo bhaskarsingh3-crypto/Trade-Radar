@@ -184,11 +184,16 @@ def main():
             mleaders = latest_before(monthly, date)
             wleaders = latest_before(weekly, date)
             m = mleaders.get(sym)
-            if not m or m["rank"] > TOP_N or m["r6"] <= 0 or m["r12"] <= 0:
+            # Require valid positive 6M/12M momentum for both arms, but do not
+            # pre-filter the blended arm to the monthly top 30.
+            if not m or m["r6"] <= 0 or m["r12"] <= 0:
                 continue
             blended = combined_rank(mleaders, wleaders)
             b = blended.get(sym)
-            systems = {"MONTHLY": m, "FULL_UNIVERSE_BLEND": b if b and b["rank"] <= TOP_N else None}
+            systems = {
+                "MONTHLY": m if m["rank"] <= TOP_N else None,
+                "FULL_UNIVERSE_BLEND": b if b and b["rank"] <= TOP_N else None,
+            }
             for system, selected in systems.items():
                 if not selected:
                     continue
