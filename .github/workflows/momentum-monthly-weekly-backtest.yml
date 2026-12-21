@@ -44,3 +44,5 @@ jobs:
 # Re-run the corrected full-universe comparison on push.
 
 # Trigger syntax-checked rerun after removing stray line.
+
+# Trigger actual execution after adding the main entry point.
