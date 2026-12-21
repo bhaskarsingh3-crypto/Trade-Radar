@@ -42,3 +42,5 @@ jobs:
           if-no-files-found: warn
 
 # Re-run the corrected full-universe comparison on push.
+
+# Trigger syntax-checked rerun after removing stray line.
