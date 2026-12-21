@@ -146,6 +146,63 @@ def weekly_warning_study(data, weekly):
     return pd.DataFrame(rows)
 
 
+
+def monthly_cohort_weekly_review_study(data, monthly, weekly):
+    """Event study: weekly rank deterioration among the prior completed month's positive-return top 30."""
+    rows = []
+    previous_ranks = {}
+    previous_warning_streak = {}
+    for snap_date in sorted(weekly):
+        mleaders = latest_before(monthly, snap_date)
+        wranks = weekly[snap_date]
+        cohort = {sym: rank for sym, rank in mleaders.items()
+                  if rank["rank"] <= TOP_N and rank["r6"] > 0 and rank["r12"] > 0}
+        next_streak = {}
+        for sym, mr in cohort.items():
+            current = wranks.get(sym)
+            prior_rank = previous_ranks.get(sym)
+            if current is None:
+                next_streak[sym] = 0
+                continue
+            current_rank = current["rank"]
+            deterioration = current_rank - prior_rank if prior_rank is not None else np.nan
+            exited_top30 = prior_rank is not None and prior_rank <= TOP_N and current_rank > TOP_N
+            alert = bool(prior_rank is not None and (deterioration >= 15 or exited_top30))
+            streak = previous_warning_streak.get(sym, 0) + 1 if alert else 0
+            next_streak[sym] = streak
+            status = "SUSTAINED_2W" if streak >= 2 else ("ONE_WEEK_WARNING" if alert else "NO_WARNING")
+            d = data.get(sym)
+            if d is None:
+                continue
+            dates = pd.to_datetime(d.date)
+            eligible = np.flatnonzero(dates.to_numpy() <= np.datetime64(pd.Timestamp(snap_date)))
+            if not len(eligible):
+                continue
+            signal_i = int(eligible[-1])
+            entry_i = signal_i + 1
+            if entry_i >= len(d):
+                continue
+            entry = float(d.iloc[entry_i].open)
+            if not np.isfinite(entry) or entry <= 0:
+                continue
+            for horizon, label in ((5, "1W"), (10, "2W"), (20, "4W")):
+                end_i = entry_i + horizon - 1
+                if end_i >= len(d):
+                    continue
+                future = d.iloc[entry_i:end_i+1]
+                rows.append({
+                    "Symbol": sym, "Snapshot Date": snap_date, "Monthly Rank": mr["rank"],
+                    "Weekly Rank": current_rank, "Prior Weekly Rank": prior_rank,
+                    "Rank Deterioration": deterioration, "Exited Weekly Top 30": exited_top30,
+                    "Warning Streak": streak, "Review Status": status, "Horizon": label,
+                    "Forward Return %": (float(d.iloc[end_i].close) / entry - 1) * 100,
+                    "Forward Max Upside %": (float(future.high.max()) / entry - 1) * 100,
+                    "Forward Max Drawdown %": (float(future.low.min()) / entry - 1) * 100,
+                })
+        previous_ranks = {sym: value["rank"] for sym, value in wranks.items()}
+        previous_warning_streak = next_streak
+    return pd.DataFrame(rows)
+
 def main():
     OUT.mkdir(exist_ok=True)
     kite, _ = connect_zerodha()
@@ -173,6 +230,7 @@ def main():
 
     monthly, weekly = build_monthly(data), build_weekly(data)
     warning = weekly_warning_study(data, weekly)
+    cohort_review = monthly_cohort_weekly_review_study(data, monthly, weekly)
     trades, rank_rows = [], []
     for sym, d in data.items():
         if sym not in trade_symbols:
@@ -222,12 +280,13 @@ def main():
     pd.DataFrame(rank_rows).to_csv(OUT / "rank_history.csv", index=False)
     pd.DataFrame(errors).to_csv(OUT / "data_errors.csv", index=False)
     warning.to_csv(OUT / "weekly_warning_study.csv", index=False)
+    cohort_review.to_csv(OUT / "monthly_cohort_weekly_review_study.csv", index=False)
     (OUT / "methodology.txt").write_text(
         "A/B research only. Monthly baseline retains its top 30 from prior completed month-end 6M/12M risk-adjusted return. "
         "The alternative ranks every stock with sufficient 12-month history, then blends full-universe monthly and completed-weekly percentile ranks 50/50 and selects the top 30. "
         "Weekly momentum uses 4-week and 12-week returns divided by annualised one-year daily volatility. Snapshots are only used from the next trading day onward. "
         "Both systems use identical daily entry triggers, next-session-open entries, 2 ATR initial stop, 50% profit-taking at +2R, runner exit models and estimated 0.25% round-trip costs. "
-        "A separate warning study records weekly rank deterioration of at least 15 places or a fall from top 30 to below top 30, then measures 1/2/4-week forward returns and drawdowns. "
+        "A separate warning study records weekly rank deterioration of at least 15 places or a fall from top 30 to below top 30, then measures 1/2/4-week forward returns and drawdowns. "" A separate monthly-cohort review study measures one-week versus two-consecutive-week rank deterioration only among prior completed month-end positive-return top-30 leaders. "
         "Current constituents and current F&O eligibility applied historically create survivorship/constituent bias. No portfolio concurrency, taxes, market impact or liquidity modelling. "
         "Results are exploratory, not proof of future performance.\n", encoding="utf-8")
     print(summary(td, ["System", "Method", "Exit Model"]).to_string(index=False) if not td.empty else "No trades generated")
