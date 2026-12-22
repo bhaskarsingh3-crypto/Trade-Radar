@@ -18,6 +18,19 @@ if st.query_params.get("request_token"):
 apply_dashboard_theme()
 hydrate_scan_results()
 
+# Prominent shortcut to the existing Zerodha login/connect screen.
+with st.container(border=True):
+    connect_col, help_col = st.columns([2, 3], vertical_alignment="center")
+    with connect_col:
+        st.page_link(
+            "pages/1_Trade_Radar.py",
+            label="🔐  CONNECT ZERODHA",
+            icon="🔗",
+            use_container_width=True,
+        )
+    with help_col:
+        st.caption("Open the Trade Radar connection section to log in or refresh an expired access token.")
+
 st.markdown(
     """
     <div style="padding:22px 24px;margin:4px 0 18px 0;
