@@ -1,5 +1,9 @@
 name: Swing research
 on:
+  push:
+    branches: [swing-research-engine]
+    paths:
+      - '.github/workflows/swing_research.yml'
   workflow_dispatch:
     inputs:
       artifact_id:
@@ -21,7 +25,7 @@ jobs:
       - run: pip install pandas numpy requests kiteconnect
       - name: Acquire data
         env:
-          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ARTIFACT_ID: ${{ inputs.artifact_id || '17143018777' }}
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: python research/swing_data.py
