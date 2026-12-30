@@ -2,9 +2,10 @@ name: Swing research
 on:
   workflow_dispatch:
     inputs:
-      data_url:
-        description: HTTPS URL of trusted historical ZIP (or leave blank for Kite)
-        required: false
+      artifact_id:
+        description: Historical audit artifact ID
+        required: true
+        default: '17143018777'
         type: string
 permissions:
   contents: read
@@ -20,9 +21,9 @@ jobs:
       - run: pip install pandas numpy requests kiteconnect
       - name: Acquire data
         env:
-          DATA_URL: ${{ inputs.data_url }}
-          KITE_API_KEY: ${{ secrets.KITE_API_KEY }}
-          KITE_ACCESS_TOKEN: ${{ secrets.KITE_ACCESS_TOKEN }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
         run: python research/swing_data.py
       - run: python research/swing_engine.py
       - uses: actions/upload-artifact@v4
