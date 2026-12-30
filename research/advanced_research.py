@@ -24,12 +24,30 @@ for path in sorted(ROOT.glob("*_daily_history.csv")):
     e200 = c.ewm(span=200, adjust=False, min_periods=200).mean()
     tr = pd.concat([h-l, (h-c.shift()).abs(), (l-c.shift()).abs()], axis=1).max(axis=1)
     atr = tr.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    # Wilder-style RSI and ADX filters for signal-quality experiments.
+    delta = c.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    rs = gain / loss.replace(0, np.nan)
+    rsi = 100 - (100 / (1 + rs))
+    up_move, down_move = h.diff(), -l.diff()
+    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
+    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
+    plus_di = 100 * plus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
+    minus_di = 100 * minus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
+    adx = dx.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     trend = (c > e50) & (e50 > e200) & (e50 > e50.shift(10))
     hh = h.shift().rolling(20).max()
     vol = v > v.shift().rolling(20).mean()
+    pullback = trend & (l <= e20) & (c > e20) & (c > c.shift())
     signals = {
         "breakout_volume": trend & (c > hh) & (c.shift() <= hh.shift()) & vol,
-        "trend_pullback": trend & (l <= e20) & (c > e20) & (c > c.shift()),
+        "trend_pullback": pullback,
+        "trend_pullback_rsi50": pullback & (rsi >= 50) & (rsi > rsi.shift()),
+        "trend_pullback_rsi55": pullback & (rsi >= 55) & (rsi > rsi.shift()),
+        "trend_pullback_adx20": pullback & (adx >= 20) & (adx > adx.shift()),
+        "trend_pullback_rsi50_adx20": pullback & (rsi >= 50) & (rsi > rsi.shift()) & (adx >= 20) & (adx > adx.shift()),
         "breakout_retest": trend & (l <= hh.shift(5)*1.02) & (l >= hh.shift(5)*.95) & (c > hh.shift(5)) & (c > c.shift()),
         "early_momentum": trend & (c > c.shift(10)*1.08) & (c.shift(10) > c.shift(20)*.97) & (c.shift(10) < c.shift(20)*1.04) & vol,
     }
