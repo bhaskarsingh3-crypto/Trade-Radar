@@ -4,6 +4,7 @@ on:
     branches: [swing-research-engine]
     paths:
       - '.github/workflows/swing_research.yml'
+      - 'research/portfolio_engine.py'
   workflow_dispatch:
     inputs:
       artifact_id:
