@@ -48,7 +48,7 @@ for symbol, (d, atr, signals, e200) in frames.items():
                 allowed = allowed & d.date.map(breadth).ge(0.50)
             # Generate each holding horizon independently. A 40-session exit
             # must not suppress a valid 60-session signal (or vice versa).
-            for max_hold in (40, 60):
+            for max_hold in (10, 20, 30, 40, 60):
                 last_exit = -1
                 for i in np.flatnonzero(allowed.to_numpy()):
                     entry = i + 1
@@ -77,7 +77,7 @@ for symbol, (d, atr, signals, e200) in frames.items():
             # 2x ATR protective stop. If stop and target are both touched
             # intraday, assume the stop filled first (conservative ordering).
             for target_pct in (0.03, 0.04, 0.05):
-                for max_hold in (40, 60):
+                for max_hold in (10, 20, 30, 40, 60):
                     last_exit = -1
                     for i in np.flatnonzero(allowed.to_numpy()):
                         entry = i + 1
