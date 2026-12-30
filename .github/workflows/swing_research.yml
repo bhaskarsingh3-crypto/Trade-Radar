@@ -40,3 +40,5 @@ jobs:
           name: swing-research-results
           path: research_output/
           if-no-files-found: warn
+
+# Portfolio simulation date normalization fix validation rerun.
