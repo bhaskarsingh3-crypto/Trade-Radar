@@ -61,3 +61,6 @@ jobs:
 
       - name: Test combined scanner orchestration
         run: python test_combined_scanner.py
+
+      - name: Test short-term entry timing
+        run: python test_short_term_status.py
