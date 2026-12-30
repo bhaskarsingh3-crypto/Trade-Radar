@@ -7,7 +7,7 @@ from short_term_engine import build_short_term_results, display_status
 st.set_page_config(page_title="Short-Term Scanner", page_icon="📈", layout="wide")
 apply_dashboard_theme()
 hydrate_scan_results()
-st.sidebar.page_link("app.py", label="Daily Overview", icon="🏠")
+st.sidebar.markdown("[🏠 Daily Overview](/)")
 st.sidebar.page_link("pages/1_Swing_Positional_Scanner.py", label="Short-Term", icon="📈")
 st.sidebar.page_link("pages/3_Momentum_Monitor.py", label="Momentum", icon="🚀")
 st.sidebar.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term", icon="📊")
