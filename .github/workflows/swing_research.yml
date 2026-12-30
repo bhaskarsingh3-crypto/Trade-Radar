@@ -1,0 +1,48 @@
+name: Swing research
+on:
+  push:
+    branches: [swing-research-engine]
+    paths:
+      - '.github/workflows/swing_research.yml'
+      - 'research/portfolio_engine.py'
+      - 'research/advanced_research.py'
+      - 'research/advanced_portfolio_engine.py'
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Historical audit artifact ID
+        required: true
+        default: '17143018777'
+        type: string
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas numpy requests kiteconnect
+      - name: Acquire data
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id || '17143018777' }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: python research/swing_data.py
+      - name: Run trade-level research
+        run: python research/swing_engine.py
+      - name: Run portfolio simulations
+        run: python research/portfolio_engine.py
+      - name: Run market-filter and ATR-stop experiments
+        run: python research/advanced_research.py
+      - name: Run ATR-stop portfolio simulations
+        run: python research/advanced_portfolio_engine.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swing-research-results
+          path: research_output/
+          if-no-files-found: warn
