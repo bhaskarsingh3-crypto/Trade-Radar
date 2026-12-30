@@ -17,6 +17,10 @@ if st.query_params.get("request_token"):
     )
 apply_dashboard_theme()
 hydrate_scan_results()
+st.sidebar.page_link("app.py", label="Daily Overview", icon="🏠")
+st.sidebar.page_link("pages/1_Swing_Positional_Scanner.py", label="Short-Term", icon="📈")
+st.sidebar.page_link("pages/3_Momentum_Monitor.py", label="Momentum", icon="🚀")
+st.sidebar.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term", icon="📊")
 
 # Prominent shortcut to the existing Zerodha login/connect screen.
 with st.container(border=True):
