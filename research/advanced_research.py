@@ -46,28 +46,29 @@ for symbol, (d, atr, signals, e200) in frames.items():
             allowed = sig.fillna(False)
             if market_filter:
                 allowed = allowed & d.date.map(breadth).ge(0.50)
-            last_exit = -1
-            for i in np.flatnonzero(allowed.to_numpy()):
-                entry = i + 1
-                if entry <= last_exit or entry >= len(d):
-                    continue
-                entry_price = float(d.open.iloc[entry])
-                atr_at_signal = float(atr.iloc[i]) if pd.notna(atr.iloc[i]) else np.nan
-                if not np.isfinite(entry_price) or entry_price <= 0:
-                    continue
-                for max_hold in (40, 60):
-                    stop = entry_price - 2.0*atr_at_signal if np.isfinite(atr_at_signal) else np.nan
+            # Generate each holding horizon independently. A 40-session exit
+            # must not suppress a valid 60-session signal (or vice versa).
+            for max_hold in (40, 60):
+                last_exit = -1
+                for i in np.flatnonzero(allowed.to_numpy()):
+                    entry = i + 1
+                    if entry <= last_exit or entry >= len(d):
+                        continue
+                    entry_price = float(d.open.iloc[entry])
+                    atr_at_signal = float(atr.iloc[i]) if pd.notna(atr.iloc[i]) else np.nan
+                    if not np.isfinite(entry_price) or entry_price <= 0 or not np.isfinite(atr_at_signal):
+                        continue
+                    stop = entry_price - 2.0*atr_at_signal
                     end = min(entry + max_hold, len(d)-1)
                     exit_i, exit_price = end, float(d.close.iloc[end])
-                    if np.isfinite(stop):
-                        for j in range(entry, end+1):
-                            op, lo = float(d.open.iloc[j]), float(d.low.iloc[j])
-                            if op <= stop:
-                                exit_i, exit_price = j, op
-                                break
-                            if lo <= stop:
-                                exit_i, exit_price = j, stop
-                                break
+                    for j in range(entry, end+1):
+                        op, lo = float(d.open.iloc[j]), float(d.low.iloc[j])
+                        if op <= stop:
+                            exit_i, exit_price = j, op
+                            break
+                        if lo <= stop:
+                            exit_i, exit_price = j, stop
+                            break
                     net = exit_price/entry_price - 1.0 - COST
                     rows.append((symbol,strategy,"market50" if market_filter else "unfiltered",f"atr2_{max_hold}d",d.date.iloc[i],d.date.iloc[entry],d.date.iloc[exit_i],net))
                     last_exit = max(last_exit, exit_i)
