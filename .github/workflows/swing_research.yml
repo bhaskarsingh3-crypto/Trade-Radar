@@ -29,7 +29,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: python research/swing_data.py
-      - run: python research/swing_engine.py
+      - name: Run trade-level research
+        run: python research/swing_engine.py
+      - name: Run portfolio simulations
+        run: python research/portfolio_engine.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
