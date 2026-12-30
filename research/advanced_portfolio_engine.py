@@ -9,7 +9,7 @@ import pandas as pd
 import portfolio_engine as base
 
 ROOT = Path("research_output")
-STRATEGIES = ["breakout_retest", "early_momentum", "trend_pullback", "breakout_volume"]
+STRATEGIES = ["breakout_retest", "early_momentum", "trend_pullback", "breakout_volume", "trend_pullback_rsi50", "trend_pullback_rsi55", "trend_pullback_adx20", "trend_pullback_rsi50_adx20"]
 
 
 def main():
@@ -30,7 +30,7 @@ def main():
                 variants = [(f"atr2_{h}d", None, h) for h in (10, 20, 30, 40, 60)]
                 variants += [
                     (f"atr2_tp{tp}_{h}d", tp, h)
-                    for tp in (3, 4, 5) for h in (40, 60)
+                    for tp in (3, 4, 5) for h in (10, 20, 30, 40, 60)
                 ]
                 for exit_rule, target_pct, horizon in variants:
                     selected = subset[
