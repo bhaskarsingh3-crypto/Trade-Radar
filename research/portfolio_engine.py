@@ -25,7 +25,7 @@ def load_prices():
         df.columns = df.columns.str.lower()
         if not {"date", "close"}.issubset(df.columns):
             continue
-        df["date"] = pd.to_datetime(df["date"], errors="coerce")
+        df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.normalize()
         df["close"] = pd.to_numeric(df["close"], errors="coerce")
         df = df.dropna(subset=["date", "close"]).sort_values("date")
         df = df.drop_duplicates("date", keep="last")
@@ -65,7 +65,7 @@ def simulate(trades, prices, strategy, slots):
     candidates = candidates.dropna(subset=["rank_63d"])
     if candidates.empty:
         return None, []
-    candidates["entry_date"] = pd.to_datetime(candidates["entry_date"])
+    candidates["entry_date"] = pd.to_datetime(candidates["entry_date"], errors="coerce").dt.normalize()
     candidates["entry_price"] = [
         prices[symbol]["open"].get(pd.Timestamp(entry_date), np.nan)
         for symbol, entry_date in zip(candidates["symbol"], candidates["entry_date"])
@@ -73,8 +73,8 @@ def simulate(trades, prices, strategy, slots):
     candidates = candidates.dropna(subset=["entry_price"])
     if candidates.empty:
         return None, []
-    candidates["exit_date"] = pd.to_datetime(candidates["exit_date"])
-    candidates["signal_date"] = pd.to_datetime(candidates["signal_date"])
+    candidates["exit_date"] = pd.to_datetime(candidates["exit_date"], errors="coerce").dt.normalize()
+    candidates["signal_date"] = pd.to_datetime(candidates["signal_date"], errors="coerce").dt.normalize()
     candidates = candidates.sort_values(["entry_date", "rank_63d"], ascending=[True, False])
 
     events = {
