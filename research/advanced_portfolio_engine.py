@@ -27,11 +27,16 @@ def main():
     ]:
         for strategy in STRATEGIES:
             for market_filter in ("unfiltered", "market50"):
-                for horizon in (40, 60):
+                variants = [(f"atr2_{h}d", None, h) for h in (40, 60)]
+                variants += [
+                    (f"atr2_tp{tp}_{h}d", tp, h)
+                    for tp in (3, 4, 5) for h in (40, 60)
+                ]
+                for exit_rule, target_pct, horizon in variants:
                     selected = subset[
                         (subset["strategy"] == strategy)
                         & (subset["filter"] == market_filter)
-                        & (subset["exit_rule"] == f"atr2_{horizon}d")
+                        & (subset["exit_rule"] == exit_rule)
                     ].copy()
                     if selected.empty:
                         continue
@@ -45,6 +50,7 @@ def main():
                         summary.update({
                             "filter": market_filter,
                             "atr_stop": "2x_signal_ATR",
+                            "profit_target_pct": target_pct,
                             "max_hold_sessions": horizon,
                             "period": period,
                         })
@@ -53,6 +59,7 @@ def main():
                             row.update({
                                 "filter": market_filter,
                                 "atr_stop": "2x_signal_ATR",
+                                "profit_target_pct": target_pct,
                                 "max_hold_sessions": horizon,
                                 "period": period,
                             })
