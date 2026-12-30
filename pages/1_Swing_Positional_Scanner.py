@@ -1,71 +1,60 @@
 import pandas as pd
 import streamlit as st
-
 from ui_theme import apply_dashboard_theme
 from scan_state import hydrate_scan_results
 
-st.set_page_config(page_title="Swing & Positional Scanner", page_icon="📈", layout="wide")
+st.set_page_config(page_title="Short-Term Scanner", page_icon="📈", layout="wide")
 apply_dashboard_theme()
 hydrate_scan_results()
 
-st.title("📈 Swing & Positional Scanner")
-st.caption("Trade Radar + Flat Base · Only BUY and STRONG WATCH stocks · Original strategy rules remain independent")
+def evaluate(symbol, candles):
+    d = pd.DataFrame(candles)
+    d.columns = d.columns.str.lower()
+    d["date"] = pd.to_datetime(d["date"], errors="coerce")
+    d = d.dropna(subset=["date", "open", "high", "low", "close", "volume"]).drop_duplicates("date").sort_values("date")
+    # Use the same completed-candle cutoff as the shared Momentum engine.
+    from momentum_engine import completed_daily_data
+    d = completed_daily_data(d).reset_index(drop=True)
+    if len(d) < 220:
+        return None
+    c, h, l = d["close"], d["high"], d["low"]
+    e20 = c.ewm(span=20, adjust=False, min_periods=20).mean()
+    e50 = c.ewm(span=50, adjust=False, min_periods=50).mean()
+    e200 = c.ewm(span=200, adjust=False, min_periods=200).mean()
+    tr = pd.concat([h-l, (h-c.shift()).abs(), (l-c.shift()).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+    signal = (c > e50) & (e50 > e200) & (e50 > e50.shift(10)) & (l <= e20) & (c > e20) & (c > c.shift())
+    if not bool(signal.iloc[-1]):
+        return None
+    return {"Symbol": symbol, "Signal": "PENDING ENTRY", "Reference Close": round(float(c.iloc[-1]),2),
+            "Signal ATR": round(float(atr.iloc[-1]),2), "63-session momentum %": round(float((c.iloc[-1]/c.iloc[-64]-1)*100),2),
+            "Signal date": str(d["date"].iloc[-1].date())}
 
-st.info("Run Scan All from Daily Overview to refresh both strategies together. This page combines their qualifying results; it does not recalculate or change either strategy.")
-
-from swing_positional_engine import build_swing_positional_shortlist
-
-buy_rows, watch_rows = build_swing_positional_shortlist(
-    st.session_state.get("trade_radar_results"),
-    st.session_state.get("flat_base_swing"),
-    st.session_state.get("flat_base_positional"),
-)
-
-scan_time = st.session_state.get("scan_time", "Not available")
-
-m1, m2, m3 = st.columns(3)
-m1.metric("BUY stocks", len(buy_rows))
-m2.metric("STRONG WATCH stocks", len(watch_rows))
-m3.metric("Unique qualifying stocks", len(buy_rows) + len(watch_rows))
-st.caption(f"Latest Scan All: {scan_time}")
-
-def show_group(title, rows, key):
-    st.subheader(f"{title} · {len(rows)}")
-    if not rows:
-        st.info(f"No qualifying {title.lower()} stocks in the latest scan.")
-        return
-    visible = [{k: v for k, v in item.items() if k != "_plans"} for item in rows]
-    st.dataframe(pd.DataFrame(visible), use_container_width=True, hide_index=True)
-    plans = []
-    for item in rows:
-        for plan in item["_plans"]:
-            plans.append({
-                "Symbol": item["Symbol"],
-                "Signal": plan["Signal"],
-                "Strategy": plan["Strategy"],
-                "Horizon": plan["Horizon"],
-                "CMP": plan["CMP"],
-                "Entry": plan["Entry"],
-                "Stop Loss": plan["Stop"],
-                "T1": plan["T1"],
-                "T1 RR": plan["T1 RR"],
-                "T2": plan["T2"],
-                "T2 RR": plan["T2 RR"],
-                "Setup Score": plan["Score"],
-                "Setup": plan["Setup"],
-            })
-    with st.expander("Strategy-wise entry, stop and target details"):
-        st.dataframe(pd.DataFrame(plans), use_container_width=True, hide_index=True)
-
-if not st.session_state.get("combined_scan_complete"):
-    st.warning("No completed Scan All snapshot is loaded in this session. Open Daily Overview and run Scan All first.")
-elif not buy_rows and not watch_rows:
-    st.info("The latest scan has no BUY or STRONG WATCH results from either strategy. Other stocks are intentionally hidden.")
-
-buy_tab, watch_tab = st.tabs(["🟢 BUY", "👀 STRONG WATCH"])
-with buy_tab:
-    show_group("BUY", buy_rows, "buy")
-with watch_tab:
-    show_group("STRONG WATCH", watch_rows, "watch")
-
-st.caption("Only BUY and STRONG WATCH stocks are shown. Other classifications and rejected stocks are intentionally excluded. Strategy-specific plans remain separate. No automatic orders are placed.")
+st.title("📈 Short-Term Swing Scanner")
+st.caption("Trend Pullback · Nifty 200 · 2× signal ATR stop · No fixed target · Maximum 60-session research exit")
+history = st.session_state.get("swing_daily_history", {})
+if not history:
+    st.warning("Run Scan All from Daily Overview to load a fresh Short-Term scan.")
+else:
+    rows, errors = [], []
+    for symbol, candles in history.items():
+        try:
+            row = evaluate(symbol, candles)
+            if row:
+                rows.append(row)
+        except Exception as exc:
+            errors.append({"Symbol": symbol, "Error": str(exc)})
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df = df.sort_values(["63-session momentum %", "Symbol"], ascending=[False, True]).reset_index(drop=True)
+        df.insert(0, "Rank", range(1, len(df)+1))
+    st.metric("Qualifying signals", len(df))
+    st.caption(f"Last Scan All: {st.session_state.get('scan_time', 'Not available')} · Ranking uses completed candles only.")
+    if df.empty:
+        st.info("No qualifying trend pullback on the latest completed candle.")
+    else:
+        st.dataframe(df, hide_index=True, use_container_width=True)
+    st.caption("Pending entry is not a live BUY or a guaranteed next-open fill. The research model ranks candidates by signal-date momentum and simulates next-session open. Actual entry and stop must be based on confirmed fills; at most three concurrent positions in the tested model. This screen does not track holdings or issue orders.")
+    if errors:
+        with st.expander(f"Data errors ({len(errors)})"):
+            st.dataframe(pd.DataFrame(errors), hide_index=True)
