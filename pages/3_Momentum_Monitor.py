@@ -36,6 +36,10 @@ st.set_page_config(
 
 apply_dashboard_theme()
 hydrate_scan_results()
+st.sidebar.page_link("app.py", label="Daily Overview", icon="🏠")
+st.sidebar.page_link("pages/1_Swing_Positional_Scanner.py", label="Short-Term", icon="📈")
+st.sidebar.page_link("pages/3_Momentum_Monitor.py", label="Momentum", icon="🚀")
+st.sidebar.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term", icon="📊")
 
 st.title("🚀 Momentum Monitor")
 st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
