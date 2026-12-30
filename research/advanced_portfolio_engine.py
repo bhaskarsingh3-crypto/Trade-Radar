@@ -27,7 +27,7 @@ def main():
     ]:
         for strategy in STRATEGIES:
             for market_filter in ("unfiltered", "market50"):
-                variants = [(f"atr2_{h}d", None, h) for h in (40, 60)]
+                variants = [(f"atr2_{h}d", None, h) for h in (10, 20, 30, 40, 60)]
                 variants += [
                     (f"atr2_tp{tp}_{h}d", tp, h)
                     for tp in (3, 4, 5) for h in (40, 60)
