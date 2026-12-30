@@ -5,6 +5,7 @@ from zerodha_data import connect_zerodha
 from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
 from scan_state import hydrate_scan_results, publish_scan_results
+from short_term_engine import build_short_term_results
 
 st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
 
@@ -95,6 +96,9 @@ with st.container(border=True):
                     held_symbols=held_symbols,
                     long_term_universe=long_term_universe,
                 )
+                short_rows, short_errors = build_short_term_results(results.get("swing_daily_history", {}))
+                results["short_term_signals"] = short_rows
+                results["short_term_errors"] = short_errors
                 # Publish the completed snapshot only after all three engines finish.
                 for key, value in results.items():
                     st.session_state[key] = value
@@ -127,11 +131,11 @@ live_price_error = st.session_state.get("live_price_error")
 
 st.divider()
 st.subheader("Latest scan snapshot")
-st.caption("Results shown here are from the latest completed scan in this session. A dash means no result is currently loaded.")
+st.caption("Results shown here are from the last saved scan. Browser-local results can be restored when reopening; a dash means no snapshot is loaded.")
 
 c1, c2, c3 = st.columns(3)
 with c1:
-    st.metric("Short-Term", "Open scanner" if st.session_state.get("swing_daily_history") else "Not scanned")
+    st.metric("Short-Term setups", len(st.session_state["short_term_signals"]) if "short_term_signals" in st.session_state else "Not scanned")
 with c2:
     st.metric("Momentum leaders", momentum_leaders if isinstance(momentum_df, pd.DataFrame) else "—")
 with c3:
@@ -190,6 +194,6 @@ with st.expander("How the combined scan works"):
         "Short-Term ranks completed-candle pullback signals by 63-session momentum. No automatic orders are placed."
     )
     st.caption(
-        "Results are held in this Streamlit session. A server restart or new session can clear them. "
+        "Results are saved in this browser after a completed scan; clearing site data, using another browser or private mode can remove access. Raw history and credentials are not saved. "
         "No orders are placed automatically."
     )
