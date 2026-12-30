@@ -29,7 +29,7 @@ with st.container(border=True):
             use_container_width=True,
         )
     with help_col:
-        st.caption("Open the Trade Radar connection section to log in or refresh an expired access token.")
+        st.caption("Open the Zerodha connection section to log in or refresh an expired access token.")
 
 st.markdown(
     """
@@ -72,7 +72,7 @@ with st.container(border=True):
         if kite is None:
             st.error(
                 "Zerodha is not connected or the access token has expired. "
-                "Open Trade Radar, complete the Zerodha login/token update, then return here."
+                "Open the Zerodha connection screen, complete the login/token update, then return here."
             )
         else:
             progress = st.progress(0)
@@ -107,25 +107,12 @@ with st.container(border=True):
                     "Check Zerodha connectivity and try again."
                 )
 
-trade_df = st.session_state.get("trade_radar_results")
-trade_time = st.session_state.get("trade_radar_scan_time")
-trade_count = st.session_state.get("trade_radar_stocks_count")
-flat_summary = st.session_state.get("flat_base_scan_summary", {})
-flat_time = flat_summary.get("scan_time") if isinstance(flat_summary, dict) else None
-flat_count = flat_summary.get("scanned") if isinstance(flat_summary, dict) else None
-flat_swing = st.session_state.get("flat_base_swing", pd.DataFrame())
-flat_positional = st.session_state.get("flat_base_positional", pd.DataFrame())
 momentum_df = st.session_state.get("momentum_results")
 momentum_time = st.session_state.get("momentum_scan_time")
 
 def safe_len(value):
     return len(value) if isinstance(value, (pd.DataFrame, list, tuple)) else 0
 
-trade_buy = int((trade_df.get("Signal", pd.Series(dtype=str)) == "BUY").sum()) if isinstance(trade_df, pd.DataFrame) else 0
-trade_watch = int((trade_df.get("Signal", pd.Series(dtype=str)) == "STRONG WATCH").sum()) if isinstance(trade_df, pd.DataFrame) else 0
-trade_errors = int((trade_df.get("Signal", pd.Series(dtype=str)) == "ERROR").sum()) if isinstance(trade_df, pd.DataFrame) else 0
-flat_total = safe_len(flat_swing) + safe_len(flat_positional)
-flat_errors = flat_summary.get("errors", 0) if isinstance(flat_summary, dict) else 0
 momentum_counts = momentum_df.get("Status", pd.Series(dtype=str)).value_counts() if isinstance(momentum_df, pd.DataFrame) else pd.Series(dtype=int)
 # Canonical Momentum Monitor statuses are BUY / RISING LEADER.
 momentum_ready = int(momentum_counts.get("BUY", 0))
