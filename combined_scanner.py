@@ -41,6 +41,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
     ))
     momentum_daily_history = {}
     long_term_daily_history = {}
+    swing_daily_history = {}
     long_term_scan_errors = []
     fno_symbols = set()
     fno_error = None
@@ -110,6 +111,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
 
             try:
                 long_term_daily_history[symbol] = candles
+                swing_daily_history[symbol] = candles
                 momentum_daily = completed_daily_data(candles)
                 if symbol in held_symbols:
                     momentum_daily_history[symbol] = momentum_daily.copy()
@@ -227,6 +229,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
             "scan_time": scan_time,
         },
         "momentum_results": momentum_df,
+        "swing_daily_history": swing_daily_history,
         "momentum_daily_history": momentum_daily_history,
         "momentum_errors": pd.DataFrame(momentum_errors),
         "live_prices": live_prices,
