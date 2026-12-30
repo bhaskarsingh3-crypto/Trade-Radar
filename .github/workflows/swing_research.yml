@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/swing_research.yml'
       - 'research/portfolio_engine.py'
+      - 'research/advanced_research.py'
   workflow_dispatch:
     inputs:
       artifact_id:
@@ -34,11 +35,11 @@ jobs:
         run: python research/swing_engine.py
       - name: Run portfolio simulations
         run: python research/portfolio_engine.py
+      - name: Run market-filter and ATR-stop experiments
+        run: python research/advanced_research.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: swing-research-results
           path: research_output/
           if-no-files-found: warn
-
-# Portfolio simulation date normalization fix validation rerun.
