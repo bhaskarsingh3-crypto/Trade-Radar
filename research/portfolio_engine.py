@@ -34,10 +34,17 @@ def load_prices():
         df = df[df["close"] > 0]
         if len(df) < 64:
             continue
-        close = df.set_index("date")["close"]
+        if "open" not in df.columns:
+            continue
+        df["open"] = pd.to_numeric(df["open"], errors="coerce")
+        df = df.dropna(subset=["open"])
+        df = df[df["open"] > 0]
+        indexed = df.set_index("date")
+        close = indexed["close"]
         momentum = close / close.shift(63) - 1.0
         prices[symbol] = {
             "close": close,
+            "open": indexed["open"],
             "momentum": momentum,
         }
     return prices
@@ -59,6 +66,13 @@ def simulate(trades, prices, strategy, slots):
     if candidates.empty:
         return None, []
     candidates["entry_date"] = pd.to_datetime(candidates["entry_date"])
+    candidates["entry_price"] = [
+        prices[symbol]["open"].get(pd.Timestamp(entry_date), np.nan)
+        for symbol, entry_date in zip(candidates["symbol"], candidates["entry_date"])
+    ]
+    candidates = candidates.dropna(subset=["entry_price"])
+    if candidates.empty:
+        return None, []
     candidates["exit_date"] = pd.to_datetime(candidates["exit_date"])
     candidates["signal_date"] = pd.to_datetime(candidates["signal_date"])
     candidates = candidates.sort_values(["entry_date", "rank_63d"], ascending=[True, False])
@@ -188,7 +202,7 @@ def main():
     trades = pd.read_csv(trades_path)
     required = {
         "symbol", "strategy", "exit_rule", "signal_date",
-        "entry_date", "exit_date", "entry_price", "net_return",
+        "entry_date", "exit_date", "net_return",
     }
     missing = required - set(trades.columns)
     if missing:
