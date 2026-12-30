@@ -8,13 +8,10 @@ apply_dashboard_theme()
 hydrate_scan_results()
 
 def evaluate(symbol, candles):
-    d = pd.DataFrame(candles)
-    d.columns = d.columns.str.lower()
-    d["date"] = pd.to_datetime(d["date"], errors="coerce")
-    d = d.dropna(subset=["date", "open", "high", "low", "close", "volume"]).drop_duplicates("date").sort_values("date")
-    # Use the same completed-candle cutoff as the shared Momentum engine.
     from momentum_engine import completed_daily_data
-    d = completed_daily_data(d).reset_index(drop=True)
+    d = completed_daily_data(candles)
+    d.columns = d.columns.str.lower()
+    d = d.dropna(subset=["date", "open", "high", "low", "close", "volume"]).reset_index(drop=True)
     if len(d) < 220:
         return None
     c, h, l = d["close"], d["high"], d["low"]
