@@ -72,6 +72,42 @@ for symbol, (d, atr, signals, e200) in frames.items():
                     net = exit_price/entry_price - 1.0 - COST
                     rows.append((symbol,strategy,"market50" if market_filter else "unfiltered",f"atr2_{max_hold}d",d.date.iloc[i],d.date.iloc[entry],d.date.iloc[exit_i],net))
                     last_exit = max(last_exit, exit_i)
+
+            # Test fixed 3%, 4% and 5% profit targets against the same
+            # 2x ATR protective stop. If stop and target are both touched
+            # intraday, assume the stop filled first (conservative ordering).
+            for target_pct in (0.03, 0.04, 0.05):
+                for max_hold in (40, 60):
+                    last_exit = -1
+                    for i in np.flatnonzero(allowed.to_numpy()):
+                        entry = i + 1
+                        if entry <= last_exit or entry >= len(d):
+                            continue
+                        entry_price = float(d.open.iloc[entry])
+                        atr_at_signal = float(atr.iloc[i]) if pd.notna(atr.iloc[i]) else np.nan
+                        if not np.isfinite(entry_price) or entry_price <= 0 or not np.isfinite(atr_at_signal):
+                            continue
+                        stop = entry_price - 2.0*atr_at_signal
+                        target = entry_price * (1.0 + target_pct)
+                        end = min(entry + max_hold, len(d)-1)
+                        exit_i, exit_price = end, float(d.close.iloc[end])
+                        for j in range(entry, end+1):
+                            op, hi, lo = float(d.open.iloc[j]), float(d.high.iloc[j]), float(d.low.iloc[j])
+                            if op <= stop:
+                                exit_i, exit_price = j, op
+                                break
+                            if lo <= stop:
+                                exit_i, exit_price = j, stop
+                                break
+                            if op >= target:
+                                exit_i, exit_price = j, target
+                                break
+                            if hi >= target:
+                                exit_i, exit_price = j, target
+                                break
+                        net = exit_price/entry_price - 1.0 - COST
+                        rows.append((symbol,strategy,"market50" if market_filter else "unfiltered",f"atr2_tp{int(target_pct*100)}_{max_hold}d",d.date.iloc[i],d.date.iloc[entry],d.date.iloc[exit_i],net))
+                        last_exit = max(last_exit, exit_i)
 trades = pd.DataFrame(rows, columns=["symbol","strategy","filter","exit_rule","signal_date","entry_date","exit_date","net_return"])
 if trades.empty:
     raise RuntimeError("No trades generated")
