@@ -1,0 +1,33 @@
+name: Swing research
+on:
+  workflow_dispatch:
+    inputs:
+      data_url:
+        description: HTTPS URL of trusted historical ZIP (or leave blank for Kite)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pandas numpy requests kiteconnect
+      - name: Acquire data
+        env:
+          DATA_URL: ${{ inputs.data_url }}
+          KITE_API_KEY: ${{ secrets.KITE_API_KEY }}
+          KITE_ACCESS_TOKEN: ${{ secrets.KITE_ACCESS_TOKEN }}
+        run: python research/swing_data.py
+      - run: python research/swing_engine.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swing-research-results
+          path: research_output/
+          if-no-files-found: warn
