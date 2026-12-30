@@ -6,6 +6,7 @@ on:
       - '.github/workflows/swing_research.yml'
       - 'research/portfolio_engine.py'
       - 'research/advanced_research.py'
+      - 'research/advanced_portfolio_engine.py'
   workflow_dispatch:
     inputs:
       artifact_id:
@@ -37,6 +38,8 @@ jobs:
         run: python research/portfolio_engine.py
       - name: Run market-filter and ATR-stop experiments
         run: python research/advanced_research.py
+      - name: Run ATR-stop portfolio simulations
+        run: python research/advanced_portfolio_engine.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
