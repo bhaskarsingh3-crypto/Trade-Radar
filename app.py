@@ -42,10 +42,10 @@ st.markdown(
       <div style="font-size:clamp(26px,3.2vw,36px);line-height:1.15;
                   font-weight:850;color:#F3F7FC;margin-bottom:8px;">Daily Market Overview</div>
       <div style="font-size:14px;color:#B8C8DC;line-height:1.6;">
-        Three scanners: Swing & Positional, Momentum and Long-Term.
+        Three scanners: Short-Term, Momentum and Long-Term.
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:15px;">
-        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">SWING &amp; POSITIONAL</span>
+        <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">SHORT-TERM</span>
         <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">MOMENTUM</span>
         <span style="padding:6px 10px;border-radius:20px;background:#1B3A50;color:#8DE6D9;font-size:11px;font-weight:700;">LONG-TERM</span>
         <span style="padding:6px 10px;border-radius:20px;background:#27364A;color:#D0D9E6;font-size:11px;font-weight:700;">NO AUTOMATIC ORDERS</span>
@@ -58,13 +58,13 @@ st.markdown(
 with st.container(border=True):
     st.subheader("One scan. Three independent strategies.")
     st.write(
-        "Run one combined scan to refresh Trade Radar, Flat Base, Momentum and Long-Term Tracker using shared "
-        "historical data. Each scanner keeps its own existing calculations and rules."
+        "Run one combined scan to refresh Short-Term, Momentum and Long-Term using shared "
+        "historical data. Short-Term uses Trend Pullback; Momentum and Long-Term retain their existing rules."
     )
-    long_term_universe = st.selectbox("Long-Term stock universe", ["Nifty 500", "Nifty 200"], index=0, help="Only Long-Term changes. Swing & Positional stays Nifty 200; Momentum stays F&O.")
+    long_term_universe = st.selectbox("Long-Term stock universe", ["Nifty 500", "Nifty 200"], index=0, help="Only Long-Term changes. Short-Term stays Nifty 200; Momentum stays F&O.")
     left, right = st.columns([2, 1])
     with left:
-        st.caption(f"Swing & Positional: Nifty 200 · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
+        st.caption(f"Short-Term: Nifty 200 · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
     with right:
         st.caption("Research only · No automatic orders")
     if st.button("🚀  Run Scan All", type="primary", use_container_width=True):
@@ -97,7 +97,7 @@ with st.container(border=True):
                 st.session_state["combined_scan_complete"] = True
                 publish_scan_results({**results, "combined_scan_complete": True})
                 status.success(
-                    f"Scan All completed · Swing & Positional: {results['stocks_count']} Nifty 200 stocks · Long-Term: {results.get('lt_scan_count', 0)} {results.get('lt_universe', long_term_universe)} stocks."
+                    f"Scan All completed · Short-Term: {results['stocks_count']} Nifty 200 stocks · Long-Term: {results.get('lt_scan_count', 0)} {results.get('lt_universe', long_term_universe)} stocks."
                 )
                 st.rerun()
             except Exception as exc:
@@ -138,32 +138,13 @@ st.divider()
 st.subheader("Latest scan snapshot")
 st.caption("Results shown here are from the latest completed scan in this session. A dash means no result is currently loaded.")
 
-c1, c2, c3, c4 = st.columns(4)
+c1, c2, c3 = st.columns(3)
 with c1:
-    st.metric("Trade Radar BUY", trade_buy if isinstance(trade_df, pd.DataFrame) else "—")
+    st.metric("Short-Term", "Open scanner" if st.session_state.get("swing_daily_history") else "Not scanned")
 with c2:
-    st.metric("Trade Radar Strong Watch", trade_watch if isinstance(trade_df, pd.DataFrame) else "—")
-with c3:
-    st.metric("Flat Base opportunities", flat_total if isinstance(flat_summary, dict) and flat_summary else "—")
-with c4:
     st.metric("Momentum leaders", momentum_leaders if isinstance(momentum_df, pd.DataFrame) else "—")
-
-with st.container(border=True):
-    st.markdown("### Scan health & freshness")
-    st.caption("Session-level status from the latest results already loaded. This panel does not imply live exchange connectivity.")
-    status_cols = st.columns(3)
-    with status_cols[0]:
-        st.markdown("**TRADE RADAR**")
-        st.write("Loaded" if isinstance(trade_df, pd.DataFrame) and trade_time else "Not scanned in this session")
-        st.caption(f"Last scan: {trade_time or '—'}")
-    with status_cols[1]:
-        st.markdown("**FLAT BASE**")
-        st.write("Loaded" if isinstance(flat_summary, dict) and flat_summary else "Not scanned in this session")
-        st.caption(f"Last scan: {flat_time or '—'}")
-    with status_cols[2]:
-        st.markdown("**MOMENTUM**")
-        st.write("Loaded" if isinstance(momentum_df, pd.DataFrame) and momentum_time else "Not scanned in this session")
-        st.caption(f"Last scan: {momentum_time or '—'}")
+with c3:
+    st.metric("Long-Term", "Loaded" if st.session_state.get("lt_scan_time") else "Not scanned")
 
 if live_price_error:
     st.warning(
@@ -177,24 +158,14 @@ st.info(
 )
 
 st.subheader("Three scanner workspaces")
-st.caption("Trade Radar and Flat Base are presented together; their calculations remain independent.")
+st.caption("Short-Term, Momentum and Long-Term are independent strategies.")
 a, b, c = st.columns(3)
 
 with a:
     with st.container(border=True):
-        st.markdown("### 📈 Swing & Positional")
-        st.caption("Trade Radar + Flat Base · BUY and STRONG WATCH only")
-        st.metric("BUY", len(set(
-            trade_df.loc[trade_df.get("Signal", pd.Series(dtype=str)).eq("BUY"), "Stock"].dropna().astype(str).str.upper().tolist()
-            if isinstance(trade_df, pd.DataFrame) and "Stock" in trade_df else []
-        ) | set(
-            pd.concat([flat_swing, flat_positional], ignore_index=True).loc[
-                lambda x: x.get("Action", pd.Series(dtype=str)).astype(str).str.upper().eq("BUY"), "Symbol"
-            ].dropna().astype(str).str.upper().tolist()
-            if not flat_swing.empty or not flat_positional.empty else []
-        )))
-        st.caption("One combined shortlist across both swing/positional strategies.")
-        st.page_link("pages/1_Swing_Positional_Scanner.py", label="Open Swing & Positional", icon="↗")
+        st.markdown("### 📈 Short-Term")
+        st.caption("Trend Pullback · 2× ATR · 60 sessions")
+        st.page_link("pages/1_Swing_Positional_Scanner.py", label="Open Short-Term", icon="↗")
 
 with b:
     with st.container(border=True):
@@ -220,14 +191,12 @@ with c:
         st.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Open Long-Term", icon="↗")
 
 if st.session_state.get("combined_scan_complete"):
-    st.success("Latest combined scan completed. Each strategy's own rules and category logic remain separate.")
+    st.success("Latest combined scan completed. The three scanner strategies remain independent.")
 
 with st.expander("How the combined scan works"):
     st.write(
-        "The combined scan reuses one 1900-calendar-day download per Nifty 200 stock, then downloads any additional Long-Term-only constituents for Nifty 500. "
-        "Trade Radar receives only its original 400-calendar-day window; Flat Base and "
-        "Momentum receive their original 1900-day window. Long-Term can independently use Nifty 200 or Nifty 500. Current F&O eligibility is "
-        "checked from Zerodha's NFO instrument master."
+        "Short-Term and Momentum share Nifty 200 daily history; Long-Term uses its selected universe. "
+        "Short-Term ranks completed-candle pullback signals by 63-session momentum. No automatic orders are placed."
     )
     st.caption(
         "Results are held in this Streamlit session. A server restart or new session can clear them. "
