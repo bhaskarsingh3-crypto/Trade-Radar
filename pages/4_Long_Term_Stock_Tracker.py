@@ -21,6 +21,10 @@ HOLDINGS_COLUMNS = ["Symbol", "Purchase Date", "Purchase Price", "Quantity"]
 
 st.set_page_config(page_title="Long-Term Stock Tracker", page_icon="📈", layout="wide")
 apply_dashboard_theme()
+st.sidebar.page_link("app.py", label="Daily Overview", icon="🏠")
+st.sidebar.page_link("pages/1_Swing_Positional_Scanner.py", label="Short-Term", icon="📈")
+st.sidebar.page_link("pages/3_Momentum_Monitor.py", label="Momentum", icon="🚀")
+st.sidebar.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term", icon="📊")
 st.title("📈 Long-Term Stock Tracker")
 st.caption("Weekly EMA21 reclaim · Fresh BUY signals · Manually recorded long-term holdings · No automatic orders")
 
