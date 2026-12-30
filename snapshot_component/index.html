@@ -1,0 +1,26 @@
+<!doctype html><html><body><script>
+(() => {
+  const key = "trade_radar_scan_snapshot_v1";
+  const send = (type, extra = {}) => window.parent.postMessage({isStreamlitMessage:true,type,...extra},"*");
+  function timestamp(s) { try { return JSON.parse(s).saved_at || 0; } catch(e) { return 0; } }
+  window.addEventListener("message", e => {
+    if (!e.data || e.data.type !== "streamlit:render") return;
+    const incoming = e.data.args.snapshot || "";
+    let saved = "";
+    try {
+      saved = localStorage.getItem(key) || "";
+      if (incoming && timestamp(incoming) > timestamp(saved)) {
+        localStorage.setItem(key, incoming);
+        saved = incoming;
+      }
+    } catch (err) {
+      send("streamlit:setComponentValue",{value:"",dataType:"json"});
+      send("streamlit:setFrameHeight",{height:0});
+      return;
+    }
+    send("streamlit:setComponentValue",{value:saved,dataType:"json"});
+    send("streamlit:setFrameHeight",{height:0});
+  });
+  send("streamlit:componentReady",{apiVersion:1});
+})();
+</script></body></html>
