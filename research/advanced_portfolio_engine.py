@@ -67,6 +67,9 @@ def main():
 
     pd.DataFrame(summaries).to_csv(ROOT / "advanced_portfolio_summary.csv", index=False)
     pd.DataFrame(annual_rows).to_csv(ROOT / "advanced_portfolio_annual.csv", index=False)
+    missing = set(STRATEGIES) - set(pd.DataFrame(summaries).get("strategy", []))
+    if missing:
+        raise RuntimeError(f"Missing portfolio strategies: {sorted(missing)}")
     print(f"Advanced portfolio simulations completed: {len(summaries)}")
     if summaries:
         print(pd.DataFrame(summaries).query("period == 'holdout_2024_onward'").sort_values("cagr", ascending=False).to_string(index=False))
