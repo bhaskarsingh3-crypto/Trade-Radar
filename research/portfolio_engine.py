@@ -56,6 +56,8 @@ def simulate(trades, prices, strategy, slots):
         for symbol, signal_date in zip(candidates["symbol"], candidates["signal_date"])
     ]
     candidates = candidates.dropna(subset=["rank_63d"])
+    if candidates.empty:
+        return None, []
     candidates["entry_date"] = pd.to_datetime(candidates["entry_date"])
     candidates["exit_date"] = pd.to_datetime(candidates["exit_date"])
     candidates["signal_date"] = pd.to_datetime(candidates["signal_date"])
@@ -65,11 +67,14 @@ def simulate(trades, prices, strategy, slots):
         day: group.to_dict("records")
         for day, group in candidates.groupby("entry_date", sort=True)
     }
+    first_entry = candidates["entry_date"].min()
+    last_exit = candidates["exit_date"].max()
     calendar = sorted(
         set(
             day
             for symbol_data in prices.values()
             for day in symbol_data["close"].index
+            if first_entry <= day <= last_exit
         )
     )
     if not calendar:
