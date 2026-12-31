@@ -70,9 +70,13 @@ def run(raw, cost=.0025):
         cash=1.; positions={}; last=calendar[0]
         for i,date in enumerate(calendar):
             day=daily.xs(date,level="date")
+            if set(positions)-set(day.index):
+                raise ValueError(f"Missing held-symbol price on {date}; verify delisting or suspension")
             # Orders decided from previous close execute at current open.
             if i:
                 prev=daily.xs(last,level="date")
+                if set(positions)-set(prev.index):
+                    raise ValueError(f"Missing prior price on {last}")
                 for sym in list(positions):
                     if sym in prev.index and sym in day.index:
                         q,entry,entrydate=positions[sym]
