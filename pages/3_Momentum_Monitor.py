@@ -323,6 +323,12 @@ if has_saved_momentum_snapshot:
     )
 else:
     st.subheader("Scan universe")
+    if st.session_state.get("momentum_force_refresh") and not st.session_state.get("momentum_universe"):
+        try:
+            st.session_state["momentum_universe"] = get_nifty200_stocks()
+        except Exception as exc:
+            st.error(f"Unable to load universe: {exc}")
+            st.session_state.pop("momentum_force_refresh", None)
     if st.button("Load Nifty 200 universe"):
         try:
             st.session_state["momentum_universe"] = get_nifty200_stocks()
@@ -353,7 +359,9 @@ else:
         disabled=not bool(symbols)
     )
 
+    scan_clicked = scan_clicked or (bool(st.session_state.get("momentum_force_refresh")) and bool(symbols))
     if scan_clicked:
+        st.session_state.pop("momentum_force_refresh", None)
         kite, profile = connect_zerodha()
         if kite is None:
             st.error("Zerodha connection failed. Check API key and access token.")
