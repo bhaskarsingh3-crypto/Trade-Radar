@@ -29,7 +29,9 @@ def features(d):
         x=x.copy()
         x["ma50"]=x.close.rolling(50).mean()
         x["ma200"]=x.close.rolling(200).mean()
+        x["ma150"]=x.close.rolling(150).mean()
         x["rising50"]=x.ma50>x.ma50.shift(20)
+        x["rising200"]=x.ma200>x.ma200.shift(20)
         x["ema20"]=x.close.ewm(span=20,adjust=False).mean()
         x["weekly50"]=x.set_index("date").close.resample("W-FRI").last().ewm(span=50,adjust=False,min_periods=50).mean().reindex(x.date,method="ffill").to_numpy()
         x["vol"]=np.log(x.close/x.close.shift()).rolling(252,min_periods=252).std()*np.sqrt(252)
@@ -50,6 +52,8 @@ def run(raw, cost=.0025):
     ranks=[]
     for p,g in monthly.groupby("period"):
         g=g.copy()
+        g=g.dropna(subset=[f"a{h}" for h in (1,3,6,12)]).copy()
+        if g.empty: continue
         for h in (1,3,6,12):
             a=g[f"a{h}"]
             sd=a.std(ddof=0)
@@ -62,6 +66,7 @@ def run(raw, cost=.0025):
             v["rank"]=range(1,len(v)+1)
             v["strategy"]=name
             ranks.append(v[["period","symbol","strategy","rank","score","r1","r3","r6","r12"]])
+    if not ranks: raise ValueError("No valid monthly rankings")
     ranks=pd.concat(ranks)
     ranks["review"]=ranks.period+1
     lookup={(s,p):g.sort_values("rank") for (s,p),g in ranks.groupby(["strategy","review"])}
@@ -89,13 +94,14 @@ def run(raw, cost=.0025):
                 if pd.Timestamp(date).month!=pd.Timestamp(last).month or pd.Timestamp(date).year!=pd.Timestamp(last).year:
                     p=pd.Timestamp(date).to_period("M")
                     cohort=lookup.get((name,p))
+                    if cohort is not None and cohort.period.iloc[0] != p-1: raise ValueError("Invalid review anchor")
                     if cohort is not None:
                         eligible=[]
                         for r in cohort.itertuples():
                             sym=r.symbol
                             if r.rank>30 or sym not in prev.index or sym not in day.index: continue
                             a=prev.loc[sym]
-                            if min(r.r6,r.r12)<=0 or not (a.close>a.ma50>a.ma200 and a.rising50): continue
+                            if min(r.r6,r.r12)<=0 or not (a.close>a.ma50>a.ma150>a.ma200 and a.rising50 and a.rising200): continue
                             if a.close/a.ema20-1>0.10: continue
                             eligible.append(sym)
                             if len(eligible)==2: break
@@ -130,6 +136,7 @@ def main():
     for name,g in eq.groupby("strategy"):
         e=g.equity
         years=(g.date.iloc[-1]-g.date.iloc[0]).days/365.25
+        if years<=0: raise ValueError("Insufficient simulation period")
         dd=e/e.cummax()-1
         t=tr[tr.strategy==name]
         wins=t.loc[t["return"]>0,"return"].sum()
