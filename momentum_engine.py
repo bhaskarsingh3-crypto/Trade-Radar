@@ -47,7 +47,7 @@ def completed_daily_data(candles):
     return df.reset_index(drop=True)
 
 
-def calculate_stock_metrics(symbol, daily):
+def calculate_stock_metrics(symbol, daily, review_date=None):
     close = daily["close"].astype(float).reset_index(drop=True)
 
     if len(close) < VOLATILITY_DAYS + 1:
@@ -69,7 +69,10 @@ def calculate_stock_metrics(symbol, daily):
 
     # Use the last fully completed calendar month, never the partial current month.
     latest_daily_date = pd.Timestamp(data["date"].iloc[-1])
-    anchor_period = latest_daily_date.to_period("M") - 1
+    review_date = pd.Timestamp(review_date if review_date is not None else datetime.now(IST).date())
+    anchor_period = review_date.to_period("M") - 1
+    if latest_daily_date.to_period("M") < anchor_period:
+        return None, f"Missing data for review month {anchor_period}"
 
     required_periods = [
         anchor_period,
@@ -193,6 +196,8 @@ def calculate_stock_metrics(symbol, daily):
         "Risk Adj 12M": risk_adj_12m,
         "Annual Volatility %": annual_vol * 100,
         "Momentum As Of": anchor_period.to_timestamp("M").date(),
+        "Momentum Price Date": anchor_date.date(),
+        "1M Return %": (price_ref / float(monthly_periods.loc[anchor_period - 1]) - 1) * 100,
         "20 EMA": ema20,
         "50 DMA": ma50,
         "150 DMA": ma150,
@@ -216,6 +221,11 @@ def build_momentum_ranking(rows):
         return pd.DataFrame()
 
     df = pd.DataFrame(rows)
+    # All stocks must use the same latest observed session in the review month.
+    # A stale symbol must not be ranked against fresher peers.
+    if "Momentum Price Date" in df:
+        common_date = df["Momentum Price Date"].max()
+        df = df[df["Momentum Price Date"] == common_date].copy()
 
     # NSE Nifty200 Momentum 30: standardize the 6M and 12M
     # volatility-adjusted momentum ratios across the eligible universe.
@@ -251,7 +261,7 @@ def build_momentum_ranking(rows):
         "NORMAL"
     )
 
-    # Weekly selection: take up to two highest-ranked established leaders.
+    # Monthly selection: take up to two highest-ranked established leaders.
     # Breakout is not mandatory; this is a multi-week/month momentum strategy.
     # The 10% 20-DMA extension is a soft entry guard, not a sell signal.
     eligible = df[
