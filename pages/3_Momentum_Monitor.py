@@ -42,11 +42,11 @@ st.sidebar.page_link("pages/3_Momentum_Monitor.py", label="Momentum", icon="🚀
 st.sidebar.page_link("pages/4_Long_Term_Stock_Tracker.py", label="Long-Term", icon="📊")
 
 st.title("🚀 Momentum Monitor")
-st.caption("Nifty 200 · Relative and absolute strength · Designed to track sustained leaders")
+st.caption("Nifty 200 · Monthly relative and absolute strength · Completed prior-month prices")
 
 
 with st.expander("About this scanner and its limitations", expanded=False):
-    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each weekly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. New BUY entries require a completed daily close no more than 10% above the daily 20 EMA. A completed daily close below the 200 DMA is the SELL trigger; 50 DMA weakness is REVIEW only.")
+    st.write("Monitoring only — no automatic orders or guaranteed BUY signals. Each monthly review selects up to two of the strongest qualified momentum leaders. Existing holdings are reviewed for trend deterioration. The ranking uses a Nifty 200 F&O universe and is not an official NSE index replication. New BUY entries require a completed daily close no more than 10% above the daily 20 EMA. A completed daily close below the 200 DMA is the SELL trigger; 50 DMA weakness is REVIEW only.")
 
 
 
@@ -255,7 +255,7 @@ def show_table(df):
         view[col] = view[col].map(lambda x: f"₹{x:,.2f}")
     if "20 EMA Distance %" in view.columns:
         view["20 EMA Distance %"] = view["20 EMA Distance %"].map(fmt_pct)
-    for col in ["6M Return %", "12M Return %", "Annual Volatility %"]:
+    for col in ["1M Return %", "6M Return %", "12M Return %", "Annual Volatility %"]:
         view[col] = view[col].map(fmt_pct)
     if "Supertrend 10,2" in view.columns:
         view["Supertrend 10,2"] = view["Supertrend 10,2"].map(lambda x: f"₹{x:,.2f}")
@@ -266,9 +266,9 @@ def show_table(df):
 
     columns = [
         "Rank", "Symbol", "Status", "Trend Status", "Close", "6M Return %",
-        "12M Return %", "Momentum Score", "20 EMA Distance %", "Entry Risk", "RSI 14", "Runner Trend",
+        "12M Return %", "Momentum Score", "1M Return %", "20 EMA Distance %", "Entry Risk", "RSI 14", "Runner Trend",
         "Supertrend 10,2", "20 EMA", "50 DMA", "150 DMA", "200 DMA",
-        "200 DMA Rising", "Momentum As Of", "Latest Date"
+        "200 DMA Rising", "Momentum As Of", "Momentum Price Date", "Latest Date"
     ]
     st.dataframe(
         view[[c for c in columns if c in view.columns]],
@@ -299,6 +299,22 @@ has_saved_momentum_snapshot = (
     and bool(st.session_state.get("momentum_scan_time"))
 )
 
+review_month = pd.Timestamp(datetime.now(IST).date()).to_period("M") - 1
+if has_saved_momentum_snapshot:
+    snapshot = st.session_state["momentum_results"]
+    fresh = (not snapshot.empty and "Momentum As Of" in snapshot
+             and "Momentum Price Date" in snapshot
+             and pd.to_datetime(snapshot["Momentum As Of"]).dt.to_period("M").eq(review_month).all())
+    if fresh:
+        st.success(f"FRESH {review_month} momentum ranking · Price data through {snapshot['Momentum Price Date'].max()}")
+    else:
+        st.warning(f"OLD / UNVERIFIED snapshot — not confirmed for {review_month}. Do not treat it as this month's selection.")
+    if st.button("Force fresh Momentum ranking", use_container_width=True):
+        for key in ("momentum_results", "momentum_scan_time", "momentum_daily_history", "momentum_errors"):
+            st.session_state.pop(key, None)
+        st.session_state["momentum_force_refresh"] = True
+        st.rerun()
+
 if has_saved_momentum_snapshot:
     st.success(
         f"Momentum results from Scan All are loaded · "
@@ -307,6 +323,12 @@ if has_saved_momentum_snapshot:
     )
 else:
     st.subheader("Scan universe")
+    if st.session_state.get("momentum_force_refresh") and not st.session_state.get("momentum_universe"):
+        try:
+            st.session_state["momentum_universe"] = get_nifty200_stocks()
+        except Exception as exc:
+            st.error(f"Unable to load universe: {exc}")
+            st.session_state.pop("momentum_force_refresh", None)
     if st.button("Load Nifty 200 universe"):
         try:
             st.session_state["momentum_universe"] = get_nifty200_stocks()
@@ -327,7 +349,7 @@ else:
         "6M and 12M returns divided by one-year annualised daily log-return volatility; "
         "cross-sectional z-scores combined 50/50 and converted to a Normalized Momentum "
         "Score. Current Nifty 200 F&O eligibility and one-year history are checked. "
-        "The weekly review selects up to two leaders from the top-30 qualified momentum cohort; it is not an official index reconstitution or weight calculation."
+        "The monthly review selects up to two leaders from the top-30 qualified momentum cohort; it is not an official index reconstitution or weight calculation."
     )
 
     scan_clicked = st.button(
@@ -337,7 +359,9 @@ else:
         disabled=not bool(symbols)
     )
 
+    scan_clicked = scan_clicked or (bool(st.session_state.get("momentum_force_refresh")) and bool(symbols))
     if scan_clicked:
+        st.session_state.pop("momentum_force_refresh", None)
         kite, profile = connect_zerodha()
         if kite is None:
             st.error("Zerodha connection failed. Check API key and access token.")
@@ -439,16 +463,16 @@ if "momentum_results" in st.session_state:
     leaders = df[df["Status"] == "RISING LEADER"].head(TOP_LEADERS).copy() if not df.empty else pd.DataFrame()
 
     c1, c2 = st.columns(2)
-    c1.metric("Weekly BUY candidates", len(buy))
+    c1.metric("Monthly BUY candidates", len(buy))
     c2.metric("Other qualified leaders", len(leaders))
 
-    buy_tab, leaders_tab = st.tabs(["WEEKLY BUY", "RISING LEADERS"])
+    buy_tab, leaders_tab = st.tabs(["MONTHLY BUY", "TOP 30 RANKINGS"])
     with buy_tab:
         st.caption("Up to two highest-ranked qualified leaders. Breakout is not compulsory; candidates more than 10% above the daily 20 EMA are held back from BUY to avoid chasing an extended move.")
         show_table(buy)
     with leaders_tab:
         st.caption("Other top-30 stocks with positive 6M/12M momentum and a confirmed rising trend. These remain on watch for future weekly reviews.")
-        show_table(leaders)
+        show_table(df.head(30))
 
     excel_data = make_momentum_excel_export(
         buy, leaders, pd.DataFrame(), st.session_state.get("momentum_scan_time", "N/A")
