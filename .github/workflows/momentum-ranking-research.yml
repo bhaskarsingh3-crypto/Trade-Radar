@@ -33,12 +33,12 @@ jobs:
         run: python momentum_ranking_download.py --days 1900
       - name: Run comparative portfolio research
         run: python momentum_ranking_comparison.py momentum_ranking_input.csv
-      - name: Upload research outputs
+      - name: Run weekly and hybrid comparison\n        run: python momentum_weekly_comparison.py momentum_ranking_input.csv\n      - name: Upload research outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: momentum-ranking-research-results
           path: |
-            momentum_ranking_results/
+            momentum_ranking_results/\n            momentum_weekly_results/
             momentum_ranking_download_errors.csv
           if-no-files-found: warn
