@@ -18,7 +18,7 @@ def weekly_signals(raw):
             w[f"a{h}"]=w[f"r{h}"]/w.vol
         w["symbol"]=sym
         out.append(w.reset_index())
-    return pd.concat(out,ignore_index=True),d
+    for sym,x in d.groupby("symbol"):\n        bars=x.set_index("date").close.resample("W-FRI").last().to_frame("close")\n        bars["ema50"]=bars.close.ewm(span=50,adjust=False,min_periods=50).mean()\n        d.loc[x.index,"weekly_ema50"]=bars.ema50.reindex(x.date,method="ffill").to_numpy()\n    return pd.concat(out,ignore_index=True),d
 
 def backtest_weekly(raw,cost=.0025,hybrid=False):
     w,d=weekly_signals(raw)
