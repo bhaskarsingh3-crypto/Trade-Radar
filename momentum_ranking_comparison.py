@@ -89,7 +89,7 @@ def run(raw, cost=.0025):
                         if pd.notna(row.weekly50) and row.close<row.weekly50:
                             proceeds=q*day.loc[sym,"open"]*(1-cost/2)
                             cash+=proceeds
-                            trades.append((name,sym,entrydate,date,proceeds/(q*entry)-1))
+                            trades.append((name,sym,entrydate,date,proceeds/entry-1))  # entry stores invested cash basis, not share price
                             del positions[sym]
                 if pd.Timestamp(date).month!=pd.Timestamp(last).month or pd.Timestamp(date).year!=pd.Timestamp(last).year:
                     p=pd.Timestamp(date).to_period("M")
