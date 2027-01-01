@@ -82,15 +82,19 @@ def run(raw, cost=.0025):
                 prev=daily.xs(last,level="date")
                 if set(positions)-set(prev.index):
                     raise ValueError(f"Missing prior price on {last}")
-                for sym in list(positions):
-                    if sym in prev.index and sym in day.index:
-                        q,entry,entrydate=positions[sym]
-                        row=prev.loc[sym]
-                        if pd.notna(row.weekly50) and row.close<row.weekly50:
-                            proceeds=q*day.loc[sym,"open"]*(1-cost/2)
-                            cash+=proceeds
-                            trades.append((name,sym,entrydate,date,proceeds/entry-1))  # entry stores invested cash basis, not share price
-                            del positions[sym]
+                # Weekly exit confirmation: evaluate only the last completed
+                # trading session of the prior week, then execute next session.
+                new_week = pd.Timestamp(date).to_period("W-FRI") != pd.Timestamp(last).to_period("W-FRI")
+                if new_week:
+                    for sym in list(positions):
+                        if sym in prev.index and sym in day.index:
+                            q,entry,entrydate=positions[sym]
+                            row=prev.loc[sym]
+                            if pd.notna(row.weekly50) and row.close<row.weekly50:
+                                proceeds=q*day.loc[sym,"open"]*(1-cost/2)
+                                cash+=proceeds
+                                trades.append((name,sym,entrydate,date,proceeds/entry-1))  # entry stores invested cash basis, not share price
+                                del positions[sym]
                 if pd.Timestamp(date).month!=pd.Timestamp(last).month or pd.Timestamp(date).year!=pd.Timestamp(last).year:
                     p=pd.Timestamp(date).to_period("M")
                     cohort=lookup.get((name,p))
