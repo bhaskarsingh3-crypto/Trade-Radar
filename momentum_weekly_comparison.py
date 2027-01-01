@@ -52,7 +52,7 @@ def backtest_weekly(raw,cost=.0025,hybrid=False):
                 if pd.notna(sig.get("weekly_ema50",np.nan)) and sig.close<sig.weekly_ema50:
                     proceeds=q*day.loc[sym,"open"]*(1-cost/2); cash+=proceeds
                     trades.append((sym,entrydate,dt,proceeds/basis-1)); del pos[sym]
-            new_week=dt.weekday()==0
+            new_week=dt.to_period("W-FRI") != prevdt.to_period("W-FRI")
             if new_week:
                 prevweek=pd.Timestamp(prevdt).to_period("W-FRI").end_time.normalize()
                 cohort=lookup.get(prevweek)
