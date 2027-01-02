@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 from ui_theme import apply_dashboard_theme
 from scan_state import hydrate_scan_results
-from short_term_engine import (
+from short_term_strategy import (
     build_short_term_results,
     display_status,
     MAX_POSITIONS,
