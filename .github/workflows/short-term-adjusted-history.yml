@@ -1,6 +1,9 @@
 name: Short-Term Adjusted NSE History Portfolio Validation
 
 on:
+  push:
+    branches:
+      - research/short-term-long-history-2005-2026
   workflow_dispatch:
 
 permissions:
