@@ -475,7 +475,7 @@ def main():
     portfolio_rows = []
     # Compare time-only exits with a small pre-declared grid of fixed targets
     # and ATR stops; entries and 63-session momentum ranking remain unchanged.
-    param_grid = [(0.0, 0.0), (0.03, 1.5), (0.04, 1.5), (0.04, 2.0), (0.04, 2.5)]
+    param_grid = [(0.0, 0.0)]  # final strict-PIT rerun: time-only baseline and signal variants
     for s in ["baseline", "adx25", "adx25_breadth60"]:
         for target, stop_mult in param_grid:
             st, trades = portfolio_simulation(x, s, target, stop_mult=stop_mult,
