@@ -5,7 +5,7 @@ from zerodha_data import connect_zerodha
 from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
 from scan_state import hydrate_scan_results, publish_scan_results
-from short_term_engine import build_short_term_results, calculate_nifty500_breadth
+from short_term_strategy import build_short_term_results, calculate_nifty500_breadth
 
 st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
 
