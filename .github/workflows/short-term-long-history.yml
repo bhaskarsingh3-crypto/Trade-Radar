@@ -2,6 +2,9 @@ name: Short-Term 2005-2026 Historical Event Study
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - research/short-term-long-history-2005-2026
 
 permissions:
   contents: read
