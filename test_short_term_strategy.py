@@ -2,7 +2,7 @@ import unittest
 
 import pandas as pd
 
-from short_term_engine import calculate_nifty500_breadth, build_short_term_results
+from short_term_strategy import calculate_nifty500_breadth, build_short_term_results, diagnose_short_term_filters
 
 
 def rising_candles():
@@ -43,6 +43,11 @@ class ShortTermStrategyTests(unittest.TestCase):
         rows, errors = build_short_term_results({}, breadth)
         self.assertEqual(rows, [])
         self.assertEqual(errors, [])
+
+    def test_diagnostics_report_history_funnel(self):
+        diagnostics = diagnose_short_term_filters({}, {"valid": True, "breadth_pct": 70.0})
+        self.assertEqual(diagnostics["Downloaded symbols"], 0)
+        self.assertEqual(diagnostics["Final qualifying signals"], 0)
 
     def test_missing_breadth_blocks_entries_with_clear_error(self):
         rows, errors = build_short_term_results({}, None)
