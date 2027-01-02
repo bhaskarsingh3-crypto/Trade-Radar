@@ -47,6 +47,8 @@ def indicators(g: pd.DataFrame) -> pd.DataFrame:
     # Strict bullish engulfing: previous red body, current green body, current body
     # fully covers previous real body.
     engulf = (c > g.open) & (prev_c < g.open.shift()) & (g.open <= prev_c) & (c >= g.open.shift())
+    g["atr"] = atr
+    g["mom63"] = c / c.shift(63) - 1
     g["baseline"] = baseline
     g["adx20"] = baseline & (adx > 20)
     g["adx25"] = baseline & (adx > 25)
@@ -75,6 +77,116 @@ def metrics(x: pd.DataFrame, strategy: str, horizon: int, cost: float) -> dict:
         "profit_factor": round(float(gp/gl), 3) if gl > 0 else (None if gp == 0 else "inf"),
         "expectancy_pct": round(float(z.mean()*100), 3) if len(z) else None,
     }
+
+
+
+def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost: float = 0.005,
+                         max_positions: int = 3, max_hold: int = 20) -> tuple[dict, pd.DataFrame]:
+    """Conservative daily OHLC simulation; one equal-weight slot per position.
+
+    Entry next session open. Initial stop = 1.5 x signal-day ATR. Target is a
+    fixed percentage. If stop and target both trade during a session, stop wins.
+    Intraday exits do not free a slot for a same-day new entry. Existing positions
+    are never pyramided. Time exit is close of the 20th session after entry.
+    """
+    need = ["isin", "date", "open", "high", "low", "close", "baseline", strategy,
+            "entry_open", "atr", "mom63"]
+    d = x[need].copy().sort_values(["date", "isin"])
+    signals = d[d[strategy] & d.entry_open.notna() & d.atr.notna() & (d.entry_open > 0)].copy()
+    signals["entry_date"] = signals.groupby("isin").date.shift(-1)
+    # entry_open was precomputed from next row; get actual next row date directly.
+    date_map = d.groupby("isin")["date"].shift(-1)
+    signals["entry_date"] = date_map.loc[signals.index]
+    signals = signals.dropna(subset=["entry_date"])
+    by_day = {day: g.sort_values(["mom63", "isin"], ascending=[False, True])
+              for day, g in signals.groupby("entry_date")}
+    bars_by_day = {day: g for day, g in d.groupby("date")}
+    all_days = sorted(bars_by_day)
+    held = {}
+    trades = []
+    for day in all_days:
+        bars = bars_by_day[day].set_index("isin")
+        # Process gap-through exits at open first; other stop/target exits consume
+        # the slot for the whole session, even if they occur intraday.
+        for isin in list(held):
+            if isin not in bars.index:
+                continue
+            pos = held[isin]; bar = bars.loc[isin]
+            if bar.open <= pos["stop"]:
+                px = float(bar.open); reason = "gap_stop"
+                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": reason})
+                del held[isin]
+            elif bar.open >= pos["target"]:
+                px = float(bar.open); reason = "gap_target"
+                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": reason})
+                del held[isin]
+        # Fill new positions at today's open, ranked by the live scanner's 63d momentum.
+        candidates = by_day.get(day)
+        if candidates is not None:
+            for _, sig in candidates.iterrows():
+                isin = sig.isin
+                if len(held) >= max_positions:
+                    break
+                if isin in held or isin not in bars.index:
+                    continue
+                entry = float(bars.loc[isin].open)
+                if not np.isfinite(entry) or entry <= 0:
+                    continue
+                atr = float(sig.atr)
+                held[isin] = {"isin": isin, "signal_date": sig.date, "entry_date": day,
+                              "entry_price": entry, "stop": entry - 1.5 * atr,
+                              "target": entry * (1 + target_pct), "mom63": float(sig.mom63)}
+        # Evaluate intraday stop/target, conservative stop-first ambiguity.
+        for isin in list(held):
+            if isin not in bars.index:
+                continue
+            pos = held[isin]; bar = bars.loc[isin]
+            stop_hit = float(bar.low) <= pos["stop"]
+            target_hit = float(bar.high) >= pos["target"]
+            if stop_hit or target_hit:
+                if stop_hit:
+                    px = min(float(bar.open), pos["stop"]) if float(bar.open) < pos["stop"] else pos["stop"]
+                    reason = "stop"
+                else:
+                    px = max(float(bar.open), pos["target"]) if float(bar.open) > pos["target"] else pos["target"]
+                    reason = "target"
+                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": reason})
+                del held[isin]
+            elif (pd.Timestamp(day) - pd.Timestamp(pos["entry_date"])).days >= 50:
+                # Calendar-day fallback is not used as the holding clock; the
+                # session count is tracked from available daily bars below.
+                pass
+        # Time exits are session-count based. Track age using date position.
+        for isin in list(held):
+            pos = held[isin]
+            entry_idx = all_days.index(pos["entry_date"])
+            if all_days.index(day) - entry_idx >= max_hold and isin in bars.index:
+                px = float(bars.loc[isin].close)
+                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": "time"})
+                del held[isin]
+    # Mark remaining positions at final close.
+    if all_days:
+        last_day = all_days[-1]; last_bars = bars_by_day[last_day].set_index("isin")
+        for isin, pos in held.items():
+            if isin in last_bars.index:
+                trades.append({**pos, "exit_date": last_day, "exit_price": float(last_bars.loc[isin].close),
+                               "exit_reason": "end_of_test"})
+    t = pd.DataFrame(trades)
+    if t.empty:
+        return {"strategy": strategy, "target_pct": target_pct*100, "trades": 0}, t
+    t["net_return_pct"] = ((t.exit_price / t.entry_price - 1) - cost) * 100
+    wins = t.loc[t.net_return_pct > 0, "net_return_pct"].sum()
+    losses = -t.loc[t.net_return_pct < 0, "net_return_pct"].sum()
+    stats = {"strategy": strategy, "target_pct": target_pct*100, "max_positions": max_positions,
+             "max_hold_sessions": max_hold, "cost_pct": cost*100, "trades": int(len(t)),
+             "win_rate_pct": round(float((t.net_return_pct > 0).mean()*100), 2),
+             "avg_net_return_pct": round(float(t.net_return_pct.mean()), 3),
+             "median_net_return_pct": round(float(t.net_return_pct.median()), 3),
+             "profit_factor": round(float(wins/losses), 3) if losses > 0 else None,
+             "target_exit_pct": round(float((t.exit_reason.isin(["target", "gap_target"])).mean()*100), 2),
+             "stop_exit_pct": round(float((t.exit_reason.isin(["stop", "gap_stop"])).mean()*100), 2),
+             "time_or_eot_exit_pct": round(float(t.exit_reason.isin(["time", "end_of_test"]).mean()*100), 2)}
+    return stats, t
 
 def main():
     ap = argparse.ArgumentParser()
@@ -173,6 +285,19 @@ def main():
     (outdir / "data_audit.json").write_text(json.dumps(audit, indent=2))
     print(json.dumps(audit, indent=2))
     print(summary[(summary.horizon_sessions == 20) & (summary.round_trip_cost_pct == 0.5)].to_string(index=False))
+    # Portfolio-level follow-up: max 3 concurrent positions, rank by the live
+    # scanner's 63-session momentum, next-open entries, 1.5 ATR stop, 20-session
+    # time exit, and conservative stop-first OHLC ambiguity.
+    portfolio_rows = []
+    for s in ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12"]:
+        for target in (0.03, 0.04):
+            st, trades = portfolio_simulation(x, s, target, cost=0.005, max_positions=3, max_hold=20)
+            portfolio_rows.append(st)
+            if not trades.empty:
+                trades.to_csv(outdir / f"portfolio_trades_{s}_target{int(target*100)}.csv", index=False)
+    pd.DataFrame(portfolio_rows).to_csv(outdir / "portfolio_summary.csv", index=False)
+    print("\\nPORTFOLIO TEST (3 positions):")
+    print(pd.DataFrame(portfolio_rows).to_string(index=False))
 
 if __name__ == "__main__":
     main()
