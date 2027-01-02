@@ -371,7 +371,7 @@ def main():
             chunks.append(g.loc[keep].copy())
     if not chunks:
         raise RuntimeError("No overlap between PIT ISINs and NSE EOD ISINs; inspect identifier mapping")
-    data = pd.concat(chunks, ignore_index=True)
+    data = pd.concat(chunks, ignore_index=True).drop_duplicates(["isin", "date"], keep="last")
     groups = []
     for _, g in data.groupby("isin", sort=False):
         if len(g) >= 220:
@@ -407,7 +407,7 @@ def main():
         "last_price_date": str(data.date.max().date()),
         "pit_first_available": str(pit.pit_available_date.min().date()),
         "pit_last_available": str(pit.pit_available_date.max().date()),
-        "note": "Event study only; overlapping signals are retained. Not a max-3-position portfolio simulation. Returns exclude dividends/rights not present in source adjustments. Cost is a flat round-trip haircut, not a broker-contract-note reconstruction."
+        "note": "Event study retains overlapping signals. Separate max-3-position portfolio simulation uses next-open entries, 1.5 ATR stop, fixed 3%/4% target, 20-session time exit, momentum ranking and 0.5% round-trip cost. Price returns exclude dividends and rights; raw-source mode backward-adjusts only recognized bonus/face-value splits."
     }
     (outdir / "data_audit.json").write_text(json.dumps(audit, indent=2))
     print(json.dumps(audit, indent=2))
