@@ -91,7 +91,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
     """
     need = ["isin", "date", "open", "high", "low", "close", "baseline", strategy,
             "entry_open", "atr", "mom63"]
-    d = x[need].copy().sort_values(["date", "isin"])
+    d = x[need].copy().sort_values(["date", "isin"]).reset_index(drop=True)
     signals = d[d[strategy] & d.entry_open.notna() & d.atr.notna() & (d.entry_open > 0)].copy()
     signals["entry_date"] = signals.groupby("isin").date.shift(-1)
     # entry_open was precomputed from next row; get actual next row date directly.
