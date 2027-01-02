@@ -117,6 +117,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
                        "exit_reason":reason, "net_return_pct":net_ret*100})
 
     for day in days:
+        exited_today = set()
         bars = bars_by_day[day]
         # Overnight gaps are known at the open and can free a slot before new entries.
         for isin in list(held):
@@ -125,9 +126,9 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
                 continue
             bar = bars.loc[isin]
             if stop_mult > 0 and float(bar.open) <= pos["stop"]:
-                close_position(isin,pos,day,float(bar.open),"gap_stop"); del held[isin]
+                close_position(isin,pos,day,float(bar.open),"gap_stop"); del held[isin]; exited_today.add(isin)
             elif target_pct > 0 and float(bar.open) >= pos["target"]:
-                close_position(isin,pos,day,float(bar.open),"gap_target"); del held[isin]
+                close_position(isin,pos,day,float(bar.open),"gap_target"); del held[isin]; exited_today.add(isin)
 
         nav_open = cash
         for isin,pos in held.items():
@@ -141,7 +142,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
                 isin = sigrow["isin"]
                 if len(held) >= max_positions:
                     break
-                if isin in held or isin not in bars.index or cash <= 0:
+                if isin in held or isin in exited_today or isin not in bars.index or cash <= 0:
                     continue
                 entry = float(bars.loc[isin].open)
                 atr = float(sigrow.atr)
