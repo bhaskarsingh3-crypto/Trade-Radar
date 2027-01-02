@@ -1,0 +1,57 @@
+name: Short-Term 2005-2026 Historical Event Study
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  long-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Trade Radar research branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Clone NSE EOD code and data snapshot
+        run: |
+          git clone --depth 1 https://github.com/ancap97/NSEDATA4ME.git /tmp/NSEDATA4ME
+          git clone --depth 1 --branch data https://github.com/ancap97/NSEDATA4ME.git /tmp/NSEDATA4ME-data
+          cp -a /tmp/NSEDATA4ME-data/data /tmp/NSEDATA4ME/
+
+      - name: Download point-in-time Nifty 500 universe
+        run: |
+          git clone --depth 1 https://github.com/prathmeshgupta/nifty-pit-universe.git /tmp/nifty-pit-universe
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy pyarrow
+
+      - name: Validate source database
+        working-directory: /tmp/NSEDATA4ME
+        run: python healthcheck.py --json > /tmp/nse_healthcheck.json || true
+
+      - name: Run long-history event study
+        run: |
+          python research/short_term_long_history_backtest.py \
+            --nse-repo /tmp/NSEDATA4ME \
+            --pit-file /tmp/nifty-pit-universe/output/pit_nifty_500.parquet \
+            --out short_term_long_history_results
+
+      - name: Upload research results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-term-long-history-results
+          path: |
+            short_term_long_history_results/
+            /tmp/nse_healthcheck.json
+          if-no-files-found: warn
