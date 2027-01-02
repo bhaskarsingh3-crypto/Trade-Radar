@@ -465,9 +465,8 @@ def main():
     portfolio_rows = []
     # Compare time-only exits with a small pre-declared grid of fixed targets
     # and ATR stops; entries and 63-session momentum ranking remain unchanged.
-    param_grid = [(0.0, 0.0)] + [(target, stop) for target in (0.03, 0.04)
-                                for stop in (1.0, 1.25, 1.5, 2.0)]
-    for s in ["baseline", "adx25", "adx25_breadth50", "adx25_breadth60"]:
+    param_grid = [(0.0, 0.0), (0.03, 1.5), (0.04, 1.5), (0.04, 2.0), (0.04, 2.5)]
+    for s in ["baseline", "adx25", "adx25_breadth60"]:
         for target, stop_mult in param_grid:
             st, trades = portfolio_simulation(x, s, target, stop_mult=stop_mult,
                                                cost=0.005, max_positions=3, max_hold=20)
@@ -478,7 +477,7 @@ def main():
     # Run the same parameter grid on the recent untouched holdout separately.
     oos_x = x[x.date >= "2022-01-01"].copy()
     oos_rows = []
-    for s in ["baseline", "adx25", "adx25_breadth50", "adx25_breadth60"]:
+    for s in ["baseline", "adx25", "adx25_breadth60"]:
         for target, stop_mult in param_grid:
             st, trades = portfolio_simulation(oos_x, s, target, stop_mult=stop_mult,
                                                cost=0.005, max_positions=3, max_hold=20)
