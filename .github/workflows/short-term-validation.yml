@@ -1,6 +1,9 @@
 name: Short-Term Strategy Validation
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
