@@ -40,3 +40,13 @@ No production changes unless a candidate beats the exact live baseline out-of-sa
 - Third-party reconstructed PIT universes have documented coverage gaps; reconcile with NSE circulars and data-quality checks.
 - Corporate-action adjusted OHLCV must be validated before computing EMA/ATR/candles.
 - This is research, not a claim of future returns.
+
+## Actual execution outcome — 2 January 2027
+
+The intended 2005–2026 price-history scope could not be fully achieved. The monthly point-in-time Nifty 500 membership source spans 2005–2026, but the audited adjusted NSE price store for the matched PIT ISINs begins on 22 June 2011. Signal eligibility was conservatively capped at the latest PIT membership availability date, 10 October 2026; later price bars were retained only to manage open positions. The 2008 crisis and 2005–2010 are therefore not tested.
+
+The final study used 1,780,929 PIT-eligible daily rows across 1,064 ISINs. The source healthcheck passed with zero adjustment warnings and zero integrity-review breaks.
+
+The best candidate was the current EMA20 pullback baseline plus ADX(14) > 25 and at least 60% of eligible PIT Nifty 500 constituents above their own EMA200. A 20-session time exit outperformed fixed 3%/4% targets with ATR stops. A 20% NAV allocation per position (maximum three positions) reduced the full-sample drawdown to 36.64%, with 8.28% CAGR; the 2022–10 October 2026 holdout showed 9.44% CAGR and 21.42% maximum drawdown. Portfolio cost sensitivity remained positive through a 0.75% round-trip cost at the one-third-slot test sizing.
+
+**Decision:** research candidate only; paper-trading/forward observation recommended. No production changes authorized or made. See [short_term_backtest_findings.md](short_term_backtest_findings.md) for the full results and limitations.
