@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "short_term_engine.py"
+      - "short_term_strategy.py"
       - "combined_scanner.py"
       - "app.py"
       - "pages/1_Swing_Positional_Scanner.py"
@@ -31,6 +31,6 @@ jobs:
           pip install -r requirements.txt pytest
       - name: Compile Short-Term modules
         run: |
-          python -m py_compile app.py combined_scanner.py short_term_engine.py pages/1_Swing_Positional_Scanner.py
+          python -m py_compile app.py combined_scanner.py short_term_strategy.py pages/1_Swing_Positional_Scanner.py
       - name: Run Short-Term tests
         run: pytest -q test_short_term_strategy.py test_short_term_status.py
