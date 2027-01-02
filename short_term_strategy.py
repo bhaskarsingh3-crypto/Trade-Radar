@@ -164,3 +164,57 @@ def build_short_term_results(history, breadth_info):
     rows.sort(key=lambda row: (-row["63-session momentum %"], row["Symbol"]))
     # The researched portfolio takes no more than three simultaneous positions.
     return rows[:MAX_POSITIONS], errors
+
+
+def diagnose_short_term_filters(history, breadth_info):
+    """Return transparent funnel counts when the scanner produces few/no setups."""
+    counts = {
+        "Downloaded symbols": len(history or {}),
+        "Usable history (220+ sessions)": 0,
+        "Uptrend + EMA20 pullback": 0,
+        "ADX above 25": 0,
+        "Passed Nifty 500 breadth": 0,
+        "Final qualifying signals": 0,
+    }
+    if not breadth_info or not breadth_info.get("valid"):
+        return counts
+    breadth_ok = breadth_info.get("breadth_pct") is not None and breadth_info["breadth_pct"] >= MIN_BREADTH_PCT
+    for _, candles in (history or {}).items():
+        try:
+            d = completed_daily_data(candles)
+            if d.empty or len(d) < 220:
+                continue
+            counts["Usable history (220+ sessions)"] += 1
+            c, h, l = d["close"].astype(float), d["high"].astype(float), d["low"].astype(float)
+            e20 = c.ewm(span=20, adjust=False, min_periods=20).mean()
+            e50 = c.ewm(span=50, adjust=False, min_periods=50).mean()
+            e200 = c.ewm(span=200, adjust=False, min_periods=200).mean()
+            prev_c = c.shift()
+            baseline = bool(
+                (c.iloc[-1] > e50.iloc[-1]) and (e50.iloc[-1] > e200.iloc[-1])
+                and (e50.iloc[-1] > e50.iloc[-11])
+                and (l.iloc[-1] <= e20.iloc[-1]) and (c.iloc[-1] > e20.iloc[-1])
+                and (c.iloc[-1] > prev_c.iloc[-1])
+            )
+            if not baseline:
+                continue
+            counts["Uptrend + EMA20 pullback"] += 1
+            tr = pd.concat([(h-l), (h-prev_c).abs(), (l-prev_c).abs()], axis=1).max(axis=1)
+            up, down = h.diff(), -l.diff()
+            plus_dm = up.where((up > down) & (up > 0), 0.0)
+            minus_dm = down.where((down > up) & (down > 0), 0.0)
+            atr = tr.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+            plus_di = 100 * plus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
+            minus_di = 100 * minus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
+            dx = 100 * (plus_di-minus_di).abs() / (plus_di+minus_di).replace(0, np.nan)
+            adx = dx.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+            if pd.isna(adx.iloc[-1]) or float(adx.iloc[-1]) <= 25:
+                continue
+            counts["ADX above 25"] += 1
+            if not breadth_ok:
+                continue
+            counts["Passed Nifty 500 breadth"] += 1
+            counts["Final qualifying signals"] += 1
+        except Exception:
+            continue
+    return counts
