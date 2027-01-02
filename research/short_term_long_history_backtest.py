@@ -83,7 +83,8 @@ def metrics(x: pd.DataFrame, strategy: str, horizon: int, cost: float) -> dict:
 
 
 def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop_mult: float = 1.5,
-                         cost: float = 0.005, max_positions: int = 3, max_hold: int = 20) -> tuple[dict, pd.DataFrame]:
+                         cost: float = 0.005, max_positions: int = 3, max_hold: int = 20,
+                         slot_fraction: float | None = None) -> tuple[dict, pd.DataFrame]:
     """Cash/equity portfolio simulation with at most three equal-sized slots.
 
     Entry next session open; stop 1.5x signal-day ATR; fixed profit target;
@@ -140,7 +141,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
             nav_open += pos["qty"] * mark * (1-cost_half)
 
         candidates = by_day.get(day)
-        slot_allocation = nav_open / max_positions
+        slot_allocation = nav_open * (slot_fraction if slot_fraction is not None else 1/max_positions)
         if candidates is not None:
             for _,sigrow in candidates.iterrows():
                 isin = sigrow["isin"]
@@ -216,7 +217,9 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
     cagr = (float(navdf.nav.iloc[-1])**(1/years)-1)*100 if navdf.nav.iloc[-1] > 0 else -100.0
     wins = t.loc[t.net_return_pct>0,"net_return_pct"].sum()
     losses = -t.loc[t.net_return_pct<0,"net_return_pct"].sum()
-    stats = {"strategy":strategy,"target_pct":target_pct*100,"stop_atr_multiple":stop_mult,"max_positions":max_positions,
+    stats = {"strategy":strategy,"target_pct":target_pct*100,"stop_atr_multiple":stop_mult,
+             "slot_fraction_pct":round((slot_fraction if slot_fraction is not None else 1/max_positions)*100,2),
+             "max_positions":max_positions,
              "max_hold_sessions":max_hold,"cost_pct":cost*100,"trades":int(len(t)),
              "win_rate_pct":round(float((t.net_return_pct>0).mean()*100),2),
              "avg_trade_net_pct":round(float(t.net_return_pct.mean()),3),
@@ -392,6 +395,7 @@ def main():
     # Mark PIT eligibility but retain all bars so EMA warm-up and open positions
     # continue to use prices before/after a stock's index-membership spell.
     x["in_pit"] = False
+    pit_end = pd.Timestamp(pit["pit_available_date"].max())
     for isin, g in x.groupby("isin", sort=False):
         m = spells[spells["isin"] == isin]
         if m.empty:
@@ -402,7 +406,7 @@ def main():
         idx = np.searchsorted(starts, dates, side="right") - 1
         valid = idx >= 0
         keep = np.zeros(len(g), dtype=bool)
-        keep[valid] = dates[valid] < ends[idx[valid]]
+        keep[valid] = (dates[valid] < ends[idx[valid]]) & (dates[valid] <= np.datetime64(pit_end))
         x.loc[g.index, "in_pit"] = keep
     if not bool(x["in_pit"].any()):
         raise RuntimeError("No overlap between PIT ISINs and NSE EOD ISINs; inspect identifier mapping")
@@ -501,6 +505,17 @@ def main():
                 st["period"] = period_name
                 cost_rows.append(st)
     pd.DataFrame(cost_rows).to_csv(outdir / "portfolio_cost_sensitivity.csv", index=False)
+    # Position-sizing sensitivity for the leading candidate; 3 slots are retained
+    # but each slot is capped below one-third of NAV to test drawdown control.
+    sizing_rows = []
+    for period_name, part in [("full_2011_2026", x), ("out_of_sample_2022_2026", oos_x)]:
+        for fraction in (0.20, 0.25, 0.30, 1/3):
+            st, _ = portfolio_simulation(part, "adx25_breadth60", 0.0, stop_mult=0.0,
+                                          cost=0.005, max_positions=3, max_hold=20,
+                                          slot_fraction=fraction)
+            st["period"] = period_name
+            sizing_rows.append(st)
+    pd.DataFrame(sizing_rows).to_csv(outdir / "portfolio_sizing_sensitivity.csv", index=False)
     print("\\nPORTFOLIO TEST (3 positions):")
     print(pd.DataFrame(portfolio_rows).to_string(index=False))
     print("\\nOUT-OF-SAMPLE PORTFOLIO TEST:")
