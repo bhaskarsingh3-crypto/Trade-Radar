@@ -372,10 +372,19 @@ def main():
         data = data.dropna(subset=["isin", "open", "high", "low", "close", "volume"])
     else:
         raise RuntimeError("Provide either --nse-repo or --market-data-repo")
-    # Filter each security's daily rows to its reconstructed PIT membership spells.
-    data = data.sort_values(["date", "isin"])
+    # Calculate indicators on each security's full available price history first.
+    # PIT membership is applied only to signal/portfolio dates, not to warm-up bars.
+    data = data.sort_values(["date", "isin"]).drop_duplicates(["isin", "date"], keep="last")
+    groups = []
+    for _, g in data.groupby("isin", sort=False):
+        if len(g) >= 220:
+            groups.append(indicators(g))
+    if not groups:
+        raise RuntimeError("No securities have enough history to calculate the live 200-day trend rule")
+    x = pd.concat(groups, ignore_index=True)
+    # Keep only dates on which each security was a disclosed Nifty 500 constituent.
     chunks = []
-    for isin, g in data.groupby("isin", sort=False):
+    for isin, g in x.groupby("isin", sort=False):
         m = spells[spells["isin"] == isin]
         if m.empty:
             continue
@@ -390,12 +399,7 @@ def main():
             chunks.append(g.loc[keep].copy())
     if not chunks:
         raise RuntimeError("No overlap between PIT ISINs and NSE EOD ISINs; inspect identifier mapping")
-    data = pd.concat(chunks, ignore_index=True).drop_duplicates(["isin", "date"], keep="last")
-    groups = []
-    for _, g in data.groupby("isin", sort=False):
-        if len(g) >= 220:
-            groups.append(indicators(g))
-    x = pd.concat(groups, ignore_index=True)
+    x = pd.concat(chunks, ignore_index=True).drop_duplicates(["isin", "date"], keep="last")
     # Same-day point-in-time Nifty 500 breadth proxy: share of eligible PIT
     # constituents trading above their own 200-day EMA. Used only for next-open entries.
     x["market_breadth"] = x.groupby("date")["above200"].transform("mean")
@@ -439,11 +443,12 @@ def main():
     pd.DataFrame(split_rows).to_csv(outdir / "chronological_validation.csv", index=False)
     audit = {
         **source_audit,
-        "price_rows_after_pit_filter": int(len(data)),
-        "unique_isins": int(data["isin"].nunique()),
+        "price_rows_loaded_for_pit_isins": int(len(data)),
+        "price_rows_after_pit_filter": int(len(x)),
+        "unique_isins": int(x["isin"].nunique()),
         "signal_rows": {s: int(x[s].sum()) for s in strategies},
-        "first_price_date": str(data.date.min().date()),
-        "last_price_date": str(data.date.max().date()),
+        "first_price_date": str(x.date.min().date()),
+        "last_price_date": str(x.date.max().date()),
         "pit_first_available": str(pit.pit_available_date.min().date()),
         "pit_last_available": str(pit.pit_available_date.max().date()),
         "note": "Event study retains overlapping signals. Separate max-3-position portfolio simulation uses next-open entries, 1.5 ATR stop, fixed 3%/4% target, 20-session time exit, momentum ranking and 0.5% round-trip cost. Price returns exclude dividends and rights; raw-source mode backward-adjusts only recognized bonus/face-value splits."
