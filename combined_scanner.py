@@ -7,7 +7,7 @@ import pandas as pd
 
 from zerodha_data import get_historical_data, get_live_prices
 from instruments import get_instrument_token
-from universe import get_nifty200_stocks, get_long_term_stocks
+from universe import get_nifty200_stocks, get_nifty500_stocks, get_long_term_stocks
 from long_term_engine import build_long_term_scan
 from momentum_engine import (
     completed_daily_data,
@@ -33,6 +33,8 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
     momentum_daily_history = {}
     long_term_daily_history = {}
     swing_daily_history = {}
+    short_term_breadth_history = {}
+    short_term_breadth_errors = []
     long_term_scan_errors = []
     fno_symbols = set()
     fno_error = None
@@ -121,6 +123,35 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         if offset < len(additional_long_term_symbols):
             time.sleep(REQUEST_DELAY_SECONDS)
 
+    # The Short-Term strategy's market filter is always calculated on the
+    # current Nifty 500 universe, independent of the Long-Term page selection.
+    try:
+        breadth_symbols = get_nifty500_stocks()
+        short_term_breadth_expected = len(breadth_symbols)
+        for offset, symbol in enumerate(breadth_symbols, start=1):
+            if symbol in long_term_daily_history:
+                short_term_breadth_history[symbol] = long_term_daily_history[symbol]
+                continue
+            if symbol in swing_daily_history:
+                short_term_breadth_history[symbol] = swing_daily_history[symbol]
+                continue
+            if status_callback:
+                status_callback(f"Downloading Short-Term breadth data: {symbol} ({offset}/{len(breadth_symbols)})")
+            try:
+                token = get_instrument_token(kite, symbol)
+                if token is None:
+                    raise ValueError("NSE instrument token not found")
+                candles = get_historical_data(kite, token, interval="day", days=HISTORY_DAYS, symbol=symbol)
+                if not candles:
+                    raise ValueError("No valid historical candles received")
+                short_term_breadth_history[symbol] = candles
+                time.sleep(REQUEST_DELAY_SECONDS)
+            except Exception as exc:
+                short_term_breadth_errors.append({"Symbol": symbol, "Error": str(exc)})
+    except Exception as exc:
+        short_term_breadth_expected = 500
+        short_term_breadth_errors.append({"Symbol": "NIFTY 500 UNIVERSE", "Error": str(exc)})
+
     # Download history for tracked holdings outside Nifty 200 as well.
     # They are monitored for HOLD / REVIEW / SELL, but never added to the
     # Momentum ranking universe.
@@ -162,6 +193,9 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         "fno_count": len(fno_symbols.intersection(set(symbols))),
         "momentum_results": momentum_df,
         "swing_daily_history": swing_daily_history,
+        "short_term_breadth_history": short_term_breadth_history,
+        "short_term_breadth_expected": short_term_breadth_expected,
+        "short_term_breadth_errors": short_term_breadth_errors,
         "momentum_daily_history": momentum_daily_history,
         "momentum_errors": pd.DataFrame(momentum_errors),
         "live_prices": live_prices,

@@ -1,0 +1,36 @@
+name: Short-Term Strategy Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "short_term_engine.py"
+      - "combined_scanner.py"
+      - "app.py"
+      - "pages/1_Swing_Positional_Scanner.py"
+      - "test_short_term_strategy.py"
+      - "test_short_term_status.py"
+      - ".github/workflows/short-term-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  short-term-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Compile Short-Term modules
+        run: |
+          python -m py_compile app.py combined_scanner.py short_term_engine.py pages/1_Swing_Positional_Scanner.py
+      - name: Run Short-Term tests
+        run: pytest -q test_short_term_strategy.py test_short_term_status.py

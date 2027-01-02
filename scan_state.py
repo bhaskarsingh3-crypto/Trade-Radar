@@ -18,7 +18,7 @@ KEYS = {
     "momentum_results", "momentum_errors", "live_prices", "live_price_error",
     "momentum_scan_time", "lt_signals", "lt_errors", "lt_scan_count",
     "lt_scan_time", "lt_entry_mode", "combined_scan_complete",
-    "short_term_signals", "short_term_errors",
+    "short_term_signals", "short_term_errors", "short_term_breadth",
 }
 
 def _pack(value):
