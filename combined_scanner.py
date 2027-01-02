@@ -145,6 +145,7 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
                 if not candles:
                     raise ValueError("No valid historical candles received")
                 short_term_breadth_history[symbol] = candles
+                time.sleep(REQUEST_DELAY_SECONDS)
             except Exception as exc:
                 short_term_breadth_errors.append({"Symbol": symbol, "Error": str(exc)})
     except Exception as exc:
