@@ -8,6 +8,7 @@ from short_term_strategy import (
     MAX_POSITIONS,
     POSITION_FRACTION,
     HOLDING_SESSIONS,
+    diagnose_short_term_filters,
 )
 
 st.set_page_config(page_title="Short-Term Scanner", page_icon="📈", layout="wide")
@@ -40,6 +41,12 @@ else:
             st.error(breadth.get("error", "Nifty 500 breadth is unavailable. Signals are withheld."))
     else:
         st.warning("Market breadth has not been calculated. Run Scan All again.")
+
+    diagnostics = st.session_state.get("short_term_diagnostics")
+    if diagnostics:
+        with st.expander("Why are there no qualifying stocks? — filter breakdown", expanded=not bool(rows)):
+            st.dataframe(pd.DataFrame([{"Filter": k, "Stocks remaining": v} for k, v in diagnostics.items()]), hide_index=True, use_container_width=True)
+            st.caption("This shows how many stocks survive each stage. A zero at a stage identifies the filter that is currently most restrictive.")
 
     if not rows:
         if breadth.get("valid") and breadth.get("breadth_pct", 0) >= 60:
