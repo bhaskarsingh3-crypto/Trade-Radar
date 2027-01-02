@@ -82,8 +82,8 @@ def metrics(x: pd.DataFrame, strategy: str, horizon: int, cost: float) -> dict:
 
 
 
-def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost: float = 0.005,
-                         max_positions: int = 3, max_hold: int = 20) -> tuple[dict, pd.DataFrame]:
+def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop_mult: float = 1.5,
+                         cost: float = 0.005, max_positions: int = 3, max_hold: int = 20) -> tuple[dict, pd.DataFrame]:
     """Cash/equity portfolio simulation with at most three equal-sized slots.
 
     Entry next session open; stop 1.5x signal-day ATR; fixed profit target;
@@ -152,7 +152,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
                     continue
                 qty = allocation * (1-cost_half) / entry
                 held[isin] = {"isin":isin,"signal_date":sigrow["date"],"entry_date":day,
-                              "entry_price":entry,"stop":entry-1.5*atr,
+                              "entry_price":entry,"stop":entry-stop_mult*atr,
                               "target":entry*(1+target_pct),"mom63":float(sigrow["mom63"]),
                               "allocation":allocation,"qty":qty,"entry_idx":day_no[day],
                               "last_close":entry}
@@ -210,7 +210,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
     cagr = (float(navdf.nav.iloc[-1])**(1/years)-1)*100 if navdf.nav.iloc[-1] > 0 else -100.0
     wins = t.loc[t.net_return_pct>0,"net_return_pct"].sum()
     losses = -t.loc[t.net_return_pct<0,"net_return_pct"].sum()
-    stats = {"strategy":strategy,"target_pct":target_pct*100,"max_positions":max_positions,
+    stats = {"strategy":strategy,"target_pct":target_pct*100,"stop_atr_multiple":stop_mult,"max_positions":max_positions,
              "max_hold_sessions":max_hold,"cost_pct":cost*100,"trades":int(len(t)),
              "win_rate_pct":round(float((t.net_return_pct>0).mean()*100),2),
              "avg_trade_net_pct":round(float(t.net_return_pct.mean()),3),
@@ -460,12 +460,16 @@ def main():
     # scanner's 63-session momentum, next-open entries, 1.5 ATR stop, 20-session
     # time exit, and conservative stop-first OHLC ambiguity.
     portfolio_rows = []
-    for s in ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12", "baseline_breadth50", "adx25_breadth50", "adx25_breadth60"]:
+    # A small, pre-declared grid tests whether a tighter ATR stop improves the
+    # fixed 3%/4% profit target without changing the entry signal.
+    for s in ["baseline", "adx25", "baseline_breadth50", "adx25_breadth50"]:
         for target in (0.03, 0.04):
-            st, trades = portfolio_simulation(x, s, target, cost=0.005, max_positions=3, max_hold=20)
-            portfolio_rows.append(st)
-            if not trades.empty:
-                trades.to_csv(outdir / f"portfolio_trades_{s}_target{int(target*100)}.csv", index=False)
+            for stop_mult in (1.0, 1.25, 1.5, 2.0):
+                st, trades = portfolio_simulation(x, s, target, stop_mult=stop_mult,
+                                                   cost=0.005, max_positions=3, max_hold=20)
+                portfolio_rows.append(st)
+                if not trades.empty:
+                    trades.to_csv(outdir / f"portfolio_trades_{s}_target{int(target*100)}_stop{stop_mult}.csv", index=False)
     pd.DataFrame(portfolio_rows).to_csv(outdir / "portfolio_summary.csv", index=False)
     print("\\nPORTFOLIO TEST (3 positions):")
     print(pd.DataFrame(portfolio_rows).to_string(index=False))
