@@ -48,6 +48,8 @@ def indicators(g: pd.DataFrame) -> pd.DataFrame:
     # fully covers previous real body.
     engulf = (c > g.open) & (prev_c < g.open.shift()) & (g.open <= prev_c) & (c >= g.open.shift())
     g["atr"] = atr
+    g["adx"] = adx
+    g["above200"] = c > e200
     g["mom63"] = c / c.shift(63) - 1
     g["baseline"] = baseline
     g["adx20"] = baseline & (adx > 20)
@@ -377,7 +379,13 @@ def main():
         if len(g) >= 220:
             groups.append(indicators(g))
     x = pd.concat(groups, ignore_index=True)
-    strategies = ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12", "engulfing"]
+    # Same-day point-in-time Nifty 500 breadth proxy: share of eligible PIT
+    # constituents trading above their own 200-day EMA. Used only for next-open entries.
+    x["market_breadth"] = x.groupby("date")["above200"].transform("mean")
+    x["baseline_breadth50"] = x["baseline"] & (x["market_breadth"] >= 0.50)
+    x["adx25_breadth50"] = x["baseline"] & (x["adx"] > 25) & (x["market_breadth"] >= 0.50)
+    x["adx25_breadth60"] = x["baseline"] & (x["adx"] > 25) & (x["market_breadth"] >= 0.60)
+    strategies = ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12", "engulfing", "baseline_breadth50", "adx25_breadth50", "adx25_breadth60"]
     outdir = Path(args.out); outdir.mkdir(parents=True, exist_ok=True)
     rows = []
     for cost in (0.003, 0.005, 0.0075):
@@ -416,7 +424,7 @@ def main():
     # scanner's 63-session momentum, next-open entries, 1.5 ATR stop, 20-session
     # time exit, and conservative stop-first OHLC ambiguity.
     portfolio_rows = []
-    for s in ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12"]:
+    for s in ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12", "baseline_breadth50", "adx25_breadth50", "adx25_breadth60"]:
         for target in (0.03, 0.04):
             st, trades = portfolio_simulation(x, s, target, cost=0.005, max_positions=3, max_hold=20)
             portfolio_rows.append(st)
