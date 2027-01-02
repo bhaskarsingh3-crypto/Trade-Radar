@@ -464,7 +464,7 @@ def main():
         "last_price_date": str(x.loc[x["in_pit"], "date"].max().date()),
         "pit_first_available": str(pit.pit_available_date.min().date()),
         "pit_last_available": str(pit.pit_available_date.max().date()),
-        "note": "Event study retains overlapping signals. Separate max-3-position portfolio simulation uses next-open entries, 1.5 ATR stop, fixed 3%/4% target, 20-session time exit, momentum ranking and 0.5% round-trip cost. Price returns exclude dividends and rights; raw-source mode backward-adjusts only recognized bonus/face-value splits."
+        "note": "Event study retains overlapping signals. Portfolio simulation uses next-open entries, up to 3 equal slots, 63-session momentum ranking, 20-session time exit, optional 3%/4% targets and ATR stops, stale write-off after 20 sessions without a price, and 0.5% costs; separate time-exit tests vary costs and slot sizing. Signals are eligible only through the last PIT membership availability date. Price returns exclude dividends and rights."
     }
     (outdir / "data_audit.json").write_text(json.dumps(audit, indent=2))
     print(json.dumps(audit, indent=2))
