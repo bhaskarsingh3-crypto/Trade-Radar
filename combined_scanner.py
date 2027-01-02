@@ -33,6 +33,8 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
     momentum_daily_history = {}
     long_term_daily_history = {}
     swing_daily_history = {}
+    short_term_breadth_history = {}
+    short_term_breadth_errors = []
     long_term_scan_errors = []
     fno_symbols = set()
     fno_error = None
@@ -189,7 +191,10 @@ def run_all_scanners(kite, progress_callback=None, status_callback=None, held_sy
         "lt_universe": long_term_universe,
         "fno_count": len(fno_symbols.intersection(set(symbols))),
         "momentum_results": momentum_df,
-        "swing_daily_history": swing_daily_history,\n        "short_term_breadth_history": short_term_breadth_history,\n        "short_term_breadth_expected": short_term_breadth_expected,\n        "short_term_breadth_errors": short_term_breadth_errors,
+        "swing_daily_history": swing_daily_history,
+        "short_term_breadth_history": short_term_breadth_history,
+        "short_term_breadth_expected": short_term_breadth_expected,
+        "short_term_breadth_errors": short_term_breadth_errors,
         "momentum_daily_history": momentum_daily_history,
         "momentum_errors": pd.DataFrame(momentum_errors),
         "live_prices": live_prices,
