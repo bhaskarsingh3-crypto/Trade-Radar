@@ -162,7 +162,7 @@ def main():
     pd.DataFrame(regime).to_csv(outdir / "regime_20_session.csv", index=False)
     audit = {
         "price_rows_after_pit_filter": int(len(data)),
-        "unique_isins": int(data.isin.nunique()),
+        "unique_isins": int(data["isin"].nunique()),
         "signal_rows": {s: int(x[s].sum()) for s in strategies},
         "first_price_date": str(data.date.min().date()),
         "last_price_date": str(data.date.max().date()),
