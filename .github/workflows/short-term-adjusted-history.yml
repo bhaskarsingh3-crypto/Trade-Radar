@@ -1,0 +1,59 @@
+name: Short-Term Adjusted NSE History Portfolio Validation
+
+on:
+  push:
+    branches:
+      - research/short-term-long-history-2005-2026
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  adjusted-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Trade Radar research branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Clone adjusted NSE EOD database
+        run: |
+          git clone --depth 1 https://github.com/ancap97/NSEDATA4ME.git /tmp/NSEDATA4ME
+          git clone --depth 1 --branch data https://github.com/ancap97/NSEDATA4ME.git /tmp/NSEDATA4ME-data
+          cp -a /tmp/NSEDATA4ME-data/data /tmp/NSEDATA4ME/
+
+      - name: Download point-in-time Nifty 500 universe
+        run: |
+          git clone --depth 1 https://github.com/prathmeshgupta/nifty-pit-universe.git /tmp/nifty-pit-universe
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy pyarrow requests
+
+      - name: Validate source database
+        working-directory: /tmp/NSEDATA4ME
+        run: python healthcheck.py --json > /tmp/nse_healthcheck.json
+
+      - name: Run adjusted-price event study and portfolio simulation
+        run: |
+          python research/short_term_long_history_backtest.py \
+            --nse-repo /tmp/NSEDATA4ME \
+            --pit-file /tmp/nifty-pit-universe/output/pit_nifty_500.parquet \
+            --out short_term_adjusted_history_results
+
+      - name: Upload adjusted-history results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-term-adjusted-history-results
+          path: |
+            short_term_adjusted_history_results/
+            /tmp/nse_healthcheck.json
+          if-no-files-found: warn
