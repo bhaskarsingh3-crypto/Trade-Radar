@@ -135,6 +135,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
             nav_open += pos["qty"] * mark * (1-cost_half)
 
         candidates = by_day.get(day)
+        slot_allocation = nav_open / max_positions
         if candidates is not None:
             for _,sigrow in candidates.iterrows():
                 isin = sigrow["isin"]
@@ -146,7 +147,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
                 atr = float(sigrow.atr)
                 if not np.isfinite(entry) or entry <= 0 or not np.isfinite(atr) or atr <= 0:
                     continue
-                allocation = min(nav_open/max_positions, cash)
+                allocation = min(slot_allocation, cash)
                 if allocation <= 0:
                     continue
                 qty = allocation * (1-cost_half) / entry
@@ -156,7 +157,6 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
                               "allocation":allocation,"qty":qty,"entry_idx":day_no[day],
                               "last_close":entry}
                 cash -= allocation
-                nav_open -= allocation
 
         # Intraday stops/targets; conservative stop-first handling of ambiguous bars.
         for isin in list(held):
