@@ -490,6 +490,17 @@ def main():
             st["period"] = "out_of_sample_2022_2026"
             oos_rows.append(st)
     pd.DataFrame(oos_rows).to_csv(outdir / "portfolio_oos_summary.csv", index=False)
+    # Portfolio transaction-cost sensitivity for the baseline and leading candidate,
+    # using the 20-session time exit (no fixed target or ATR stop).
+    cost_rows = []
+    for period_name, part in [("full_2011_2026", x), ("out_of_sample_2022_2026", oos_x)]:
+        for s in ["baseline", "adx25_breadth60"]:
+            for cost in (0.003, 0.005, 0.0075):
+                st, _ = portfolio_simulation(part, s, 0.0, stop_mult=0.0,
+                                              cost=cost, max_positions=3, max_hold=20)
+                st["period"] = period_name
+                cost_rows.append(st)
+    pd.DataFrame(cost_rows).to_csv(outdir / "portfolio_cost_sensitivity.csv", index=False)
     print("\\nPORTFOLIO TEST (3 positions):")
     print(pd.DataFrame(portfolio_rows).to_string(index=False))
     print("\\nOUT-OF-SAMPLE PORTFOLIO TEST:")
