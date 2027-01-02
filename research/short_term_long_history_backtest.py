@@ -233,13 +233,20 @@ def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFram
         raise RuntimeError(f"No monthly NSE Parquet files found under {root}")
     pit_isins = set(pit["isin"].astype(str).str.strip().str.upper())
     frames = []
+    year_stats = {}
     for file in files:
         if file.stem < "2004-01":
             continue
         q = pd.read_parquet(file, columns=["SYMBOL", "SERIES", "DATE", "OPEN", "HIGH", "LOW", "CLOSE", "VOLUME", "ISIN"])
         q["ISIN"] = q["ISIN"].astype(str).str.strip().str.upper()
         q["SERIES"] = q["SERIES"].astype(str).str.strip().str.upper()
-        q = q[(q["SERIES"] == "EQ") & q["ISIN"].isin(pit_isins)]
+        yr = file.stem[:4]
+        eq_mask = q["SERIES"] == "EQ"
+        match_mask = eq_mask & q["ISIN"].isin(pit_isins)
+        st = year_stats.setdefault(yr, {"raw_rows":0,"eq_rows":0,"pit_isin_match_rows":0})
+        st["raw_rows"] += int(len(q)); st["eq_rows"] += int(eq_mask.sum())
+        st["pit_isin_match_rows"] += int(match_mask.sum())
+        q = q[match_mask]
         if not q.empty:
             frames.append(q)
     if not frames:
@@ -313,6 +320,7 @@ def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFram
         data.loc[gidx, "volume"] = data.loc[gidx, "volume"].to_numpy(dtype=float) / adj
     audit = {"raw_price_rows_loaded": int(len(data)), "raw_price_first_date": str(data.date.min().date()),
              "raw_price_last_date": str(data.date.max().date()), "raw_price_unique_isins": int(data["isin"].nunique()),
+             "matched_rows_by_year": year_stats,
              "corporate_action_rows": int(len(actions)), "recognized_bonus_split_events": int(len(parsed)),
              "resolved_bonus_split_events": int(len(ev)),
              "corporate_action_note": "Only recognized bonus and face-value split events are backward-adjusted; rights/dividends and ambiguous actions are not adjusted."}
