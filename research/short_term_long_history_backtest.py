@@ -123,6 +123,10 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
         for isin in list(held):
             pos = held[isin]
             if isin not in bars.index:
+                # If no new price print arrives for 20 market sessions, treat
+                # the suspended/delisted holding as untradeable and write it off.
+                if day_no[day] - pos["last_seen_idx"] >= max_hold:
+                    close_position(isin,pos,day,0.0,"stale_writeoff"); del held[isin]
                 continue
             bar = bars.loc[isin]
             if stop_mult > 0 and float(bar.open) <= pos["stop"]:
@@ -156,7 +160,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
                               "entry_price":entry,"stop":entry-stop_mult*atr if stop_mult > 0 else -np.inf,
                               "target":entry*(1+target_pct) if target_pct > 0 else np.inf,"mom63":float(sigrow["mom63"]),
                               "allocation":allocation,"qty":qty,"entry_idx":day_no[day],
-                              "last_close":entry}
+                              "last_seen_idx":day_no[day],"last_close":entry}
                 cash -= allocation
 
         # Intraday stops/targets; conservative stop-first handling of ambiguous bars.
@@ -165,6 +169,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
             if isin not in bars.index:
                 continue
             bar = bars.loc[isin]
+            pos["last_seen_idx"] = day_no[day]
             stop_hit = stop_mult > 0 and float(bar.low) <= pos["stop"]
             target_hit = target_pct > 0 and float(bar.high) >= pos["target"]
             if stop_hit or target_hit:
@@ -223,7 +228,8 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, stop
              "avg_concurrent_positions":round(float(navdf.open_positions.mean()),2),
              "target_exit_pct":round(float(t.exit_reason.isin(["target","gap_target"]).mean()*100),2),
              "stop_exit_pct":round(float(t.exit_reason.isin(["stop","gap_stop"]).mean()*100),2),
-             "time_or_eot_exit_pct":round(float(t.exit_reason.isin(["time","end_of_test"]).mean()*100),2)}
+             "time_or_eot_exit_pct":round(float(t.exit_reason.isin(["time","end_of_test"]).mean()*100),2),
+             "stale_writeoff_pct":round(float((t.exit_reason=="stale_writeoff").mean()*100),2)}
     return stats,t
 
 def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
