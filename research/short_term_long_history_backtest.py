@@ -188,15 +188,97 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
              "time_or_eot_exit_pct": round(float(t.exit_reason.isin(["time", "end_of_test"]).mean()*100), 2)}
     return stats, t
 
+
+def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Load raw daily NSE OHLCV and backward-adjust historical splits/bonuses."""
+    root = Path(repo_path)
+    files = sorted((root / "NSE/RawDataOHLCV/parquet").glob("*.parquet"))
+    if not files:
+        raise RuntimeError(f"No monthly NSE Parquet files found under {root}")
+    pit_isins = set(pit["isin"].astype(str).str.strip())
+    frames = []
+    for file in files:
+        if file.stem < "2004-01":
+            continue
+        q = pd.read_parquet(file, columns=["SYMBOL", "SERIES", "DATE", "OPEN", "HIGH", "LOW", "CLOSE", "VOLUME", "ISIN"])
+        q = q[(q["SERIES"].astype(str) == "EQ") & q["ISIN"].astype(str).isin(pit_isins)]
+        if not q.empty:
+            frames.append(q)
+    if not frames:
+        raise RuntimeError("No OHLCV rows matched the PIT Nifty 500 ISIN universe")
+    data = pd.concat(frames, ignore_index=True)
+    data = data.rename(columns={"DATE":"date", "SYMBOL":"symbol", "ISIN":"isin",
+                                "OPEN":"open", "HIGH":"high", "LOW":"low",
+                                "CLOSE":"close", "VOLUME":"volume"})
+    data["date"] = pd.to_datetime(data["date"])
+    data["isin"] = data["isin"].astype(str).str.strip()
+    data["symbol"] = data["symbol"].astype(str).str.upper().str.strip()
+    data = data.dropna(subset=["isin","open","high","low","close","volume"])
+    data = data.sort_values(["isin","date"]).reset_index(drop=True)
+    actions_path = root / "NSE/RawData/CorporateActions.csv"
+    actions = pd.read_csv(actions_path, dtype=str).fillna("")
+    actions["ex_date_parsed"] = pd.to_datetime(actions["EX-DATE"], dayfirst=True, errors="coerce", format="mixed")
+    import re
+    parsed = []
+    for _, a in actions.iterrows():
+        factor = 1.0
+        matched = False
+        bm = re.search(r"bonus[^0-9]*(\d+)\s*:\s*(\d+)", str(a.get("PURPOSE","")), re.I)
+        if bm:
+            new_shares, old_shares = float(bm.group(1)), float(bm.group(2))
+            if new_shares > 0 and old_shares > 0:
+                factor *= old_shares / (old_shares + new_shares)
+                matched = True
+        sm = re.search(r"(?:fv\s*)?split[^\n]*?rs\.?\s*(\d+(?:\.\d+)?)\s*/?\s*[-]?\s*to\s*(?:rs\.?\s*|re\.?\s*)(\d+(?:\.\d+)?)", str(a.get("PURPOSE","")), re.I)
+        if sm:
+            old_fv, new_fv = float(sm.group(1)), float(sm.group(2))
+            if old_fv > 0 and new_fv > 0:
+                factor *= new_fv / old_fv
+                matched = True
+        if matched and pd.notna(a["ex_date_parsed"]) and 0 < factor <= 1:
+            parsed.append((str(a.get("SYMBOL","")).upper().strip(), a["ex_date_parsed"], factor))
+    by_symbol = {s:g.sort_values("date") for s,g in data.groupby("symbol", sort=False)}
+    resolved = []
+    for symbol, ex_date, factor in parsed:
+        g = by_symbol.get(symbol)
+        if g is None:
+            continue
+        dates = g["date"].to_numpy(dtype="datetime64[ns]")
+        pos = int(np.searchsorted(dates, np.datetime64(ex_date), side="left"))
+        if pos >= len(g) or (pd.Timestamp(dates[pos]) - ex_date).days > 10:
+            continue
+        resolved.append((str(g.iloc[pos]["isin"]), pd.Timestamp(ex_date), float(factor)))
+    ev = pd.DataFrame(resolved, columns=["isin","ex_date","factor"]).drop_duplicates()
+    for isin, gidx in data.groupby("isin", sort=False).groups.items():
+        e = ev[ev["isin"] == isin].sort_values("ex_date")
+        if e.empty:
+            continue
+        ed = e["ex_date"].to_numpy(dtype="datetime64[ns]")
+        ef = e["factor"].to_numpy(dtype=float)
+        suffix = np.cumprod(ef[::-1])[::-1]
+        gd = data.loc[gidx, "date"].to_numpy(dtype="datetime64[ns]")
+        k = np.searchsorted(ed, gd, side="right")
+        adj = np.ones(len(gd), dtype=float)
+        mask = k < len(ed)
+        adj[mask] = suffix[k[mask]]
+        for col in ["open","high","low","close"]:
+            data.loc[gidx, col] = data.loc[gidx, col].to_numpy(dtype=float) * adj
+        data.loc[gidx, "volume"] = data.loc[gidx, "volume"].to_numpy(dtype=float) / adj
+    audit = {"raw_price_rows_loaded": int(len(data)), "raw_price_first_date": str(data.date.min().date()),
+             "raw_price_last_date": str(data.date.max().date()), "raw_price_unique_isins": int(data["isin"].nunique()),
+             "corporate_action_rows": int(len(actions)), "recognized_bonus_split_events": int(len(parsed)),
+             "resolved_bonus_split_events": int(len(ev)),
+             "corporate_action_note": "Only recognized bonus and face-value split events are backward-adjusted; rights/dividends and ambiguous actions are not adjusted."}
+    return data, audit
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--nse-repo", required=True, help="Path to NSEDATA4ME main/code checkout with data/ restored")
+    ap.add_argument("--nse-repo", default=None, help="Path to NSEDATA4ME main/code checkout with data/ restored")
+    ap.add_argument("--market-data-repo", default=None, help="Path to full NSE raw OHLCV archive repo")
     ap.add_argument("--pit-file", required=True, help="Path to pit_nifty_500.parquet")
     ap.add_argument("--out", default="short_term_long_history_results")
     args = ap.parse_args()
-    sys.path.insert(0, str(Path(args.nse_repo).resolve()))
-    from loader import load_data
-
     pit = pd.read_parquet(args.pit_file)
     pit["isin"] = pit["isin"].astype(str).str.strip()
     pit["pit_available_date"] = pd.to_datetime(pit.pit_available_date)
@@ -220,13 +302,21 @@ def main():
         end = snapshot_dates[end_no] if end_no < len(snapshot_dates) else np.datetime64("2262-04-11")
         spells.append((isin, start, end))
     spells = pd.DataFrame(spells, columns=["isin", "spell_start", "spell_end"])
-    data = load_data(start_date="2005-01-01", include_delisted=True, include_sme=False,
-                     adjusted=True, columns=["date", "symbol", "isin", "open", "high", "low", "close", "volume"])
-    if data.empty:
-        raise RuntimeError("NSE EOD loader returned no price rows")
-    data["date"] = pd.to_datetime(data.date)
-    data["isin"] = data["isin"].astype(str).str.strip()
-    data = data.dropna(subset=["isin", "open", "high", "low", "close", "volume"])
+    source_audit = {}
+    if args.market_data_repo:
+        data, source_audit = load_raw_nse_history(args.market_data_repo, pit)
+    elif args.nse_repo:
+        sys.path.insert(0, str(Path(args.nse_repo).resolve()))
+        from loader import load_data
+        data = load_data(start_date="2005-01-01", include_delisted=True, include_sme=False,
+                         adjusted=True, columns=["date", "symbol", "isin", "open", "high", "low", "close", "volume"])
+        if data.empty:
+            raise RuntimeError("NSE EOD loader returned no price rows")
+        data["date"] = pd.to_datetime(data.date)
+        data["isin"] = data["isin"].astype(str).str.strip()
+        data = data.dropna(subset=["isin", "open", "high", "low", "close", "volume"])
+    else:
+        raise RuntimeError("Provide either --nse-repo or --market-data-repo")
     # Filter each security's daily rows to its reconstructed PIT membership spells.
     data = data.sort_values(["date", "isin"])
     chunks = []
@@ -273,6 +363,7 @@ def main():
             r = metrics(g, s, 20, 0.005); r["regime"] = name; regime.append(r)
     pd.DataFrame(regime).to_csv(outdir / "regime_20_session.csv", index=False)
     audit = {
+        **source_audit,
         "price_rows_after_pit_filter": int(len(data)),
         "unique_isins": int(data["isin"].nunique()),
         "signal_rows": {s: int(x[s].sum()) for s in strategies},
