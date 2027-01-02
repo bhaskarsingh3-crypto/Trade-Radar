@@ -3,6 +3,7 @@ from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 import math
+import numpy as np
 import pandas as pd
 
 from momentum_engine import completed_daily_data
@@ -83,7 +84,7 @@ def evaluate(symbol, candles, breadth_info):
     atr = tr.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     plus_di = 100 * plus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
     minus_di = 100 * minus_dm.ewm(alpha=1/14, adjust=False, min_periods=14).mean() / atr
-    dx = 100 * (plus_di-minus_di).abs() / (plus_di+minus_di).replace(0, pd.NA)
+    dx = 100 * (plus_di-minus_di).abs() / (plus_di+minus_di).replace(0, np.nan)
     adx = dx.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
 
     baseline = (
