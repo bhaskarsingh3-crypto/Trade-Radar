@@ -96,7 +96,14 @@ with st.container(border=True):
                     held_symbols=held_symbols,
                     long_term_universe=long_term_universe,
                 )
-                short_rows, short_errors = build_short_term_results(results.get("swing_daily_history", {}))
+                breadth_info = calculate_nifty500_breadth(
+                    results.get("short_term_breadth_history", {}),
+                    expected_count=results.get("short_term_breadth_expected", 500),
+                )
+                short_rows, short_errors = build_short_term_results(
+                    results.get("swing_daily_history", {}), breadth_info
+                )
+                results["short_term_breadth"] = breadth_info
                 results["short_term_signals"] = short_rows
                 results["short_term_errors"] = short_errors
                 # Publish the completed snapshot only after all three engines finish.
@@ -149,7 +156,7 @@ if live_price_error:
 
 st.info(
     "Market index quotes and advance/decline breadth are not currently supplied to this overview. "
-    "They are intentionally not displayed as live indicators until a verified data source is connected."
+    "The Short-Term scanner calculates its own Nifty 500 EMA200 breadth filter from constituent price history."
 )
 
 st.subheader("Three scanner workspaces")
