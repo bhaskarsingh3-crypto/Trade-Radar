@@ -176,7 +176,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
                 close_position(isin,pos,day,px,reason); del held[isin]
                 continue
             age = day_no[day] - pos["entry_idx"]
-            if age >= max_hold:
+            if age >= max_hold - 1:
                 close_position(isin,pos,day,float(bar.close),"time"); del held[isin]
 
         nav = cash
