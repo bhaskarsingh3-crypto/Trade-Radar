@@ -69,7 +69,7 @@ with st.container(border=True):
     long_term_universe = st.selectbox("Long-Term stock universe", ["Nifty 500", "Nifty 200"], index=0, help="Only Long-Term changes. Short-Term stays Nifty 200; Momentum stays F&O.")
     left, right = st.columns([2, 1])
     with left:
-        st.caption(f"Short-Term: Nifty 200 signals + Nifty 500 breadth · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
+        st.caption(f"Short-Term: Nifty 500 signals + Nifty 500 breadth · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
     with right:
         st.caption("Research only · No automatic orders")
     if st.button("🚀  Run Scan All", type="primary", use_container_width=True):
@@ -101,7 +101,7 @@ with st.container(border=True):
                     expected_count=results.get("short_term_breadth_expected", 500),
                 )
                 short_rows, short_errors = build_short_term_results(
-                    results.get("swing_daily_history", {}), breadth_info
+                    results.get("short_term_breadth_history", {}), breadth_info
                 )
                 results["short_term_breadth"] = breadth_info
                 results["short_term_signals"] = short_rows
@@ -112,7 +112,7 @@ with st.container(border=True):
                 st.session_state["combined_scan_complete"] = True
                 publish_scan_results({**results, "combined_scan_complete": True})
                 status.success(
-                    f"Scan All completed · Short-Term: {results['stocks_count']} Nifty 200 stocks · Long-Term: {results.get('lt_scan_count', 0)} {results.get('lt_universe', long_term_universe)} stocks."
+                    f"Scan All completed · Short-Term: Nifty 500 signal universe · Long-Term: {results.get('lt_scan_count', 0)} {results.get('lt_universe', long_term_universe)} stocks."
                 )
                 st.rerun()
             except Exception as exc:
@@ -197,7 +197,7 @@ if st.session_state.get("combined_scan_complete"):
 
 with st.expander("How the combined scan works"):
     st.write(
-        "Short-Term and Momentum share Nifty 200 daily history; Long-Term uses its selected universe. "
+        "Momentum uses Nifty 200 daily history; Short-Term uses Nifty 500 daily history and breadth; Long-Term uses its selected universe. "
         "Short-Term requires ADX(14) above 25 and Nifty 500 breadth of at least 60%, then ranks completed-candle pullback signals by 63-session momentum. No automatic orders are placed."
     )
     st.caption(
