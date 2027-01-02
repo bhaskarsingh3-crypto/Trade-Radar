@@ -423,6 +423,20 @@ def main():
         for s in strategies:
             r = metrics(g, s, 20, 0.005); r["regime"] = name; regime.append(r)
     pd.DataFrame(regime).to_csv(outdir / "regime_20_session.csv", index=False)
+    # Chronological validation slices; 2022 onward is the untouched recent holdout.
+    split_defs = {
+        "development_2011_2017": ("2011-01-01", "2017-12-31"),
+        "validation_2018_2021": ("2018-01-01", "2021-12-31"),
+        "out_of_sample_2022_2026": ("2022-01-01", "2026-12-31"),
+    }
+    split_rows = []
+    for split_name, (start, end) in split_defs.items():
+        part = x[(x.date >= start) & (x.date <= end)]
+        for s in strategies:
+            rr = metrics(part, s, 20, 0.005)
+            rr["period"] = split_name
+            split_rows.append(rr)
+    pd.DataFrame(split_rows).to_csv(outdir / "chronological_validation.csv", index=False)
     audit = {
         **source_audit,
         "price_rows_after_pit_filter": int(len(data)),
