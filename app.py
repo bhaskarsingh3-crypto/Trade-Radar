@@ -5,7 +5,7 @@ from zerodha_data import connect_zerodha
 from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
 from scan_state import hydrate_scan_results, publish_scan_results
-from short_term_engine import build_short_term_results
+from short_term_engine import build_short_term_results, calculate_nifty500_breadth
 
 st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
 
@@ -64,12 +64,12 @@ with st.container(border=True):
     st.subheader("One scan. Three independent strategies.")
     st.write(
         "Run one combined scan to refresh Short-Term, Momentum and Long-Term using shared "
-        "historical data. Short-Term uses Trend Pullback; Momentum and Long-Term retain their existing rules."
+        "historical data. Short-Term uses the ADX + Nifty 500 breadth pullback strategy; Momentum and Long-Term retain their existing rules."
     )
     long_term_universe = st.selectbox("Long-Term stock universe", ["Nifty 500", "Nifty 200"], index=0, help="Only Long-Term changes. Short-Term stays Nifty 200; Momentum stays F&O.")
     left, right = st.columns([2, 1])
     with left:
-        st.caption(f"Short-Term: Nifty 200 · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
+        st.caption(f"Short-Term: Nifty 200 signals + Nifty 500 breadth · Momentum: F&O · Long-Term: {long_term_universe} · Completed candles")
     with right:
         st.caption("Research only · No automatic orders")
     if st.button("🚀  Run Scan All", type="primary", use_container_width=True):
@@ -159,7 +159,7 @@ a, b, c = st.columns(3)
 with a:
     with st.container(border=True):
         st.markdown("### 📈 Short-Term")
-        st.caption("Trend Pullback · 2× ATR · 60 sessions")
+        st.caption("EMA20 Pullback · ADX25 · Nifty 500 breadth60 · 20-session exit")
         st.page_link("pages/1_Swing_Positional_Scanner.py", label="Open Short-Term", icon="↗")
 
 with b:
@@ -191,7 +191,7 @@ if st.session_state.get("combined_scan_complete"):
 with st.expander("How the combined scan works"):
     st.write(
         "Short-Term and Momentum share Nifty 200 daily history; Long-Term uses its selected universe. "
-        "Short-Term ranks completed-candle pullback signals by 63-session momentum. No automatic orders are placed."
+        "Short-Term requires ADX(14) above 25 and Nifty 500 breadth of at least 60%, then ranks completed-candle pullback signals by 63-session momentum. No automatic orders are placed."
     )
     st.caption(
         "Results are saved in this browser after a completed scan; clearing site data, using another browser or private mode can remove access. Raw history and credentials are not saved. "
