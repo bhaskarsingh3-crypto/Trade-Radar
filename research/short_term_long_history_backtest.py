@@ -137,7 +137,7 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
         candidates = by_day.get(day)
         if candidates is not None:
             for _,sigrow in candidates.iterrows():
-                isin = sigrow.isin
+                isin = sigrow["isin"]
                 if len(held) >= max_positions:
                     break
                 if isin in held or isin not in bars.index or cash <= 0:
@@ -150,9 +150,9 @@ def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost
                 if allocation <= 0:
                     continue
                 qty = allocation * (1-cost_half) / entry
-                held[isin] = {"isin":isin,"signal_date":sigrow.date,"entry_date":day,
+                held[isin] = {"isin":isin,"signal_date":sigrow["date"],"entry_date":day,
                               "entry_price":entry,"stop":entry-1.5*atr,
-                              "target":entry*(1+target_pct),"mom63":float(sigrow.mom63),
+                              "target":entry*(1+target_pct),"mom63":float(sigrow["mom63"]),
                               "allocation":allocation,"qty":qty,"entry_idx":day_no[day],
                               "last_close":entry}
                 cash -= allocation
@@ -231,13 +231,15 @@ def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFram
     files = sorted((root / "NSE/RawDataOHLCV/parquet").glob("*.parquet"))
     if not files:
         raise RuntimeError(f"No monthly NSE Parquet files found under {root}")
-    pit_isins = set(pit["isin"].astype(str).str.strip())
+    pit_isins = set(pit["isin"].astype(str).str.strip().str.upper())
     frames = []
     for file in files:
         if file.stem < "2004-01":
             continue
         q = pd.read_parquet(file, columns=["SYMBOL", "SERIES", "DATE", "OPEN", "HIGH", "LOW", "CLOSE", "VOLUME", "ISIN"])
-        q = q[(q["SERIES"].astype(str) == "EQ") & q["ISIN"].astype(str).isin(pit_isins)]
+        q["ISIN"] = q["ISIN"].astype(str).str.strip().str.upper()
+        q["SERIES"] = q["SERIES"].astype(str).str.strip().str.upper()
+        q = q[(q["SERIES"] == "EQ") & q["ISIN"].isin(pit_isins)]
         if not q.empty:
             frames.append(q)
     if not frames:
