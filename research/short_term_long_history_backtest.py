@@ -86,31 +86,49 @@ def main():
     from loader import load_data
 
     pit = pd.read_parquet(args.pit_file)
-    pit["isin"] = pit.isin.astype(str).str.strip()
+    pit["isin"] = pit["isin"].astype(str).str.strip()
     pit["pit_available_date"] = pd.to_datetime(pit.pit_available_date)
     pit = pit[["isin", "pit_available_date"]].drop_duplicates()
-    # Keep the PIT availability date, not month-end, to avoid using membership
-    # before the disclosure/reconstitution was available to a trader.
+    # Construct membership spells from consecutive monthly PIT snapshots.
+    snapshot_dates = np.sort(pit["pit_available_date"].drop_duplicates().to_numpy(dtype="datetime64[ns]"))
+    pit["snapshot_no"] = np.searchsorted(snapshot_dates, pit["pit_available_date"].to_numpy(dtype="datetime64[ns]"))
+    spells = []
+    for isin, g in pit.sort_values("pit_available_date").groupby("isin"):
+        dates = g["pit_available_date"].to_numpy(dtype="datetime64[ns]")
+        start = dates[0]
+        prev_no = int(np.searchsorted(snapshot_dates, dates[0]))
+        for d in dates[1:]:
+            no = int(np.searchsorted(snapshot_dates, d))
+            if no != prev_no + 1:
+                end = snapshot_dates[prev_no + 1]
+                spells.append((isin, start, end))
+                start = d
+            prev_no = no
+        end_no = prev_no + 1
+        end = snapshot_dates[end_no] if end_no < len(snapshot_dates) else np.datetime64("2262-04-11")
+        spells.append((isin, start, end))
+    spells = pd.DataFrame(spells, columns=["isin", "spell_start", "spell_end"])
     data = load_data(start_date="2005-01-01", include_delisted=True, include_sme=False,
                      adjusted=True, columns=["date", "symbol", "isin", "open", "high", "low", "close", "volume"])
     if data.empty:
         raise RuntimeError("NSE EOD loader returned no price rows")
     data["date"] = pd.to_datetime(data.date)
-    data["isin"] = data.isin.astype(str).str.strip()
+    data["isin"] = data["isin"].astype(str).str.strip()
     data = data.dropna(subset=["isin", "open", "high", "low", "close", "volume"])
-    # PIT membership interval: each disclosed membership applies until the next
-    # PIT availability date for that ISIN. Merge as-of by ISIN and then retain rows.
+    # Filter each security's daily rows to its reconstructed PIT membership spells.
     data = data.sort_values(["date", "isin"])
-    pit = pit.sort_values(["pit_available_date", "isin"])
     chunks = []
     for isin, g in data.groupby("isin", sort=False):
-        m = pit[pit.isin == isin][["pit_available_date"]].drop_duplicates().sort_values("pit_available_date")
+        m = spells[spells["isin"] == isin]
         if m.empty:
             continue
         dates = g["date"].to_numpy(dtype="datetime64[ns]")
-        avail = m["pit_available_date"].to_numpy(dtype="datetime64[ns]")
-        idx = np.searchsorted(avail, dates, side="right") - 1
-        keep = idx >= 0
+        starts = m["spell_start"].to_numpy(dtype="datetime64[ns]")
+        ends = m["spell_end"].to_numpy(dtype="datetime64[ns]")
+        idx = np.searchsorted(starts, dates, side="right") - 1
+        valid = idx >= 0
+        keep = np.zeros(len(g), dtype=bool)
+        keep[valid] = dates[valid] < ends[idx[valid]]
         if keep.any():
             chunks.append(g.loc[keep].copy())
     if not chunks:
