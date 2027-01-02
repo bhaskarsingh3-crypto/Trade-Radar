@@ -5,7 +5,7 @@ from zerodha_data import connect_zerodha
 from combined_scanner import run_all_scanners
 from ui_theme import apply_dashboard_theme
 from scan_state import hydrate_scan_results, publish_scan_results
-from short_term_strategy import build_short_term_results, calculate_nifty500_breadth
+from short_term_strategy import build_short_term_results, calculate_nifty500_breadth, diagnose_short_term_filters
 
 st.set_page_config(page_title="Daily Overview", page_icon="📊", layout="wide")
 
@@ -106,6 +106,9 @@ with st.container(border=True):
                 results["short_term_breadth"] = breadth_info
                 results["short_term_signals"] = short_rows
                 results["short_term_errors"] = short_errors
+                results["short_term_diagnostics"] = diagnose_short_term_filters(
+                    results.get("short_term_breadth_history", {}), breadth_info
+                )
                 # Publish the completed snapshot only after all three engines finish.
                 for key, value in results.items():
                     st.session_state[key] = value
