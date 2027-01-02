@@ -471,8 +471,21 @@ def main():
                 if not trades.empty:
                     trades.to_csv(outdir / f"portfolio_trades_{s}_target{int(target*100)}_stop{stop_mult}.csv", index=False)
     pd.DataFrame(portfolio_rows).to_csv(outdir / "portfolio_summary.csv", index=False)
+    # Run the same parameter grid on the recent untouched holdout separately.
+    oos_x = x[x.date >= "2022-01-01"].copy()
+    oos_rows = []
+    for s in ["baseline", "adx25", "baseline_breadth50", "adx25_breadth50"]:
+        for target in (0.03, 0.04):
+            for stop_mult in (1.0, 1.25, 1.5, 2.0):
+                st, trades = portfolio_simulation(oos_x, s, target, stop_mult=stop_mult,
+                                                   cost=0.005, max_positions=3, max_hold=20)
+                st["period"] = "out_of_sample_2022_2026"
+                oos_rows.append(st)
+    pd.DataFrame(oos_rows).to_csv(outdir / "portfolio_oos_summary.csv", index=False)
     print("\\nPORTFOLIO TEST (3 positions):")
     print(pd.DataFrame(portfolio_rows).to_string(index=False))
+    print("\\nOUT-OF-SAMPLE PORTFOLIO TEST:")
+    print(pd.DataFrame(oos_rows).to_string(index=False))
 
 if __name__ == "__main__":
     main()
