@@ -283,6 +283,8 @@ def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFram
             continue
         resolved.append((str(g.iloc[pos]["isin"]), pd.Timestamp(ex_date), float(factor)))
     ev = pd.DataFrame(resolved, columns=["isin","ex_date","factor"]).drop_duplicates()
+    for col in ["open","high","low","close","volume"]:
+        data[col] = data[col].astype("float64")
     for isin, gidx in data.groupby("isin", sort=False).groups.items():
         e = ev[ev["isin"] == isin].sort_values("ex_date")
         if e.empty:
