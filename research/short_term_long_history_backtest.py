@@ -49,7 +49,7 @@ def indicators(g: pd.DataFrame) -> pd.DataFrame:
     engulf = (c > g.open) & (prev_c < g.open.shift()) & (g.open <= prev_c) & (c >= g.open.shift())
     g["atr"] = atr
     g["adx"] = adx
-    g["above200"] = c > e200
+    g["above200"] = (c > e200).where(e200.notna())
     g["mom63"] = c / c.shift(63) - 1
     g["baseline"] = baseline
     g["adx20"] = baseline & (adx > 20)
@@ -382,8 +382,9 @@ def main():
     if not groups:
         raise RuntimeError("No securities have enough history to calculate the live 200-day trend rule")
     x = pd.concat(groups, ignore_index=True)
-    # Keep only dates on which each security was a disclosed Nifty 500 constituent.
-    chunks = []
+    # Mark PIT eligibility but retain all bars so EMA warm-up and open positions
+    # continue to use prices before/after a stock's index-membership spell.
+    x["in_pit"] = False
     for isin, g in x.groupby("isin", sort=False):
         m = spells[spells["isin"] == isin]
         if m.empty:
@@ -395,14 +396,14 @@ def main():
         valid = idx >= 0
         keep = np.zeros(len(g), dtype=bool)
         keep[valid] = dates[valid] < ends[idx[valid]]
-        if keep.any():
-            chunks.append(g.loc[keep].copy())
-    if not chunks:
+        x.loc[g.index, "in_pit"] = keep
+    if not bool(x["in_pit"].any()):
         raise RuntimeError("No overlap between PIT ISINs and NSE EOD ISINs; inspect identifier mapping")
-    x = pd.concat(chunks, ignore_index=True).drop_duplicates(["isin", "date"], keep="last")
-    # Same-day point-in-time Nifty 500 breadth proxy: share of eligible PIT
-    # constituents trading above their own 200-day EMA. Used only for next-open entries.
-    x["market_breadth"] = x.groupby("date")["above200"].transform("mean")
+    for s in ["baseline", "adx20", "adx25", "volume12", "volume15", "baseline_adx20_vol12", "engulfing"]:
+        x[s] = x[s] & x["in_pit"]
+    # Same-day point-in-time breadth uses only eligible constituents with a valid EMA200.
+    breadth = x.loc[x["in_pit"]].groupby("date")["above200"].mean()
+    x["market_breadth"] = x["date"].map(breadth)
     x["baseline_breadth50"] = x["baseline"] & (x["market_breadth"] >= 0.50)
     x["adx25_breadth50"] = x["baseline"] & (x["adx"] > 25) & (x["market_breadth"] >= 0.50)
     x["adx25_breadth60"] = x["baseline"] & (x["adx"] > 25) & (x["market_breadth"] >= 0.60)
@@ -444,11 +445,12 @@ def main():
     audit = {
         **source_audit,
         "price_rows_loaded_for_pit_isins": int(len(data)),
-        "price_rows_after_pit_filter": int(len(x)),
-        "unique_isins": int(x["isin"].nunique()),
+        "price_rows_after_pit_filter": int(x["in_pit"].sum()),
+        "unique_isins": int(x.loc[x["in_pit"], "isin"].nunique()),
+        "full_history_rows_for_pit_isins": int(len(x)),
         "signal_rows": {s: int(x[s].sum()) for s in strategies},
-        "first_price_date": str(x.date.min().date()),
-        "last_price_date": str(x.date.max().date()),
+        "first_price_date": str(x.loc[x["in_pit"], "date"].min().date()),
+        "last_price_date": str(x.loc[x["in_pit"], "date"].max().date()),
         "pit_first_available": str(pit.pit_available_date.min().date()),
         "pit_last_available": str(pit.pit_available_date.max().date()),
         "note": "Event study retains overlapping signals. Separate max-3-position portfolio simulation uses next-open entries, 1.5 ATR stop, fixed 3%/4% target, 20-session time exit, momentum ranking and 0.5% round-trip cost. Price returns exclude dividends and rights; raw-source mode backward-adjusts only recognized bonus/face-value splits."
