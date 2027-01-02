@@ -82,112 +82,146 @@ def metrics(x: pd.DataFrame, strategy: str, horizon: int, cost: float) -> dict:
 
 def portfolio_simulation(x: pd.DataFrame, strategy: str, target_pct: float, cost: float = 0.005,
                          max_positions: int = 3, max_hold: int = 20) -> tuple[dict, pd.DataFrame]:
-    """Conservative daily OHLC simulation; one equal-weight slot per position.
+    """Cash/equity portfolio simulation with at most three equal-sized slots.
 
-    Entry next session open. Initial stop = 1.5 x signal-day ATR. Target is a
-    fixed percentage. If stop and target both trade during a session, stop wins.
-    Intraday exits do not free a slot for a same-day new entry. Existing positions
-    are never pyramided. Time exit is close of the 20th session after entry.
+    Entry next session open; stop 1.5x signal-day ATR; fixed profit target;
+    20-session time exit. If stop and target both trade intraday, stop wins.
+    Intraday exits do not free a slot for a same-day new entry. Cost is split
+    equally between entry and exit. Daily NAV is marked net of estimated exit cost.
     """
-    need = ["isin", "date", "open", "high", "low", "close", "baseline", strategy,
-            "entry_open", "atr", "mom63"]
+    need = ["isin", "date", "open", "high", "low", "close", strategy, "entry_open", "atr", "mom63"]
     d = x[need].copy().sort_values(["date", "isin"]).reset_index(drop=True)
-    signals = d[d[strategy] & d.entry_open.notna() & d.atr.notna() & (d.entry_open > 0)].copy()
-    signals["entry_date"] = signals.groupby("isin").date.shift(-1)
-    # entry_open was precomputed from next row; get actual next row date directly.
-    date_map = d.groupby("isin")["date"].shift(-1)
-    signals["entry_date"] = date_map.loc[signals.index]
-    signals = signals.dropna(subset=["entry_date"])
-    by_day = {day: g.sort_values(["mom63", "isin"], ascending=[False, True])
-              for day, g in signals.groupby("entry_date")}
-    bars_by_day = {day: g for day, g in d.groupby("date")}
-    all_days = sorted(bars_by_day)
+    sig = d[d[strategy] & d.entry_open.notna() & d.atr.notna() & (d.entry_open > 0)].copy()
+    next_dates = d.groupby("isin")["date"].shift(-1)
+    sig["entry_date"] = next_dates.loc[sig.index]
+    sig = sig.dropna(subset=["entry_date"])
+    by_day = {day:g.sort_values(["mom63","isin"],ascending=[False,True])
+              for day,g in sig.groupby("entry_date")}
+    bars_by_day = {day:g.set_index("isin") for day,g in d.groupby("date")}
+    days = sorted(bars_by_day)
+    day_no = {day:i for i,day in enumerate(days)}
+    cash = 1.0
     held = {}
     trades = []
-    for day in all_days:
-        bars = bars_by_day[day].set_index("isin")
-        # Process gap-through exits at open first; other stop/target exits consume
-        # the slot for the whole session, even if they occur intraday.
+    nav_rows = []
+    cost_half = cost / 2.0
+
+    def close_position(isin, pos, day, px, reason):
+        nonlocal cash
+        proceeds = pos["qty"] * float(px) * (1 - cost_half)
+        cash += proceeds
+        net_ret = proceeds / pos["allocation"] - 1
+        trades.append({**pos, "exit_date":day, "exit_price":float(px),
+                       "exit_reason":reason, "net_return_pct":net_ret*100})
+
+    for day in days:
+        bars = bars_by_day[day]
+        # Overnight gaps are known at the open and can free a slot before new entries.
         for isin in list(held):
+            pos = held[isin]
             if isin not in bars.index:
                 continue
-            pos = held[isin]; bar = bars.loc[isin]
-            if bar.open <= pos["stop"]:
-                px = float(bar.open); reason = "gap_stop"
-                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": reason})
-                del held[isin]
-            elif bar.open >= pos["target"]:
-                px = float(bar.open); reason = "gap_target"
-                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": reason})
-                del held[isin]
-        # Fill new positions at today's open, ranked by the live scanner's 63d momentum.
+            bar = bars.loc[isin]
+            if float(bar.open) <= pos["stop"]:
+                close_position(isin,pos,day,float(bar.open),"gap_stop"); del held[isin]
+            elif float(bar.open) >= pos["target"]:
+                close_position(isin,pos,day,float(bar.open),"gap_target"); del held[isin]
+
+        nav_open = cash
+        for isin,pos in held.items():
+            mark = float(bars.loc[isin].open) if isin in bars.index else pos["last_close"]
+            nav_open += pos["qty"] * mark * (1-cost_half)
+
         candidates = by_day.get(day)
         if candidates is not None:
-            for _, sig in candidates.iterrows():
-                isin = sig.isin
+            for _,sigrow in candidates.iterrows():
+                isin = sigrow.isin
                 if len(held) >= max_positions:
                     break
-                if isin in held or isin not in bars.index:
+                if isin in held or isin not in bars.index or cash <= 0:
                     continue
                 entry = float(bars.loc[isin].open)
-                if not np.isfinite(entry) or entry <= 0:
+                atr = float(sigrow.atr)
+                if not np.isfinite(entry) or entry <= 0 or not np.isfinite(atr) or atr <= 0:
                     continue
-                atr = float(sig.atr)
-                held[isin] = {"isin": isin, "signal_date": sig.date, "entry_date": day,
-                              "entry_price": entry, "stop": entry - 1.5 * atr,
-                              "target": entry * (1 + target_pct), "mom63": float(sig.mom63)}
-        # Evaluate intraday stop/target, conservative stop-first ambiguity.
+                allocation = min(nav_open/max_positions, cash)
+                if allocation <= 0:
+                    continue
+                qty = allocation * (1-cost_half) / entry
+                held[isin] = {"isin":isin,"signal_date":sigrow.date,"entry_date":day,
+                              "entry_price":entry,"stop":entry-1.5*atr,
+                              "target":entry*(1+target_pct),"mom63":float(sigrow.mom63),
+                              "allocation":allocation,"qty":qty,"entry_idx":day_no[day],
+                              "last_close":entry}
+                cash -= allocation
+                nav_open -= allocation
+
+        # Intraday stops/targets; conservative stop-first handling of ambiguous bars.
         for isin in list(held):
+            pos = held[isin]
             if isin not in bars.index:
                 continue
-            pos = held[isin]; bar = bars.loc[isin]
+            bar = bars.loc[isin]
             stop_hit = float(bar.low) <= pos["stop"]
             target_hit = float(bar.high) >= pos["target"]
             if stop_hit or target_hit:
                 if stop_hit:
-                    px = min(float(bar.open), pos["stop"]) if float(bar.open) < pos["stop"] else pos["stop"]
+                    px = float(bar.open) if float(bar.open) < pos["stop"] else pos["stop"]
                     reason = "stop"
                 else:
-                    px = max(float(bar.open), pos["target"]) if float(bar.open) > pos["target"] else pos["target"]
+                    px = float(bar.open) if float(bar.open) > pos["target"] else pos["target"]
                     reason = "target"
-                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": reason})
-                del held[isin]
-            elif (pd.Timestamp(day) - pd.Timestamp(pos["entry_date"])).days >= 50:
-                # Calendar-day fallback is not used as the holding clock; the
-                # session count is tracked from available daily bars below.
-                pass
-        # Time exits are session-count based. Track age using date position.
+                close_position(isin,pos,day,px,reason); del held[isin]
+                continue
+            age = day_no[day] - pos["entry_idx"]
+            if age >= max_hold:
+                close_position(isin,pos,day,float(bar.close),"time"); del held[isin]
+
+        nav = cash
+        for isin,pos in held.items():
+            if isin in bars.index:
+                pos["last_close"] = float(bars.loc[isin].close)
+            nav += pos["qty"] * pos["last_close"] * (1-cost_half)
+        nav_rows.append({"date":day,"nav":nav,"open_positions":len(held)})
+
+    # Liquidate open positions at final close for a fully realized comparison.
+    if days:
+        last_day = days[-1]; last_bars = bars_by_day[last_day]
         for isin in list(held):
             pos = held[isin]
-            entry_idx = all_days.index(pos["entry_date"])
-            if all_days.index(day) - entry_idx >= max_hold and isin in bars.index:
-                px = float(bars.loc[isin].close)
-                trades.append({**pos, "exit_date": day, "exit_price": px, "exit_reason": "time"})
-                del held[isin]
-    # Mark remaining positions at final close.
-    if all_days:
-        last_day = all_days[-1]; last_bars = bars_by_day[last_day].set_index("isin")
-        for isin, pos in held.items():
-            if isin in last_bars.index:
-                trades.append({**pos, "exit_date": last_day, "exit_price": float(last_bars.loc[isin].close),
-                               "exit_reason": "end_of_test"})
-    t = pd.DataFrame(trades)
-    if t.empty:
-        return {"strategy": strategy, "target_pct": target_pct*100, "trades": 0}, t
-    t["net_return_pct"] = ((t.exit_price / t.entry_price - 1) - cost) * 100
-    wins = t.loc[t.net_return_pct > 0, "net_return_pct"].sum()
-    losses = -t.loc[t.net_return_pct < 0, "net_return_pct"].sum()
-    stats = {"strategy": strategy, "target_pct": target_pct*100, "max_positions": max_positions,
-             "max_hold_sessions": max_hold, "cost_pct": cost*100, "trades": int(len(t)),
-             "win_rate_pct": round(float((t.net_return_pct > 0).mean()*100), 2),
-             "avg_net_return_pct": round(float(t.net_return_pct.mean()), 3),
-             "median_net_return_pct": round(float(t.net_return_pct.median()), 3),
-             "profit_factor": round(float(wins/losses), 3) if losses > 0 else None,
-             "target_exit_pct": round(float((t.exit_reason.isin(["target", "gap_target"])).mean()*100), 2),
-             "stop_exit_pct": round(float((t.exit_reason.isin(["stop", "gap_stop"])).mean()*100), 2),
-             "time_or_eot_exit_pct": round(float(t.exit_reason.isin(["time", "end_of_test"]).mean()*100), 2)}
-    return stats, t
+            px = float(last_bars.loc[isin].close) if isin in last_bars.index else pos["last_close"]
+            close_position(isin,pos,last_day,px,"end_of_test")
+            del held[isin]
+        if nav_rows:
+            nav_rows[-1]["nav"] = cash
+            nav_rows[-1]["open_positions"] = 0
 
+    t = pd.DataFrame(trades)
+    navdf = pd.DataFrame(nav_rows)
+    if t.empty or navdf.empty:
+        return {"strategy":strategy,"target_pct":target_pct*100,"trades":int(len(t))},t
+    navdf["daily_return"] = navdf.nav.pct_change().fillna(0)
+    peak = navdf.nav.cummax()
+    dd = navdf.nav/peak - 1
+    years = max(len(navdf)/252.0, 1/252.0)
+    total_return = (float(navdf.nav.iloc[-1])-1)*100
+    cagr = (float(navdf.nav.iloc[-1])**(1/years)-1)*100 if navdf.nav.iloc[-1] > 0 else -100.0
+    wins = t.loc[t.net_return_pct>0,"net_return_pct"].sum()
+    losses = -t.loc[t.net_return_pct<0,"net_return_pct"].sum()
+    stats = {"strategy":strategy,"target_pct":target_pct*100,"max_positions":max_positions,
+             "max_hold_sessions":max_hold,"cost_pct":cost*100,"trades":int(len(t)),
+             "win_rate_pct":round(float((t.net_return_pct>0).mean()*100),2),
+             "avg_trade_net_pct":round(float(t.net_return_pct.mean()),3),
+             "median_trade_net_pct":round(float(t.net_return_pct.median()),3),
+             "trade_profit_factor":round(float(wins/losses),3) if losses>0 else None,
+             "portfolio_total_return_pct":round(total_return,2),
+             "portfolio_cagr_pct":round(cagr,2),
+             "portfolio_max_drawdown_pct":round(float(dd.min()*100),2),
+             "avg_concurrent_positions":round(float(navdf.open_positions.mean()),2),
+             "target_exit_pct":round(float(t.exit_reason.isin(["target","gap_target"]).mean()*100),2),
+             "stop_exit_pct":round(float(t.exit_reason.isin(["stop","gap_stop"]).mean()*100),2),
+             "time_or_eot_exit_pct":round(float(t.exit_reason.isin(["time","end_of_test"]).mean()*100),2)}
+    return stats,t
 
 def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Load raw daily NSE OHLCV and backward-adjust historical splits/bonuses."""
