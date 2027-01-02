@@ -281,9 +281,16 @@ def load_raw_nse_history(repo_path: str, pit: pd.DataFrame) -> tuple[pd.DataFram
             continue
         dates = g["date"].to_numpy(dtype="datetime64[ns]")
         pos = int(np.searchsorted(dates, np.datetime64(ex_date), side="left"))
-        if pos >= len(g) or (pd.Timestamp(dates[pos]) - ex_date).days > 10:
+        # Apply the adjustment to the pre-action security identifier. NSE may
+        # issue a new ISIN on a split/bonus date, so prefer the last bar before
+        # ex-date; use the first bar after only when no nearby pre-date bar exists.
+        if pos > 0 and (ex_date - pd.Timestamp(dates[pos-1])).days <= 10:
+            action_isin = str(g.iloc[pos-1]["isin"])
+        elif pos < len(g) and (pd.Timestamp(dates[pos]) - ex_date).days <= 10:
+            action_isin = str(g.iloc[pos]["isin"])
+        else:
             continue
-        resolved.append((str(g.iloc[pos]["isin"]), pd.Timestamp(ex_date), float(factor)))
+        resolved.append((action_isin, pd.Timestamp(ex_date), float(factor)))
     ev = pd.DataFrame(resolved, columns=["isin","ex_date","factor"]).drop_duplicates()
     for col in ["open","high","low","close","volume"]:
         data[col] = data[col].astype("float64")
